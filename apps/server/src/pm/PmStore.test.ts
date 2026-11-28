@@ -40,16 +40,25 @@ describe("PM migrations", () => {
           [
             PM_MIGRATIONS_TABLE,
             "pm_asks",
+            "pm_eval_runs",
+            "pm_harness_learnings",
             "pm_item_steps",
             "pm_item_waits",
             "pm_items",
             "pm_links",
             "pm_memory",
             "pm_pages",
+            "pm_pipeline_runs",
+            "pm_pipeline_stage_runs",
             "pm_reports",
             "pm_retired_threads",
             "pm_settings",
+            "pm_swarm_channels",
+            "pm_swarm_members",
+            "pm_swarm_posts",
+            "pm_swarms",
             "pm_t3_imported_threads",
+            "pm_thread_harness",
             "pm_threads",
             "pm_workers",
           ].toSorted(),
@@ -73,7 +82,7 @@ describe("PM migrations", () => {
       `;
       assert.deepStrictEqual(
         pmLedger.map((row) => row.migration_id),
-        [1, 2, 3, 4, 5],
+        [1, 2, 3, 4, 5, 100, 101, 102],
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
@@ -100,7 +109,15 @@ describe("PM migrations", () => {
       const from021 = yield* runPmMigrations();
       assert.deepStrictEqual(
         from021.map(([id, name]) => `${id}_${name}`),
-        ["2_PmInbox", "3_PmImportAndRetired", "4_PmWorkerNotes", "5_PmWorkerComputers"],
+        [
+          "2_PmInbox",
+          "3_PmImportAndRetired",
+          "4_PmWorkerNotes",
+          "5_PmWorkerComputers",
+          "100_PmSwarm",
+          "101_PmThreadHarness",
+          "102_PmOrchestrationStudio",
+        ],
       );
       const [archived] = yield* sql<{ readonly count: number }>`
         SELECT COUNT(*) AS count FROM pragma_table_info('pm_items') WHERE name = 'archived_at'`;
@@ -117,7 +134,7 @@ describe("PM migrations", () => {
       const fromInbox = yield* runPmMigrations();
       assert.deepStrictEqual(
         fromInbox.map(([id]) => id),
-        [3, 4, 5],
+        [3, 4, 5, 100, 101, 102],
       );
       assert.includeMembers(yield* tableNames, ["pm_retired_threads", "pm_t3_imported_threads"]);
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
