@@ -24,6 +24,7 @@ import * as Stream from "effect/Stream";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -50,6 +51,7 @@ const persistence = Layer.mergeAll(
   stores,
   EventSink.layer.pipe(Layer.provide(stores)),
   ProviderSessionRuntime.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+  ProjectionMaintenance.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   IdAllocator.layer,
   ThreadCommandExecutor.layer,
 );
@@ -133,6 +135,10 @@ const setup = Effect.fn(function* (filePath: string) {
         shared,
         ServerSettings.layerTest(),
         Layer.succeed(IdAllocator.IdAllocatorV2, yield* IdAllocator.IdAllocatorV2),
+        Layer.succeed(
+          ProjectionMaintenance.ProjectionMaintenanceV2,
+          yield* ProjectionMaintenance.ProjectionMaintenanceV2,
+        ),
         Layer.mock(AgentSessionScanner.AgentSessionScanner)({
           recentThreads: () => Stream.make(candidate),
         }),
