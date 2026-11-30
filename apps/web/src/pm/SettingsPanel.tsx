@@ -1,4 +1,4 @@
-import { AuthSettingsWriteScope } from "@t3tools/contracts";
+import { type AgentSpaceDefaultMode, AuthSettingsWriteScope } from "@t3tools/contracts";
 import { PM_PLAYBOOK } from "@t3tools/pm";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -20,6 +20,13 @@ import {
   DialogPopup,
   DialogTitle,
 } from "../components/ui/dialog";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { usePrimaryEnvironment } from "../state/environments";
@@ -77,6 +84,7 @@ export function PmSettingsPanel() {
   const [playbookOpen, setPlaybookOpen] = useState(false);
   const save = async (input: {
     readonly enabled?: boolean;
+    readonly defaultMode?: AgentSpaceDefaultMode;
     readonly playbookOverrides?: ReadonlyArray<string>;
   }) => {
     if (environmentId === null) return;
@@ -89,8 +97,42 @@ export function PmSettingsPanel() {
   };
   const overridesText = overrides ?? settings?.playbookOverrides.join("\n") ?? "";
   const linkedOn = primary?.serverConfig?.settings.linkedEnvironmentsEnabled === true;
+  const modeItems: ReadonlyArray<{ value: AgentSpaceDefaultMode; label: string }> = [
+    { value: "swarm", label: gt("Swarm") },
+    { value: "single", label: gt("Single agent") },
+  ];
   return (
     <SettingsPageContainer>
+      <SettingsSection id="agent-space-mode" title={gt("New threads")}>
+        <SettingsRow
+          {...searchableSetting("agent-space-default-mode")}
+          description={gt(
+            "Swarm: the first message makes the thread a coordinator that does small work itself and starts worker agents when the task splits. Single agent: one agent does the work. Start a message with /solo or /swarm to choose for one thread.",
+          )}
+          control={
+            <Select
+              items={modeItems}
+              value={settings?.defaultMode ?? "swarm"}
+              disabled={settings === null || !canWrite}
+              onValueChange={(mode) => {
+                if (mode === null) return;
+                void save({ defaultMode: mode });
+              }}
+            >
+              <SelectTrigger size="xs" className="w-32" aria-label={gt("Default mode")}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup align="end" alignItemWithTrigger={false}>
+                {modeItems.map(({ value, label }) => (
+                  <SelectItem key={value} value={value}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          }
+        />
+      </SettingsSection>
       <SettingsSection id="project-managers" title={gt("Project managers")}>
         <SettingsRow
           {...searchableSetting("project-managers")}

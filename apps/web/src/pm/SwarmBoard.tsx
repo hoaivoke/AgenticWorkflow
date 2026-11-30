@@ -1,4 +1,9 @@
-import type { EnvironmentId, PmSwarmMemberState, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PmSwarmMember,
+  PmSwarmMemberState,
+  ThreadId,
+} from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
@@ -17,6 +22,7 @@ import { formatShortTimestamp } from "../timestampFormat";
 import { runPmCommand } from "./actions";
 import { GeminiOrchestratorPrompt } from "./GeminiOrchestratorPrompt";
 import { pmCommands, useSwarmBoard } from "./state";
+import { pipelineStageRows, type StageStatus } from "./swarmBoard.logic";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
@@ -25,6 +31,14 @@ const MEMBER_STATE_TONE: Record<PmSwarmMemberState, string> = {
   waiting: "bg-sky-500/15 text-sky-600 dark:text-sky-400",
   stopped: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
   killed: "bg-muted text-muted-foreground line-through",
+};
+
+const STAGE_STATUS_TONE: Record<StageStatus, string> = {
+  "not-started": "text-muted-foreground",
+  running: "text-emerald-600 dark:text-emerald-400",
+  stopped: "text-amber-600 dark:text-amber-400",
+  waiting: "text-sky-600 dark:text-sky-400",
+  done: "text-foreground",
 };
 
 /** Live Swarm Board shown for coordinator or worker threads belonging to an active/recent swarm. */
@@ -52,8 +66,8 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
 
   const channels = (board?.channels ?? []).filter((channel) => !channel.archived);
   const mainChannel = channels.find((channel) => channel.name === "main");
-  const boundPipelineMatch = mainChannel?.topic.match(/^pipeline:([a-z0-9_-]+)/i);
-  const boundPipelineName = boundPipelineMatch?.[1] ?? null;
+  const boundPipelineName =
+    board?.pipeline?.name ?? mainChannel?.topic.match(/^pipeline:([a-z0-9_-]+)/i)?.[1] ?? null;
   const allPosts = board?.posts ?? [];
   const flaggedScreenshots = allPosts.flatMap((post) => {
     const found: Array<{
@@ -82,6 +96,51 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   ).slice(-60);
 
   if (!board) return null;
+
+  const stageView = pipelineStageRows(board);
+  const stageStatusLabel: Record<StageStatus, string> = {
+    "not-started": gt("Not started"),
+    running: gt("Running"),
+    stopped: gt("Stopped"),
+    waiting: gt("Waiting"),
+    done: gt("Done"),
+  };
+  const memberChip = (member: PmSwarmMember) => (
+    <Tooltip key={member.name}>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={() =>
+              void navigate({
+                to: "/$environmentId/$threadId",
+                params: buildThreadRouteParams(
+                  scopeThreadRef(props.threadRef.environmentId, member.threadId as ThreadId),
+                ),
+              })
+            }
+            className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 text-2xs transition-colors hover:bg-accent"
+          />
+        }
+      >
+        <span className="font-medium">@{member.name}</span>
+        <span
+          className={cn("rounded px-1 py-px text-3xs font-medium", MEMBER_STATE_TONE[member.state])}
+        >
+          {member.state}
+        </span>
+        {member.workspaceMode === "worktree" ? (
+          <span className="rounded bg-muted px-1 py-px text-3xs text-muted-foreground">wt</span>
+        ) : null}
+        <ArrowUpRightIcon className="size-2.5 text-muted-foreground" aria-hidden />
+      </TooltipTrigger>
+      <TooltipPopup>
+        {member.role
+          ? `@${member.name} (${member.role}, ${member.workspaceMode})`
+          : `@${member.name} (${member.workspaceMode})`}
+      </TooltipPopup>
+    </Tooltip>
+  );
 
   const workingCount = board.members.filter((member) => member.state === "working").length;
   const waitingCount = board.members.filter((member) => member.state === "waiting").length;
@@ -147,52 +206,43 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1">
-          {board.members.map((member) => (
-            <Tooltip key={member.name}>
-              <TooltipTrigger
-                render={
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void navigate({
-                        to: "/$environmentId/$threadId",
-                        params: buildThreadRouteParams(
-                          scopeThreadRef(
-                            props.threadRef.environmentId,
-                            member.threadId as ThreadId,
-                          ),
-                        ),
-                      })
-                    }
-                    className="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-0.5 text-2xs transition-colors hover:bg-accent"
-                  />
-                }
-              >
-                <span className="font-medium">@{member.name}</span>
-                <span
-                  className={cn(
-                    "rounded px-1 py-px text-3xs font-medium",
-                    MEMBER_STATE_TONE[member.state],
-                  )}
-                >
-                  {member.state}
-                </span>
-                {member.workspaceMode === "worktree" ? (
-                  <span className="rounded bg-muted px-1 py-px text-3xs text-muted-foreground">
-                    wt
+        {stageView.stages.length > 0 ? (
+          <ol className="flex flex-col gap-1 rounded-md border border-border/60 bg-background/50 p-2">
+            {stageView.stages.map((stage, index) => (
+              <li key={stage.id} className="flex flex-col gap-1">
+                <div className="flex items-center justify-between gap-2 text-2xs">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<span className="min-w-0 truncate font-medium text-foreground" />}
+                    >
+                      {index + 1}. {stage.id}
+                      <span className="ms-1 font-normal text-muted-foreground">{stage.role}</span>
+                    </TooltipTrigger>
+                    <TooltipPopup className="max-w-xs">{stage.goal}</TooltipPopup>
+                  </Tooltip>
+                  <span className={cn("shrink-0 text-3xs", STAGE_STATUS_TONE[stage.status])}>
+                    {stageStatusLabel[stage.status]}
                   </span>
+                </div>
+                {stage.members.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-1 ps-3">
+                    {stage.members.map(memberChip)}
+                  </div>
                 ) : null}
-                <ArrowUpRightIcon className="size-2.5 text-muted-foreground" aria-hidden />
-              </TooltipTrigger>
-              <TooltipPopup>
-                {member.role
-                  ? `@${member.name} (${member.role}, ${member.workspaceMode})`
-                  : `@${member.name} (${member.workspaceMode})`}
-              </TooltipPopup>
-            </Tooltip>
-          ))}
-        </div>
+              </li>
+            ))}
+            {stageView.others.length > 0 ? (
+              <li className="flex flex-col gap-1 border-t border-border/40 pt-1">
+                <span className="text-2xs text-muted-foreground">{gt("Other workers")}</span>
+                <div className="flex flex-wrap items-center gap-1 ps-3">
+                  {stageView.others.map(memberChip)}
+                </div>
+              </li>
+            ) : null}
+          </ol>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1">{board.members.map(memberChip)}</div>
+        )}
 
         {channels.length > 1 ? (
           <div className="flex flex-wrap items-center gap-1">
@@ -268,7 +318,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           <Input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={gt("Post to #{channel} (@name to wake)...", {
+            placeholder={gt("Message the coordinator, or @name a worker (#{channel})", {
               channel: activeComposeChannel,
             })}
             aria-label={gt("Post to swarm board")}

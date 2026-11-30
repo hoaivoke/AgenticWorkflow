@@ -4903,7 +4903,6 @@
   "5ba22a660758e453": "Osiągnięto limit załączników.",
   "181933312b23cb0c": "Wersja robocza odrzuciła ten załącznik (duplikat lub osiągnięto limit załączników).",
   "df02c1d51d158d32": "Zmień model odpowiedzi dla tego wątku",
-  "eb3c2c495ddbbe09": "Koordynuj równoległych agentów roboczych na wspólnej tablicy Swarm",
   "929781439a221aae": "Zadaj pytanie poboczne w nowym czacie bocznym",
   "378c3404c430fc05": "To samo co /side",
   "8ce7ee2a95c49bdb": "Rozpocznij nową sesję; wcześniejsze wiadomości pozostają widoczne",
@@ -13182,5 +13181,11 @@
   "4845d80ee1fe19a3": "Do ustąpienia problemu",
   "8ecce321b138f497": "Na 1 godzinę",
   "ade891d044b9530c": "Do jutra",
-  "c49a17fe2c9e1346": "Odrzuć powiadomienie"
+  "c49a17fe2c9e1346": "Odrzuć powiadomienie",
+  "30bed35ad9cb30f4": "Uruchom jako Swarm: koordynator, który uruchamia agentów-wykonawców",
+  "d68245491364fb3d": "Uruchom ten wątek z jednym agentem, nie jako Swarm",
+  "864286615ca27f64": "Głębokie rozumowanie, planowanie z wielu perspektyw i rygorystyczne sprawdzanie",
+  "acbdfc0592be82f0": "Interaktywny wywiad, który ustala wymagania i decyzje projektowe",
+  "591333aa49ca6812": "Zapisz poprawkę, konfigurację lub sposób pracy jako trwały skill",
+  "fd248bce747e95fb": "Pipeline'y"
 }

@@ -4902,7 +4902,6 @@
   "5ba22a660758e453": "Gränsen för bilagor har nåtts.",
   "181933312b23cb0c": "Utkastet avvisade den här bilagan (dubblett eller gränsen för bilagor nådd).",
   "df02c1d51d158d32": "Byt svarsmodell för den här tråden",
-  "eb3c2c495ddbbe09": "Coordinate parallel worker agents on a shared Swarm board",
   "929781439a221aae": "Ställ en sidofråga i en ny sidochatt",
   "378c3404c430fc05": "Samma som /side",
   "8ce7ee2a95c49bdb": "Starta en ny session; tidigare meddelanden förblir synliga",
@@ -13181,5 +13180,11 @@
   "4845d80ee1fe19a3": "Tills det släpper",
   "8ecce321b138f497": "I 1 timme",
   "ade891d044b9530c": "Till i morgon",
-  "c49a17fe2c9e1346": "Avfärda meddelandet"
+  "c49a17fe2c9e1346": "Avfärda meddelandet",
+  "30bed35ad9cb30f4": "Kör som Swarm: en koordinator som startar arbetaragenter",
+  "d68245491364fb3d": "Kör den här tråden med en enskild agent, inte som Swarm",
+  "864286615ca27f64": "Djupt resonemang, planering ur flera perspektiv och noggranna kontroller",
+  "acbdfc0592be82f0": "Interaktiv intervju för att reda ut krav och designval",
+  "591333aa49ca6812": "Spara en rättelse, inställning eller ett arbetssätt som en bestående skill",
+  "fd248bce747e95fb": "Pipelines"
 }

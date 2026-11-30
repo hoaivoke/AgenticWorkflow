@@ -358,7 +358,7 @@ export const BUILTIN_PIPELINES: ReadonlyArray<Pipeline> = [
       {
         id: "review",
         role: "reviewer",
-        goal: "Inspect the diff, verify-report.md, and captured desktop/mobile screenshots independently. Report PASS or FAIL with concrete fixes and propose reusable lessons via pm_learning_propose.",
+        goal: "Inspect the diff, verify-report.md, and captured desktop/mobile screenshots independently. Report PASS or FAIL with concrete fixes.",
         reads: ["spec.md", "verify-report.md"],
         produces: ["review.md"],
         differentProviderFrom: "build",
@@ -407,7 +407,7 @@ export const BUILTIN_PIPELINES: ReadonlyArray<Pipeline> = [
       {
         id: "review",
         role: "reviewer",
-        goal: "Review the diff and verify-report.md independently on a different provider. Flag bugs, security issues, or missing edge cases, and log reusable harness lessons via pm_learning_propose.",
+        goal: "Review the diff and verify-report.md independently on a different provider. Flag bugs, security issues, or missing edge cases.",
         reads: ["spec.md", "plan.md", "verify-report.md"],
         produces: ["review.md"],
         differentProviderFrom: "build",
@@ -450,7 +450,7 @@ export const BUILTIN_PIPELINES: ReadonlyArray<Pipeline> = [
       {
         id: "verify-gates",
         role: "gatekeeper",
-        goal: "Run pm_verify_app and pm_run_gates first, at zero LLM cost: format, lint, typecheck, tests, build, and smoke checks. Playtesting starts only after these pass.",
+        goal: "Run the app checks and gates first, without an LLM: format, lint, typecheck, tests, build, and smoke checks. Playtesting starts only after these pass.",
         produces: ["verify-report.json", "verify-report.md", "gates.json"],
         onFail: "build",
       },

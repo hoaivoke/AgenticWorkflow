@@ -23,6 +23,9 @@ const shared = {
 const SwarmAction = Schema.Literals([
   "status",
   "models",
+  "pipelines",
+  "roles",
+  "gates",
   "pipeline",
   "model",
   "add",
@@ -37,7 +40,7 @@ const SwarmWorkspace = Schema.Literals(["inherit", "worktree"]);
 const SwarmManageTool = Tool.make("swarm", {
   ...shared,
   description:
-    "Manage a multi-agent swarm collaborating on a shared message board: `title`, `status`, `models`, `pipeline` (bind a customizable pipeline and post its stage blueprint + Big-3 skills), `model` (hot-switch or auto-failover a worker's model without killing its conversation), `add` (spawn worker(s) with `role` tier routing + model-family skills harness, `worktree` isolation, `tasks` sharding or `n` copies), `channel` (`create`/`subscribe`/`unsubscribe`/`list`/`archive`), `kill`, or `done`.",
+    "Run a team of worker agents on a shared message board. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model; `workspace: \"worktree\"` for parallel writers; `tasks` to shard or `n` for copies. `pipelines` lists the project's pipelines (or shows one with `pipeline`); `pipeline` binds one to this swarm; `roles` shows each role's current model. `gates` runs check commands (`commands`, or `pipeline` + `stage`) without a worker; it needs a full-access thread. `model` switches a worker's model (`escalate` to go up a tier). Also `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.",
   parameters: Schema.Struct({
     action: SwarmAction,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -63,6 +66,10 @@ const SwarmManageTool = Tool.make("swarm", {
     escalate: Schema.optional(
       Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
     ),
+    commands: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    stage: Schema.optional(TrimmedNonEmptyString),
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    run_folder: Schema.optional(TrimmedNonEmptyString),
   }),
   success: Schema.Struct({ result: Schema.String }),
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);

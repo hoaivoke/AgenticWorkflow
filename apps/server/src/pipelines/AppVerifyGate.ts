@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { resolveWorkPaths } from "./PipelineGateRunner.ts";
 
 const CHECK_TIMEOUT = "10 minutes";
 const MAX_OUTPUT_BYTES = 128 * 1024;
@@ -35,11 +36,6 @@ const PackageScriptsSchema = Schema.fromJsonString(
   }),
 );
 const decodePackageScripts = Schema.decodeUnknownEffect(PackageScriptsSchema);
-
-const isInsideRoot = (path: Path.Path, root: string, candidate: string): boolean => {
-  const rel = path.relative(root, candidate);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-};
 
 const summarizeOutput = (stdout: string, stderr: string): string => {
   const combined = [stderr.trim(), stdout.trim()].filter(Boolean).join("\n");
@@ -363,6 +359,7 @@ function terminateProcessTree(
  */
 export const runAppVerifyGate = Effect.fn("AppVerifyGate.run")(function* (input: {
   readonly workspaceRoot: string;
+  readonly extraRoots?: ReadonlyArray<string> | undefined;
   readonly targetKind: PmAppVerifyTargetKind;
   readonly cwd?: string | undefined;
   readonly commands?: ReadonlyArray<string> | undefined;
@@ -380,9 +377,25 @@ export const runAppVerifyGate = Effect.fn("AppVerifyGate.run")(function* (input:
 
   const startedAtMs = yield* Clock.currentTimeMillis;
   const checkedAt = DateTime.formatIso(yield* DateTime.now);
-  const root = path.resolve(input.workspaceRoot);
-  const resolvedCwd = input.cwd ? path.resolve(root, input.cwd) : root;
-  const workDir = isInsideRoot(path, root, resolvedCwd) ? resolvedCwd : root;
+  const paths = resolveWorkPaths(path, input);
+  if (!paths.ok) {
+    return {
+      passed: false,
+      targetKind: input.targetKind,
+      checkedAt,
+      durationMs: 0,
+      checks: [],
+      routesChecked: [],
+      screenshots: [],
+      consoleErrors: [],
+      a11yIssues: [],
+      browserUsed: false,
+      browserNote: null,
+      reportPath: null,
+      summary: `FAIL: ${paths.reason}`,
+    };
+  }
+  const { root, workDir } = paths;
   const shell = platform === "win32" ? "cmd" : "sh";
 
   let commandsToRun = (input.commands ?? [])
@@ -456,10 +469,7 @@ export const runAppVerifyGate = Effect.fn("AppVerifyGate.run")(function* (input:
       ? input.routes.map((route) => (route.startsWith("/") ? route : `/${route}`))
       : ["/"];
 
-  const resolvedFolder =
-    input.runFolder && isInsideRoot(path, root, path.resolve(root, input.runFolder))
-      ? path.resolve(root, input.runFolder)
-      : null;
+  const resolvedFolder = paths.runFolder;
 
   const targetUrl = input.url?.trim() || undefined;
   const startCmd = input.startCommand?.trim() || undefined;

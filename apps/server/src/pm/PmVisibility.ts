@@ -20,6 +20,8 @@ export const pmVisibility = {
   setWorkers: (workers: Iterable<string>) => {
     state.workers = new Set(workers);
   },
+  /** agentspace: a PM thread never starts as a Swarm coordinator. */
+  isPm: (threadId: string): boolean => state.enabled && state.pms.has(threadId),
 };
 
 const callerThreadId = () => {

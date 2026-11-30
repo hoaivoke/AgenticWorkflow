@@ -6,8 +6,7 @@
   <a href="https://github.com/hoaivoke/AgenticWorkflow/releases/latest"><strong>Download for macOS</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
-  <a href="./docs/user/pipelines.md">Pipelines docs</a> ·
-  <a href="./docs/agent-capabilities.md">Capabilities manifest</a>
+  <a href="./docs/user/pipelines.md">Pipelines docs</a>
 </p>
 
 <p align="center">
@@ -16,55 +15,37 @@
 
 Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), built on top of [PM3code](https://github.com/maddada/pm3code). It keeps everything that makes T3 Code fast (bring your own subscriptions, any coding agent, web, desktop and phone) and adds a layer for running **many agents at once without babysitting them**:
 
-- **Project managers** that split work into items, start workers, and only come back when they need you.
-- **Swarm mode**: a coordinator and a team of workers on a shared message board.
-- **Pipelines** you can customize, with a role for every stage and the right model for every role.
+- **Swarm by default**: every new thread runs as a coordinator that does small work itself and starts workers on a shared board when the task splits.
+- **Pipelines**, optional: pick one when you want fixed stages, with a role for every stage and the right model for every role.
 - **A skill database** that gives each agent the skills its role and model family need.
-- **Scorched Earth**: an independent playtest-and-fix loop, because agents are good at building and bad at confirming.
-- **Smart mode**: reads your prompt, attaches the right skills, and asks before spending extra tokens.
+- **Scorched Earth**: a pipeline with an independent playtest-and-fix loop, because agents are good at building and bad at confirming.
+- **Project managers** that split work into items, start workers, and only come back when they need you.
 
 ## Features
 
-### One `+` menu for every mode
+### Swarm is the default
 
-Click **+** next to the paperclip in the composer to turn on a mode. No flags to remember.
+A new thread's first message makes it a **Swarm coordinator**. For a small job the coordinator just does the work; when the task splits, it starts workers on a shared board:
 
-| Mode               | Command           | What it does                                                                                            |
-| ------------------ | ----------------- | ------------------------------------------------------------------------------------------------------- |
-| **Swarm Mode**     | `/swarm`          | A coordinator spawns workers on a shared board, each in its own worktree when they write files.         |
-| **Scorched Earth** | `/scorched-earth` | Builds, then lists every surface, generates use cases and edge cases, playtests them, and fixes misses. |
-| **Plan Mode**      | `/plan`           | Reads the code and proposes a step-by-step plan before touching anything.                               |
-| **Goal Mode**      | `/goal`           | Keeps working, testing and fixing until every acceptance criterion is proven.                           |
-| **Boost**          | `/boost`          | Deeper reasoning, design critique from several angles, stricter checks.                                 |
-| **Grill Me**       | `/grill-me`       | Interviews you to lock down requirements before any code is written.                                    |
-| **Teamwork**       | `/teamwork`       | Splits a large project across a team of parallel agents.                                                |
-| **Learn**          | `/learn`          | Saves a correction or workflow as a skill, so the next session follows it.                              |
-| **Smart Route**    | `/smart`          | Matches skills to the prompt and attaches the capabilities manifest.                                    |
-
-Every command also works from the `/` menu, and on every provider: Claude, Codex, Gemini (Antigravity), Cursor, OpenCode and the rest.
-
-### Smart mode
-
-Turn on **Smart** next to the **Harness** button and Agent Space looks at each prompt before sending it:
-
-- It attaches matching skills (chemistry, genomics, structural biology, literature search, Firebase, web UI, DevTools and more) and gives the agent a live [capabilities manifest](./docs/agent-capabilities.md) of every mode, tool and installed skill.
-- When a prompt says things like _"make no mistakes"_, _"zero bugs"_ or _"verify everything"_, it asks first: **Scorched Earth (extra tokens)**, **Swarm Mode**, or **Run normally + skills**.
-
-### Swarm mode
-
-A coordinator thread runs a team of workers on a shared board, the same model Antigravity uses:
-
-- Workers get a **role** instead of a pinned model, so tier routing picks an available model across vendors.
+- Workers get a **role** instead of a pinned model, so tier routing picks an account with usage left.
 - Parallel writers get their own **worktree**; readers and reviewers share yours.
-- **Warm fork** starts a new worker from another worker's conversation.
-- **Hot-switch** a worker's model when it hits a usage limit, without losing its conversation.
-- A built-in **stall monitor** pings any worker that goes quiet.
-- `/swarm --pipeline <name>` binds a pipeline, so the swarm follows your stages instead of inventing its own.
-- Pick a standard Gemini model as the coordinator or PM and Agent Space offers the matching **Orchestrator** variant in one click.
+- A worker that **hits a usage limit** is moved to another account and resumed. The coordinator is told when a worker finishes, stops, or ends its turn without reporting, so nothing waits on a stall timer.
+- The coordinator runs the checks itself before it reports back, instead of taking a worker's word for it.
+- **Warm fork** starts a new worker from another worker's conversation, and a **stall monitor** pings anyone who goes quiet.
+
+The mode button next to the paperclip shows what a message will do and lets you change it:
+
+| Choice                  | Typed as                   | What it does                                                     |
+| ----------------------- | -------------------------- | ---------------------------------------------------------------- |
+| **Swarm**               | `/swarm`                   | A coordinator that starts workers when the work splits.          |
+| **Single agent**        | `/solo`                    | One agent, no workers, for this thread.                          |
+| **Swarm with pipeline** | `/swarm --pipeline <name>` | The swarm follows that pipeline's stages instead of improvising. |
+
+Change the default for new threads in **Settings → Project managers → New threads**. `/boost`, `/grill-me` and `/learn` are also in the `/` menu. Every command works on every provider.
 
 ### Pipelines and roles
 
-Pipelines run work through fixed stages (spec, plan, build, checks, QA, review, security). Each stage runs in a role, and the role picks the model tier:
+A pipeline is an optional recipe for a swarm: fixed stages (spec, plan, build, checks, QA, review, security), each run by a role, and each role picks a model tier:
 
 | Tier     | Claude       | Codex         | Antigravity                          |
 | -------- | ------------ | ------------- | ------------------------------------ |
@@ -72,23 +53,23 @@ Pipelines run work through fixed stages (spec, plan, build, checks, QA, review, 
 | mid      | Sonnet       | GPT Sol       | Claude Sonnet / Gemini 4 Neon        |
 | frontier | Opus / Fable | GPT Astra     | Claude Opus / Gemini 4 Carbon / Neon |
 
-When an account runs out of usage, new workers move to another account or vendor **in the same tier** (Opus to Opus, Sonnet to Sonnet) instead of waiting. Built-in pipelines: `feature`, `bugfix`, `quick-fix`, `research-spike`, `refactor`, `ui`, `security-audit`, `code-review`, `website-studio`, `app-studio` and `scorched-earth`. Edit them, or add your own in `.pipelines/`, from **Pipelines Studio**. See [Pipelines and roles](./docs/user/pipelines.md).
+When an account runs out of usage, work moves to another account or vendor **in the same tier** instead of waiting. Built-in pipelines: `feature`, `bugfix`, `quick-fix`, `research-spike`, `refactor`, `ui`, `security-audit`, `code-review`, `website-studio`, `app-studio` and `scorched-earth`. Edit them or add your own in `.pipelines/` or in **Pipelines Studio**. When a swarm runs a pipeline, its board in the thread's details panel shows each stage, the workers on it, and whether they are running, waiting, stopped or done. See [Pipelines and roles](./docs/user/pipelines.md).
 
-### Skill database and harness
+### Skill database
 
-Every role has the skills it needs, tuned per model family (Claude, Codex, Gemini). The **Harness** button on each thread shows which skills a thread requires, which it used, and which are missing, and carries them across model switches.
+Every role has the skills it needs, tuned per model family (Claude, Codex, Gemini); a worker gets them in its brief when it starts.
 
 Skills are discovered from your project (`.agents/skills`, `.claude/skills`, `.pipelines/skills`), your home folder, and installed Antigravity plugins, so the science, Firebase, DevTools and web skills you already have work in Agent Space too.
 
 ### Scorched Earth verification
 
-Agents rarely check their own work. Scorched Earth makes checking a separate job:
+Agents rarely check their own work. The `scorched-earth` pipeline makes checking a separate job:
 
 1. **Builders** list everything they built (buttons, functions, UI text) in `surface-inventory.json`.
 2. **Gates** run first: format, lint, typecheck, tests, app checks. Free and deterministic.
 3. A **scenario generator** reads the inventory and the real diff, and writes how a person would use each piece, including edge cases and expected results, across empty, in-progress, completed and error states.
 4. A **playtester** runs those scenarios against the real app.
-5. Failures go to a **troubleshooter**, then a **fixer**, then back to the playtester. Capped at 3 cycles: the tier escalates on the second retry, and on the third it stops and asks you.
+5. Failures go to a **troubleshooter**, then a **builder** for the fix, then back to the playtester. Capped at 3 cycles: the tier escalates on the second retry, and on the third it stops and asks you.
 
 ### Project managers
 
@@ -137,11 +118,11 @@ vp run dev
 vp run check:changed -- origin/pm
 ```
 
-The free `Replay (dev)` provider drives the real tools without a paid model. Fork code lives in `apps/*/src/pm`, `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines`, `packages/pm` and `packages/pipelines`; small edits to upstream files are marked `t3code-pm:` or `pipelines:`.
+The free `Replay (dev)` provider drives the real tools without a paid model. Fork code lives in `apps/*/src/pm`, `apps/server/src/agentspace`, `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines`, `packages/pm` and `packages/pipelines`; small edits to upstream files are marked `t3code-pm:`, `pipelines:` or `agentspace:`. Agent Space's prompt commands and Swarm-by-default live in `apps/server/src/agentspace`.
 
 - [AGENTS.md](./AGENTS.md): how to work in this repo.
 - [Development notes](./docs/pm/development.md): building, syncing with upstream, translations.
-- [Pipelines and roles](./docs/user/pipelines.md) and the [capabilities manifest](./docs/agent-capabilities.md).
+- [Pipelines and roles](./docs/user/pipelines.md).
 
 ## Unofficial
 

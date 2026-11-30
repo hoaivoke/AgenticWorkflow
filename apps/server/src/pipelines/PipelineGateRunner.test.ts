@@ -76,8 +76,28 @@ describe("runDeterministicGates", () => {
           workspaceRoot: "/repo",
           runFolder: "../../etc/evil",
         });
-        expect(escaped.passed).toBe(true);
+        // Refused, not quietly run elsewhere.
+        expect(escaped.passed).toBe(false);
         expect(escaped.gatesFile).toBeNull();
+        expect(escaped.report).toContain("outside this thread's workspace");
+
+        // A worktree caller runs in its own tree and may still write the run folder under the project.
+        runnerCalls.length = 0;
+        const worktree = yield* runDeterministicGates({
+          commands: ["pnpm lint"],
+          workspaceRoot: "/worktrees/repo-a",
+          extraRoots: ["/repo"],
+          runFolder: "/repo/.pipelines/runs/run-2",
+        });
+        expect(worktree.gatesFile).toBe("/repo/.pipelines/runs/run-2/gates.json");
+        const elsewhere = yield* runDeterministicGates({
+          commands: ["pnpm lint"],
+          workspaceRoot: "/worktrees/repo-a",
+          extraRoots: ["/repo"],
+          cwd: "/tmp",
+        });
+        expect(elsewhere.passed).toBe(false);
+        expect(elsewhere.report).toContain("cwd /tmp is outside");
       }).pipe(Effect.provide(layer));
     },
   );

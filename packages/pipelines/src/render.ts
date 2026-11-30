@@ -4,10 +4,14 @@ import type { PipelineConfig, Role, Stage } from "./schema.ts";
 
 const stageRole = (stage: Stage) => stage.role ?? "gatekeeper";
 
+/** Who follows a rendered pipeline: a PM (`pm_*` tools) or a Swarm coordinator (`swarm` tool). */
+export type PipelineAudience = "pm" | "swarm";
+
 /** One line per pipeline, for choosing one. */
 export function renderPipelineList(
   config: PipelineConfig,
   problems: ReadonlyArray<string> = [],
+  audience: PipelineAudience = "pm",
 ): string {
   const lines = [...config.pipelines.values()].map((pipeline) => {
     const source = config.sources.get(`pipeline:${pipeline.name}`);
@@ -15,7 +19,9 @@ export function renderPipelineList(
     return `- ${pipeline.name}${from}: ${pipeline.description} Use when: ${pipeline.when} Stages: ${pipeline.stages.map((stage) => stage.id).join(" → ")}.`;
   });
   return [
-    "Pipelines (call pm_pipelines with a name for its full plan):",
+    audience === "pm"
+      ? "Pipelines (call pm_pipelines with a name for its full plan):"
+      : 'Pipelines (call swarm with action "pipelines" and a pipeline name for its full plan):',
     ...lines,
     ...renderProblems(problems),
   ].join("\n");
@@ -35,6 +41,7 @@ export function renderPipeline(
   config: PipelineConfig,
   name: string,
   problems: ReadonlyArray<string> = [],
+  audience: PipelineAudience = "pm",
 ): string | undefined {
   const pipeline = config.pipelines.get(name);
   if (pipeline === undefined) return undefined;
@@ -50,7 +57,9 @@ export function renderPipeline(
     if (stage.workspace === "worktree") details.push("each worker in its own worktree");
     if (stage.differentProviderFrom !== undefined)
       details.push(
-        `pass avoid_provider_of with the thread of stage ${stage.differentProviderFrom}`,
+        audience === "pm"
+          ? `pass avoid_provider_of with the thread of stage ${stage.differentProviderFrom}`
+          : `use a different vendor from stage ${stage.differentProviderFrom}`,
       );
     if (stage.skipWhen !== undefined) details.push(`skip when ${stage.skipWhen}`);
     if (stage.onFail !== undefined) details.push(`on failure, back to ${stage.onFail}`);
@@ -60,16 +69,25 @@ export function renderPipeline(
       ...(details.length === 0 ? [] : [`   ${details.join("; ")}.`]),
     ].join("\n");
   });
-  const rules = [
-    `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
-    "Call `pm_pipeline_run_start` when starting this pipeline and `pm_pipeline_stage_update` as each stage starts, waits for approval, passes, or fails so the Live Runs graph tracks progress, cost, and budget guardrails.",
-    "Start each stage's workers with pm_worker_start and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors (small: haiku/hydrogen/terra; mid: sonnet/sol/neon; frontier: opus/fable/astra/carbon/neon) and skips accounts at their usage limit. Role harnesses (skills, context files, toolkits) load automatically in prompt-cache-stable order; put only the stage goal, artifact paths, and task card in the brief.",
-    "If any worker pauses at a usage limit, do not halt the pipeline while another provider has usage: immediately start a fresh worker with the same `role` and brief (plus any partial progress) so tier routing fails over to another provider with usage, then resolve the paused worker.",
-    "For deterministic checks and app/website verification stages, call `pm_run_gates` or `pm_verify_app` directly at zero LLM cost before spawning an agent.",
-    `A failed card or onFail loop goes back to its stage with the failure attached. After ${pipeline.escalateAfter ?? 2} failed attempts, start the next attempt with escalate: 1 (one tier up)${pipeline.replanAfter === undefined ? "" : `; after ${pipeline.replanAfter} failed cycles, stop looping and ask the user whether to replan, cut scope, or stop. Never start another cycle on your own`}.`,
-    "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",
-    "When a review or failure uncovers a reusable lesson for this repository, call `pm_learning_propose` so the user can promote it into the role's `.pipelines/roles/<role>.yaml` harness for future runs.",
-  ];
+  const loopRule = `A failed card or onFail loop goes back to its stage with the failure attached. After ${pipeline.escalateAfter ?? 2} failed attempts, start the next attempt with escalate: 1 (one tier up)${pipeline.replanAfter === undefined ? "" : `; after ${pipeline.replanAfter} failed cycles, stop looping and ask the user whether to replan, cut scope, or stop. Never start another cycle on your own`}.`;
+  const rules =
+    audience === "pm"
+      ? [
+          `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
+          "Start each stage's workers with pm_worker_start and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors and skips accounts at their usage limit. Put only the stage goal, artifact paths, and task card in the brief.",
+          "If a worker pauses at a usage limit, do not halt the pipeline while another provider has usage: start a fresh worker with the same `role` and brief (plus any partial progress), then resolve the paused worker.",
+          "For gatekeeper stages, call `pm_run_gates` or `pm_verify_app` yourself instead of starting a worker.",
+          loopRule,
+          "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",
+        ]
+      : [
+          `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
+          'Run the stages in order. For each stage, add its workers with `swarm` action "add" and `role` set to the stage\'s role; put only the stage goal, artifact paths, and task card in the brief. Writers in parallel get `workspace: "worktree"`.',
+          'For gatekeeper stages, call `swarm` action "gates" (or `pm_verify_app` for an app) yourself instead of adding a worker.',
+          "Usage limits are handled for you: a worker that hits one is moved to another account and resumed, and you are told only if none is left.",
+          loopRule,
+          "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",
+        ];
   return [
     `Pipeline ${pipeline.name}: ${pipeline.description}`,
     "",

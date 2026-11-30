@@ -70,12 +70,9 @@ import {
 } from "@t3tools/provider-core/server/handoffBudget";
 import {
   deliverContextHandoffs,
-  expandAgentSpaceCommandText,
   isSlashCommandMessage,
   withInlineContext,
 } from "./ContextHandoffDelivery.ts";
-import { renderCapabilitiesManifestMarkdown } from "@t3tools/pipelines";
-import { discoverAvailableSkills } from "../pipelines/HarnessResolver.ts";
 import { isProviderCommand, outputInstructions } from "./runOutput.ts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -99,7 +96,12 @@ import {
   stoppedDelegatedTasksNote,
 } from "./RestartBackgroundNote.ts";
 import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
-import { ThreadHarnessService } from "../pipelines/ThreadHarnessService.ts"; // pipelines:
+import {
+  agentSpaceMode,
+  expandAgentSpacePrompt,
+  startsSwarmByDefault,
+} from "../agentspace/AgentSpacePrompt.ts"; // agentspace:
+import { pmVisibility } from "../pm/PmVisibility.ts"; // agentspace:
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -434,7 +436,6 @@ export const layer: Layer.Layer<
     const restoreMissingWorktree = yield* makeRestoreMissingWorktree;
     const worktreeRestore = yield* ThreadWorktreeRestore;
     const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
-    const threadHarness = Option.getOrUndefined(yield* Effect.serviceOption(ThreadHarnessService)); // pipelines:
 
     // Build draining callbacks outside startup scope so they cannot retain full thread history.
     const makeRunControls = (input: {
@@ -1332,23 +1333,20 @@ export const layer: Layer.Layer<
         text: providerMessage.text,
         records: providerMessage.context?.records ?? [],
       });
-      const isSmartPrompt = /^\s*\/smart(?:\s|$)/iu.test(projectedPrompt);
-      const capabilitiesMarkdown = isSmartPrompt
-        ? renderCapabilitiesManifestMarkdown({
-            discoveredSkills: yield* discoverAvailableSkills(
-              projection.thread.worktreePath ?? null,
-            ).pipe(
-              Effect.provideService(FileSystem.FileSystem, fileSystem),
-              Effect.provideService(Path.Path, path),
-              Effect.orElseSucceed(() => []),
-            ),
-          })
-        : undefined;
+      // agentspace: Agent Space commands, and Swarm by default on a thread's first message.
       const expandedPrompt =
-        expandAgentSpaceCommandText(
-          projectedPrompt,
-          capabilitiesMarkdown ? { capabilitiesMarkdown } : undefined,
-        ) ?? projectedPrompt;
+        expandAgentSpacePrompt({
+          text: projectedPrompt,
+          startsSwarm: startsSwarmByDefault({
+            defaultMode: agentSpaceMode.get(),
+            isProjectManager: pmVisibility.isPm(projection.thread.id),
+            isFirstTurn: projection.runs.every(
+              (other) => other.userMessageId === run.userMessageId,
+            ),
+            message: providerMessage,
+            thread: projection.thread,
+          }),
+        }) ?? projectedPrompt;
       const messageText = withMessageSenderNote(providerMessage, expandedPrompt);
       const slashCommand = isSlashCommandMessage(providerMessage);
       const goalDriver =
@@ -2512,22 +2510,7 @@ export const layer: Layer.Layer<
             ),
             ...(sideChatContext === "" || sideChatHandoff === undefined ? [] : [sideChatHandoff]),
           ];
-          // pipelines: inject unified thread role/harness and live tracked skills/context across models.
-          const preparedHarness =
-            threadHarness === undefined || compact || slashCommand
-              ? null
-              : yield* threadHarness
-                  .prepareTurnContext({
-                    threadId: projection.thread.id,
-                    projectId: projection.thread.projectId,
-                    providerThreadId: runningProviderThread.id,
-                    isNewNativeSession:
-                      runningProviderThread.nativeThreadRef === null ||
-                      effectiveHandoffs.length > 0,
-                  })
-                  .pipe(Effect.orElseSucceed(() => null));
-          const harnessContext = preparedHarness?.context ?? "";
-          const context = [harnessContext, delivery.context, sideChatContext, restartNote]
+          const context = [delivery.context, sideChatContext, restartNote]
             .filter((part) => part !== "")
             .join("\n\n");
           const { restartContinuationOfRunId: _resumedRunId, ...promptedInput } = turnInput;
@@ -2592,15 +2575,6 @@ export const layer: Layer.Layer<
               yield* Effect.forEach(
                 [
                   delivery.delivered,
-                  ...(preparedHarness === null || threadHarness === undefined
-                    ? []
-                    : [
-                        threadHarness.markDelivered({
-                          threadId: projection.thread.id,
-                          providerThreadId: runningProviderThread.id,
-                          revision: preparedHarness.revision,
-                        }),
-                      ]),
                   ...(sideChatContext === "" ||
                   sideChatHandoff === undefined ||
                   nativeThreadId == null

@@ -24,6 +24,7 @@ import {
   type OrchestrationV2ThreadShell,
   PmError,
   type PmReportKind,
+  type AgentSpaceDefaultMode,
   type PmSettings,
   type PmSubscribeEvent,
   type PmSummary,
@@ -90,6 +91,7 @@ import {
   usageLimitResetOf,
   workerBrief,
 } from "./PmText.ts";
+import { agentSpaceMode } from "../agentspace/AgentSpacePrompt.ts"; // agentspace:
 import { pmVisibility } from "./PmVisibility.ts";
 
 const DEFAULT_PM_MODEL: ModelSelection = {
@@ -270,6 +272,12 @@ const make = Effect.gen(function* () {
     .getSetting("enabled")
     .pipe(Effect.map((value) => (typeof value === "boolean" ? value : true)));
   const enabled = yield* Ref.make(yield* readEnabled.pipe(Effect.orElseSucceed(() => true)));
+  // agentspace: how a new thread's first message runs; read on every turn, so mirrored in memory.
+  agentSpaceMode.set(
+    (yield* store.getSetting("default_mode").pipe(Effect.orElseSucceed(() => null))) === "single"
+      ? "single"
+      : "swarm",
+  );
   pmVisibility.reset(
     yield* Ref.get(enabled),
     (yield* store.listPms().pipe(Effect.orElseSucceed(() => []))).map((pm) => pm.threadId),
@@ -1947,6 +1955,7 @@ const make = Effect.gen(function* () {
   const getSettings = Effect.gen(function* () {
     return {
       enabled: yield* isEnabled,
+      defaultMode: agentSpaceMode.get(),
       playbookVersion: PM_PLAYBOOK_VERSION,
       playbookOverrides: yield* playbookOverrides,
     } satisfies PmSettings;
@@ -1954,8 +1963,13 @@ const make = Effect.gen(function* () {
 
   const setSettings = Effect.fn("PmService.setSettings")(function* (input: {
     readonly enabled?: boolean | undefined;
+    readonly defaultMode?: AgentSpaceDefaultMode | undefined;
     readonly playbookOverrides?: ReadonlyArray<string> | undefined;
   }) {
+    if (input.defaultMode !== undefined) {
+      yield* store.setSetting("default_mode", input.defaultMode);
+      agentSpaceMode.set(input.defaultMode);
+    }
     if (input.playbookOverrides !== undefined)
       yield* store.setSetting(
         "playbook_overrides",

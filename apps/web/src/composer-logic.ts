@@ -31,15 +31,12 @@ export type ComposerSlashCommand =
   | "side"
   | "btw"
   | "clear"
+  // agentspace:
   | "swarm"
-  | "scorched-earth"
-  | "plan"
-  | "goal"
+  | "solo"
   | "boost"
   | "grill-me"
-  | "teamwork"
-  | "learn"
-  | "smart";
+  | "learn";
 export type ComposerSubmissionIntent = "foreground" | "background" | "alternate";
 
 export interface ComposerTrigger {

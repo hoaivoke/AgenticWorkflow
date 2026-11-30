@@ -3,8 +3,7 @@ import * as Layer from "effect/Layer";
 
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
-import * as OrchestrationStudioService from "../pipelines/OrchestrationStudioService.ts"; // pipelines:
-import * as ThreadHarnessService from "../pipelines/ThreadHarnessService.ts"; // pipelines:
+import * as PipelineService from "../pipelines/PipelineService.ts"; // pipelines:
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as PmRemote from "./PmRemote.ts";
@@ -18,33 +17,23 @@ import * as PmT3Import from "./t3/PmT3Import.ts";
 /** PmService over its store. */
 export const layerCore = PmService.layer.pipe(Layer.provideMerge(PmStore.layer));
 
-// pipelines: shared memoized instances from runtimeLayer so ProviderTurnStartService, RPC and MCP agree.
-const layerPipelines = RuntimeLayer.layerPipelines.pipe(
-  Layer.provide(RuntimeLayer.layerProjectService),
-);
-const layerThreadHarness = RuntimeLayer.layerThreadHarness.pipe(
-  Layer.provide(RuntimeLayer.layerProjectService),
-);
+// pipelines: one memoized instance so RPC, MCP and Swarm agree.
+const layerPipelines = PipelineService.layer.pipe(Layer.provide(RuntimeLayer.layerProjectService));
 
 const layerSwarm = SwarmService.layer.pipe(
   Layer.provideMerge(SwarmStore.layer),
   Layer.provideMerge(layerPipelines),
 );
 
-const layerStudio = OrchestrationStudioService.layer.pipe(
-  Layer.provideMerge(
-    PmT3Import.layer.pipe(
-      Layer.provideMerge(layerCore),
-      Layer.provideMerge(layerPipelines),
-      Layer.provideMerge(layerThreadHarness),
-      Layer.provide(Layer.merge(RuntimeLayer.layerEventSink, ProjectionStore.layer)),
-    ),
-  ),
+const layerPm = PmT3Import.layer.pipe(
+  Layer.provideMerge(layerCore),
+  Layer.provideMerge(layerPipelines),
+  Layer.provide(Layer.merge(RuntimeLayer.layerEventSink, ProjectionStore.layer)),
   Layer.provide(RuntimeLayer.layerProjectService),
 );
 
 /** With the T3 Code import. One value, so every use memoizes to one instance. */
-export const layer = Layer.mergeAll(layerStudio, layerSwarm);
+export const layer = Layer.mergeAll(layerPm, layerSwarm);
 
 /** Starts the worker report watcher once the server is active. */
 export const layerWatcher = Layer.mergeAll(
@@ -62,10 +51,6 @@ export const layerWatcher = Layer.mergeAll(
     Layer.provide(Scheduler.layer),
   ),
   SwarmService.layerWatcher.pipe(Layer.provide(layer), Layer.provide(Scheduler.layer)),
-  ThreadHarnessService.layerWatcher.pipe(
-    Layer.provide(layer),
-    Layer.provide(RuntimeLayer.layerProjectService),
-  ),
 );
 
 /** Workers on the user's linked computers. One value: /mcp and the followers share one instance. */

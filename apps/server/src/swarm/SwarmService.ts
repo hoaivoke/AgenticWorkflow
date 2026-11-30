@@ -22,17 +22,18 @@ import {
 } from "@t3tools/contracts";
 import {
   detectModelFamily,
-  matchSkillsForRole,
   renderPipeline,
+  renderPipelineList,
   renderRoleBrief,
+  renderRoles,
   resolveRole,
-  type ModelFamily,
 } from "@t3tools/pipelines";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import { PipelineService } from "../pipelines/PipelineService.ts";
+import { limitedAccountsFor } from "../pipelines/PmRouting.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
@@ -50,6 +51,13 @@ const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running"])
 const STOPPED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const SWARM_STALL_AFTER_MS = 8 * 60_000;
 const FORK_CONTEXT_CHAR_LIMIT = 6_000;
+/** Posts carried in one wakeup; older unseen ones are named so the member can `read_board`. */
+const WAKE_POST_LIMIT = 40;
+/** How much of a worker's last reply goes into an idle notice to the coordinator. */
+const NOTICE_TAIL_CHARS = 800;
+const NUDGE_MEMORY_MS = 24 * 60 * 60_000;
+/** Actions that only read: they never create a swarm. */
+const READ_ACTIONS = new Set(["status", "models", "pipelines", "roles", "gates"]);
 
 const decodeModelSelection = Schema.decodeUnknownSync(ModelSelection);
 const invalid = (message: string) => new PmError({ code: "invalid_request", message });
@@ -63,6 +71,15 @@ export interface SwarmBoardSnapshot {
   readonly members: ReadonlyArray<SwarmMemberRow>;
   readonly channels: ReadonlyArray<SwarmChannelRow>;
   readonly posts: ReadonlyArray<SwarmPostRow>;
+  /** The pipeline bound to #main, with its stages, or null when the swarm runs free-form. */
+  readonly pipeline: {
+    readonly name: string;
+    readonly stages: ReadonlyArray<{
+      readonly id: string;
+      readonly role: string;
+      readonly goal: string;
+    }>;
+  } | null;
   readonly viewerRole: "coordinator" | "member";
   readonly viewerName: string;
 }
@@ -71,6 +88,9 @@ export interface SwarmManageInput {
   readonly action:
     | "status"
     | "models"
+    | "pipelines"
+    | "roles"
+    | "gates"
     | "pipeline"
     | "model"
     | "add"
@@ -94,9 +114,20 @@ export interface SwarmManageInput {
   readonly tasks?: ReadonlyArray<string> | undefined;
   readonly modelSelection?: ModelSelection | undefined;
   readonly escalate?: number | undefined;
+  /** `gates`: commands to run, or a `pipeline` plus `stage` whose `run` commands to use. */
+  readonly commands?: ReadonlyArray<string> | undefined;
+  readonly stage?: string | undefined;
+  readonly cwd?: string | undefined;
+  readonly runFolder?: string | undefined;
 }
 
-const BIG_THREE_FAMILIES: ReadonlyArray<ModelFamily> = ["claude", "codex", "gemini"];
+const tail = (text: string, limit: number) =>
+  text.length <= limit ? text : `…${text.slice(text.length - limit)}`;
+
+/** `kill name` takes that member and the numbered copies `add` made from it (`name-1`, `name-2`). */
+const killMatches = (memberName: string, target: string) =>
+  memberName === target ||
+  (memberName.startsWith(`${target}-`) && /^\d+$/.test(memberName.slice(target.length + 1)));
 
 function extractBoundPipeline(channels: ReadonlyArray<SwarmChannelRow>): string | null {
   const main = channels.find((c) => c.name === "main");
@@ -173,6 +204,14 @@ const make = Effect.gen(function* () {
       .getThreadShell(ThreadId.make(threadId))
       .pipe(Effect.mapError(unavailable(`Could not read thread ${threadId}.`)));
 
+  /** Accounts out of usage right now, including ones these threads stopped on. */
+  const limitedFor = (threadIds: ReadonlyArray<string>) =>
+    limitedAccountsFor(threadIds).pipe(
+      Effect.provideService(PipelineService, pipelines),
+      Effect.provideService(ThreadManagement.ThreadManagementService, threads),
+      Effect.orElseSucceed(() => new Map<string, string>() as ReadonlyMap<string, string>),
+    );
+
   const dispatchWakeup = Effect.fn("SwarmService.dispatchWakeup")(function* (input: {
     readonly targetThreadId: string;
     readonly swarmId: string;
@@ -199,12 +238,18 @@ const make = Effect.gen(function* () {
       .pipe(Effect.ignore({ log: true }));
   });
 
+  /**
+   * The swarm a call that starts work runs in. A coordinator whose last swarm is `done` gets a
+   * fresh one, so a second task in the same thread starts clean (names free, stall monitor on).
+   */
   const ensureCoordinatorSwarm = Effect.fn("SwarmService.ensureCoordinatorSwarm")(function* (
     callerThreadId: string,
     defaultTitle?: string,
   ) {
     const existing = yield* store.findSwarmForThread(callerThreadId);
-    if (existing !== null) return existing;
+    if (existing !== null && (existing.member !== null || existing.swarm.status === "active")) {
+      return existing;
+    }
     const shell = yield* shellOf(callerThreadId);
     if (shell === null) return yield* notFound(`Thread ${callerThreadId} is gone.`);
     const swarm = yield* store.createSwarm({
@@ -215,6 +260,33 @@ const make = Effect.gen(function* () {
       at: yield* nowIso,
     });
     return { swarm, memberName: "coordinator", member: null } as const;
+  });
+
+  /** A board note from the monitor that wakes only the coordinator. */
+  const notifyCoordinator = Effect.fn("SwarmService.notifyCoordinator")(function* (
+    swarm: SwarmRow,
+    text: string,
+  ) {
+    const post = yield* store.appendPost({
+      swarmId: swarm.swarmId,
+      channel: "main",
+      sender: "monitor",
+      text: `@coordinator ${text}`,
+      mentions: ["coordinator"],
+      at: yield* nowIso,
+    });
+    yield* dispatchWakeup({
+      targetThreadId: swarm.coordinatorThreadId,
+      swarmId: swarm.swarmId,
+      key: `${swarm.swarmId}-${post.seq}-coord-${yield* newId}`,
+      text: [
+        `<swarm_wakeup swarm="${swarm.title || swarm.swarmId}" as="@coordinator">`,
+        formatBoardPosts([post]),
+        "</swarm_wakeup>",
+      ].join("\n"),
+    });
+    yield* changed(swarm.swarmId);
+    return post;
   });
 
   const deliverBoardWakeups = Effect.fn("SwarmService.deliverBoardWakeups")(function* (input: {
@@ -244,23 +316,27 @@ const make = Effect.gen(function* () {
 
     for (const member of input.members) {
       if (!wakeMember(member)) continue;
-      if (member.state !== "working") {
-        yield* store.updateMemberState({
-          swarmId: input.swarm.swarmId,
-          name: member.name,
-          state: "working",
-        });
-      }
-      const id = yield* newId;
+      // Newest posts first, so a long board never pins a member to its oldest messages.
       const sincePosts = yield* store.listPosts({
         swarmId: input.swarm.swarmId,
         since: member.waitSinceSeq,
         channel: member.primaryChannel,
-        limit: 40,
+        limit: WAKE_POST_LIMIT,
+        newest: true,
       });
       const include = sincePosts.some((p) => p.seq === input.post.seq)
         ? sincePosts
         : [...sincePosts, input.post];
+      const firstShown = include[0]?.seq ?? input.post.seq;
+      const skipped = firstShown - 1 > member.waitSinceSeq && sincePosts.length >= WAKE_POST_LIMIT;
+      // The member has now seen everything up to this post; the next wakeup starts after it.
+      yield* store.updateMemberState({
+        swarmId: input.swarm.swarmId,
+        name: member.name,
+        state: "working",
+        waitSinceSeq: Math.max(member.waitSinceSeq, input.post.seq),
+      });
+      const id = yield* newId;
       yield* dispatchWakeup({
         targetThreadId: member.threadId,
         swarmId: input.swarm.swarmId,
@@ -269,6 +345,11 @@ const make = Effect.gen(function* () {
         text: [
           `<swarm_wakeup swarm="${input.swarm.title || input.swarm.swarmId}" as="@${member.name}">`,
           `Board update on #${input.post.channel}:`,
+          ...(skipped
+            ? [
+                `(Older posts after #${member.waitSinceSeq} are not shown; call read_board with since ${member.waitSinceSeq} if you need them.)`,
+              ]
+            : []),
           "",
           formatBoardPosts(include),
           "</swarm_wakeup>",
@@ -276,11 +357,14 @@ const make = Effect.gen(function* () {
       });
     }
 
+    // A user post that names no one is for the coordinator.
+    const userPostForCoordinator = input.post.sender === "user" && mentionSet.size === 0;
     const wakeCoordinator =
       input.post.sender !== "coordinator" &&
       (mentionSet.has("coordinator") ||
         allBroadcast ||
         channelBroadcast ||
+        userPostForCoordinator ||
         /^\[done\]/i.test(input.post.text) ||
         /^\[stall\]/i.test(input.post.text));
     if (wakeCoordinator) {
@@ -378,7 +462,7 @@ const make = Effect.gen(function* () {
     if (ctx.member === null) {
       return {
         result:
-          "Coordinator is now parked at zero cost. End your turn; new board posts mentioning `@coordinator` or marked `[done]` will wake this thread.",
+          "Coordinator is now parked at zero cost. End your turn; new board posts mentioning `@coordinator`, `[done]` reports and worker stop or idle notices will wake this thread.",
       };
     }
     const headSeq = Math.max(0, ctx.swarm.nextSeq - 1);
@@ -394,6 +478,85 @@ const make = Effect.gen(function* () {
     return {
       result: `Parked @${ctx.member.name} in waiting state from #${waitSinceSeq}. End your turn now; you will wake at zero idle cost when @mentioned.`,
     };
+  });
+
+  /**
+   * A model for `member` on another account or tier: its role's routing, skipping accounts at
+   * their usage limit, and preferring another vendor when the current one still has usage.
+   */
+  const pickModelFor = Effect.fn("SwarmService.pickModelFor")(function* (input: {
+    readonly swarm: SwarmRow;
+    readonly member: SwarmMemberRow;
+    readonly currentInstanceId: string;
+    readonly escalate?: number | undefined;
+    readonly limited: ReadonlyMap<string, string>;
+  }) {
+    const { config } = yield* pipelines.configFor(input.swarm.projectId);
+    const roleName =
+      input.member.role && config.roles.has(input.member.role)
+        ? input.member.role
+        : config.roles.has("builder")
+          ? "builder"
+          : [...config.roles.keys()][0];
+    if (!roleName) {
+      return yield* invalid("No pipeline roles available to resolve a failover model.");
+    }
+    const providers = yield* pipelines.providers;
+    const currentDriver = providers.find((p) => p.instanceId === input.currentInstanceId)?.driver;
+    const preferDifferentDriver =
+      input.escalate === undefined &&
+      currentDriver !== undefined &&
+      !input.limited.has(input.currentInstanceId);
+    let resolution = resolveRole({
+      config,
+      role: roleName,
+      providers,
+      limited: input.limited,
+      escalate: input.escalate,
+      ...(preferDifferentDriver ? { avoidDrivers: [currentDriver] } : {}),
+    });
+    if (!resolution.ok && preferDifferentDriver) {
+      resolution = resolveRole({
+        config,
+        role: roleName,
+        providers,
+        limited: input.limited,
+        escalate: input.escalate,
+      });
+    }
+    if (!resolution.ok) {
+      return yield* new PmError({
+        code: "unavailable",
+        message: `Could not resolve a model for @${input.member.name}: ${resolution.reason}`,
+      });
+    }
+    return decodeModelSelection({
+      instanceId: ProviderInstanceId.make(resolution.selection.instanceId),
+      model: resolution.selection.model,
+      ...(resolution.selection.options.length === 0
+        ? {}
+        : { options: resolution.selection.options }),
+    });
+  });
+
+  const setMemberModel = Effect.fn("SwarmService.setMemberModel")(function* (
+    member: SwarmMemberRow,
+    modelSelection: ModelSelection,
+  ) {
+    yield* threads
+      .dispatch({
+        type: "thread.model-selection.set",
+        commandId: CommandId.make(`command:swarm-model:${yield* newId}`),
+        threadId: ThreadId.make(member.threadId),
+        modelSelection,
+      })
+      .pipe(Effect.mapError(unavailable(`Could not switch model for @${member.name}.`)));
+  });
+
+  const projectShellFor = Effect.fn("SwarmService.projectShellFor")(function* (threadId: string) {
+    const shell = yield* shellOf(threadId);
+    if (shell === null) return yield* notFound(`Thread ${threadId} is gone.`);
+    return shell;
   });
 
   const swarmAction = Effect.fn("SwarmService.swarmAction")(function* (
@@ -418,33 +581,75 @@ const make = Effect.gen(function* () {
       };
     }
 
-    const ctx = yield* ensureCoordinatorSwarm(
-      callerThreadId,
-      input.action === "title" ? input.title : undefined,
-    );
-    const { swarm, memberName } = ctx;
-
-    if (input.action === "title") {
-      if (memberName !== "coordinator") {
-        return yield* invalid("Only the swarm coordinator can set the swarm title.");
+    if (input.action === "pipelines") {
+      const callerShell = yield* projectShellFor(callerThreadId);
+      const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
+      const name = input.pipeline?.trim();
+      if (!name) return { result: renderPipelineList(config, problems, "swarm") };
+      const text = renderPipeline(config, name, problems, "swarm");
+      if (text === undefined) {
+        return yield* notFound(
+          `Unknown pipeline "${name}". Available: ${[...config.pipelines.keys()].join(", ")}.`,
+        );
       }
-      const nextTitle = input.title?.trim() ?? "";
-      if (!nextTitle) return yield* invalid("Pass `title` when calling action `title`.");
-      yield* store.setSwarmTitle(swarm.swarmId, nextTitle, yield* nowIso);
-      yield* changed(swarm.swarmId);
-      return { result: `Swarm titled "${nextTitle}".` };
+      return { result: text };
     }
 
-    if (input.action === "done") {
-      if (memberName !== "coordinator") {
-        return yield* invalid("Only the coordinator can mark a swarm done.");
+    if (input.action === "roles") {
+      const callerShell = yield* projectShellFor(callerThreadId);
+      const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
+      const existing = yield* store.findSwarmForThread(callerThreadId);
+      const members = existing === null ? [] : yield* store.listMembers(existing.swarm.swarmId);
+      const limited = yield* limitedFor(members.map((m) => m.threadId));
+      return {
+        result: renderRoles(config, yield* pipelines.providers, limited, problems),
+      };
+    }
+
+    if (input.action === "gates") {
+      if (callContext.runtimeMode !== "full-access" || callContext.interactionMode !== "default") {
+        return yield* new PmError({
+          code: "disabled",
+          message:
+            "Running gate commands needs a full-access thread. Run them with your own shell tool instead, which asks the user as usual.",
+        });
       }
-      yield* store.setSwarmStatus(swarm.swarmId, "done", yield* nowIso);
-      yield* changed(swarm.swarmId);
-      return { result: `Swarm "${swarm.title || swarm.swarmId}" marked done.` };
+      const callerShell = yield* projectShellFor(callerThreadId);
+      const { config, root } = yield* pipelines.configFor(callerShell.projectId);
+      if (root === null) return yield* invalid("This project has no workspace root on disk.");
+      let commands = (input.commands ?? []).map((c) => c.trim()).filter((c) => c.length > 0);
+      if (commands.length === 0 && input.pipeline) {
+        const pipeline = config.pipelines.get(input.pipeline);
+        if (pipeline === undefined) {
+          return yield* notFound(`Unknown pipeline "${input.pipeline}".`);
+        }
+        const stageId = input.stage ?? "gates";
+        commands = [...(pipeline.stages.find((stage) => stage.id === stageId)?.run ?? [])];
+      }
+      if (commands.length === 0) {
+        return yield* invalid(
+          "Pass `commands`, or a `pipeline` and `stage` whose stage defines `run` commands.",
+        );
+      }
+      const outcome = yield* pipelines.runGates({
+        commands,
+        workspaceRoot: callerShell.worktreePath ?? root,
+        extraRoots: [root],
+        cwd: input.cwd,
+        runFolder: input.runFolder,
+      });
+      return { result: outcome.report };
     }
 
     if (input.action === "status") {
+      const existing = yield* store.findSwarmForThread(callerThreadId);
+      if (existing === null) {
+        return {
+          result:
+            'No swarm in this thread yet. Add a worker with `swarm` action "add" to start one.',
+        };
+      }
+      const { swarm } = existing;
       const members = yield* store.listMembers(swarm.swarmId);
       const channels = yield* store.listChannels(swarm.swarmId);
       const headSeq = Math.max(0, swarm.nextSeq - 1);
@@ -467,6 +672,50 @@ const make = Effect.gen(function* () {
           "Members:",
           ...memberLines,
         ].join("\n"),
+      };
+    }
+
+    // Starting work may open a new swarm; managing workers needs the one that exists.
+    const startsWork =
+      input.action === "add" ||
+      input.action === "pipeline" ||
+      input.action === "title" ||
+      (input.action === "channel" && input.op === "create");
+    const ctx = startsWork
+      ? yield* ensureCoordinatorSwarm(
+          callerThreadId,
+          input.action === "title" ? input.title : undefined,
+        )
+      : yield* store.findSwarmForThread(callerThreadId);
+    if (ctx === null || READ_ACTIONS.has(input.action)) {
+      return yield* invalid(
+        'This thread has no swarm yet. Add a worker with `swarm` action "add" to start one.',
+      );
+    }
+    const { swarm, memberName } = ctx;
+
+    if (input.action === "title") {
+      if (memberName !== "coordinator") {
+        return yield* invalid("Only the swarm coordinator can set the swarm title.");
+      }
+      const nextTitle = input.title?.trim() ?? "";
+      if (!nextTitle) return yield* invalid("Pass `title` when calling action `title`.");
+      yield* store.setSwarmTitle(swarm.swarmId, nextTitle, yield* nowIso);
+      yield* changed(swarm.swarmId);
+      return { result: `Swarm titled "${nextTitle}".` };
+    }
+
+    if (input.action === "done") {
+      if (memberName !== "coordinator") {
+        return yield* invalid("Only the coordinator can mark a swarm done.");
+      }
+      if (swarm.status === "done") {
+        return { result: `Swarm "${swarm.title || swarm.swarmId}" is already done.` };
+      }
+      yield* store.setSwarmStatus(swarm.swarmId, "done", yield* nowIso);
+      yield* changed(swarm.swarmId);
+      return {
+        result: `Swarm "${swarm.title || swarm.swarmId}" marked done. Adding a worker later starts a new swarm in this thread.`,
       };
     }
 
@@ -504,56 +753,19 @@ const make = Effect.gen(function* () {
         createdAt: at,
       });
       const rendered =
-        renderPipeline(config, pipeline.name, problems) ??
+        renderPipeline(config, pipeline.name, problems, "swarm") ??
         `Pipeline ${pipeline.name}: ${pipeline.description}`;
-      const boardText = goalText ? `Goal: ${goalText}\n\n${rendered}` : rendered;
       const post = yield* store.appendPost({
         swarmId: swarm.swarmId,
         channel: "main",
         sender: memberName,
-        text: boardText,
+        text: goalText ? `Goal: ${goalText}\n\n${rendered}` : rendered,
         mentions: [],
         at,
       });
-      const checklistLines = pipeline.stages.map((stage, index) => {
-        const roleName = stage.role ?? "gatekeeper";
-        const role = config.roles.get(roleName);
-        const tier = role?.tier ?? "?";
-        const workspace = stage.workspace ?? "inherit";
-        const attrs = [
-          `role=${roleName}`,
-          `tier=${tier}`,
-          `workspace=${workspace}`,
-          ...(stage.parallel !== undefined ? [`parallel=${stage.parallel}`] : []),
-          ...(stage.differentProviderFrom !== undefined
-            ? [`differentProviderFrom=${stage.differentProviderFrom}`]
-            : []),
-        ];
-        const familySkills =
-          role === undefined
-            ? []
-            : BIG_THREE_FAMILIES.map((family) => {
-                const matched = matchSkillsForRole({ config, role, modelFamily: family }).map(
-                  (s) => s.name,
-                );
-                return `${family}: ${matched.length > 0 ? matched.join(", ") : "none"}`;
-              });
-        return [
-          `${index + 1}. [${stage.id}] ${attrs.join(" | ")}`,
-          `   Goal: ${stage.goal}`,
-          ...(familySkills.length > 0 ? [`   Skills (${familySkills.join("; ")})`] : []),
-        ].join("\n");
-      });
       yield* changed(swarm.swarmId);
       return {
-        result: [
-          `Bound pipeline "${pipeline.name}" to swarm (posted blueprint as #${post.seq} in #main).`,
-          "",
-          "Stage checklist:",
-          ...checklistLines,
-          "",
-          rendered,
-        ].join("\n"),
+        result: `Bound pipeline "${pipeline.name}" to the swarm (blueprint posted as #${post.seq} in #main).\n\n${rendered}`,
       };
     }
 
@@ -580,66 +792,16 @@ const make = Effect.gen(function* () {
         return yield* notFound(`Thread ${target.threadId} for @${target.name} is gone.`);
       }
 
-      let nextModelSelection = input.modelSelection;
-      if (nextModelSelection === undefined) {
-        const { config } = yield* pipelines.configFor(swarm.projectId);
-        const roleName =
-          target.role && config.roles.has(target.role)
-            ? target.role
-            : config.roles.has("builder")
-              ? "builder"
-              : [...config.roles.keys()][0];
-        if (!roleName) {
-          return yield* invalid("No pipeline roles available to resolve a failover model.");
-        }
-        const providers = yield* pipelines.providers;
-        const limited = yield* pipelines.limitedProviders;
-        const currentInstanceId = targetShell.modelSelection.instanceId;
-        const currentDriver = providers.find((p) => p.instanceId === currentInstanceId)?.driver;
-        const preferDifferentDriver =
-          input.escalate === undefined &&
-          currentDriver !== undefined &&
-          !limited.has(currentInstanceId);
-        let resolution = resolveRole({
-          config,
-          role: roleName,
-          providers,
-          limited,
+      const nextModelSelection =
+        input.modelSelection ??
+        (yield* pickModelFor({
+          swarm,
+          member: target,
+          currentInstanceId: targetShell.modelSelection.instanceId,
           escalate: input.escalate,
-          ...(preferDifferentDriver ? { avoidDrivers: [currentDriver] } : {}),
-        });
-        if (!resolution.ok && preferDifferentDriver) {
-          resolution = resolveRole({
-            config,
-            role: roleName,
-            providers,
-            limited,
-            escalate: input.escalate,
-          });
-        }
-        if (!resolution.ok) {
-          return yield* new PmError({
-            code: "unavailable",
-            message: `Could not resolve a failover model for @${target.name}: ${resolution.reason}`,
-          });
-        }
-        nextModelSelection = decodeModelSelection({
-          instanceId: ProviderInstanceId.make(resolution.selection.instanceId),
-          model: resolution.selection.model,
-          ...(resolution.selection.options.length === 0
-            ? {}
-            : { options: resolution.selection.options }),
-        });
-      }
-
-      yield* threads
-        .dispatch({
-          type: "thread.model-selection.set",
-          commandId: CommandId.make(`command:swarm-model:${yield* newId}`),
-          threadId: ThreadId.make(target.threadId),
-          modelSelection: nextModelSelection,
-        })
-        .pipe(Effect.mapError(unavailable(`Could not switch model for @${target.name}.`)));
+          limited: yield* limitedFor([target.threadId]),
+        }));
+      yield* setMemberModel(target, nextModelSelection);
 
       const nextFamily =
         detectModelFamily(nextModelSelection.model) ??
@@ -703,6 +865,15 @@ const make = Effect.gen(function* () {
       const targetName = input.name?.trim().toLowerCase() ?? memberName;
       const target = yield* store.getMember(swarm.swarmId, targetName);
       if (target === null) return yield* notFound(`No swarm member @${targetName}.`);
+      if (
+        memberName !== "coordinator" &&
+        target.name !== memberName &&
+        target.addedBy !== memberName
+      ) {
+        return yield* invalid(
+          `@${memberName} may only change channels for itself or workers it added.`,
+        );
+      }
       const next =
         op === "subscribe"
           ? [...new Set([...target.channels, ch])]
@@ -723,8 +894,7 @@ const make = Effect.gen(function* () {
       if (!targetName) return yield* invalid("Pass `name` to kill a worker.");
       const members = yield* store.listMembers(swarm.swarmId);
       const targets = members.filter(
-        (m) =>
-          m.state !== "killed" && (m.name === targetName || m.name.startsWith(`${targetName}-`)),
+        (m) => m.state !== "killed" && killMatches(m.name, targetName),
       );
       if (targets.length === 0) return yield* notFound(`No active swarm member "${targetName}".`);
       for (const m of targets) {
@@ -782,14 +952,14 @@ const make = Effect.gen(function* () {
       slices.push({ workerName: baseName, sliceBrief: brief });
     }
 
-    for (const s of slices) {
-      if (!WORKER_NAME_RE.test(s.workerName)) {
+    for (const slice of slices) {
+      if (!WORKER_NAME_RE.test(slice.workerName)) {
         return yield* invalid(
-          `Invalid worker name "${s.workerName}". Use lowercase letters, digits, '-' or '_' (max 24 chars, not all/coordinator).`,
+          `Invalid worker name "${slice.workerName}". Use lowercase letters, digits, '-' or '_' (max 24 chars, not all/coordinator).`,
         );
       }
-      if ((yield* store.getMember(swarm.swarmId, s.workerName)) !== null) {
-        return yield* conflict(`Swarm member @${s.workerName} already exists.`);
+      if ((yield* store.getMember(swarm.swarmId, slice.workerName)) !== null) {
+        return yield* conflict(`Swarm member @${slice.workerName} already exists.`);
       }
     }
 
@@ -806,13 +976,12 @@ const make = Effect.gen(function* () {
       let resolvedRole = role;
       let resolvedTier: string = role.tier;
       if (routedModel === undefined) {
-        const providers = yield* pipelines.providers;
-        const limited = yield* pipelines.limitedProviders;
+        const members = yield* store.listMembers(swarm.swarmId);
         const resolution = resolveRole({
           config,
           role: role.name,
-          providers,
-          limited,
+          providers: yield* pipelines.providers,
+          limited: yield* limitedFor(members.map((m) => m.threadId)),
           escalate: input.escalate,
         });
         if (resolution.ok) {
@@ -917,6 +1086,7 @@ const make = Effect.gen(function* () {
         mentions: [slice.workerName],
         at,
       });
+      // The member exists before its thread starts, so its first board call finds it.
       yield* store.insertMember({
         swarmId: swarm.swarmId,
         name: slice.workerName,
@@ -931,7 +1101,7 @@ const make = Effect.gen(function* () {
         mentionsOnly: true,
         createdAt: at,
       });
-      yield* launches
+      const launched = yield* launches
         .launch({
           commandId: CommandId.make(`command:swarm-add:${id}`),
           threadId: workerThreadId,
@@ -958,15 +1128,27 @@ const make = Effect.gen(function* () {
           creationSource: "mcp",
           ...(callContext.linkOrigin === undefined ? {} : { linkOrigin: callContext.linkOrigin }),
         })
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new PmError({
-                code: "unavailable",
-                message: `Could not launch swarm worker @${slice.workerName}: ${cause instanceof Error ? cause.message : String(cause)}`,
-              }),
-          ),
-        );
+        .pipe(Effect.result);
+      if (launched._tag === "Failure") {
+        // Never leave a member without a thread: it would block the name and show as working.
+        yield* store.deleteMember(swarm.swarmId, slice.workerName).pipe(Effect.ignore);
+        yield* store
+          .appendPost({
+            swarmId: swarm.swarmId,
+            channel: primaryChannel,
+            sender: "monitor",
+            text: `@${slice.workerName} could not be started; the name is free again.`,
+            mentions: [],
+            at: yield* nowIso,
+          })
+          .pipe(Effect.ignore);
+        yield* changed(swarm.swarmId);
+        const cause = launched.failure;
+        return yield* new PmError({
+          code: "unavailable",
+          message: `${spawned.length > 0 ? `Started ${spawned.map((s) => `@${s.name}`).join(", ")}, but c` : "C"}ould not launch swarm worker @${slice.workerName}: ${cause instanceof Error ? cause.message : String(cause)}`,
+        });
+      }
       spawned.push({ name: slice.workerName, threadId: workerThreadId, seq: post.seq });
     }
     yield* changed(swarm.swarmId);
@@ -982,12 +1164,35 @@ const make = Effect.gen(function* () {
     if (ctx === null) return null;
     const members = yield* store.listMembers(ctx.swarm.swarmId);
     const channels = yield* store.listChannels(ctx.swarm.swarmId);
-    const posts = yield* store.listPosts({ swarmId: ctx.swarm.swarmId, since: 0, limit: 300 });
+    const posts = yield* store.listPosts({
+      swarmId: ctx.swarm.swarmId,
+      since: 0,
+      limit: 300,
+      newest: true,
+    });
+    const boundName = extractBoundPipeline(channels);
+    let pipeline: SwarmBoardSnapshot["pipeline"] = null;
+    if (boundName !== null) {
+      const { config } = yield* pipelines.configFor(ctx.swarm.projectId);
+      const bound = config.pipelines.get(boundName);
+      pipeline =
+        bound === undefined
+          ? null
+          : {
+              name: bound.name,
+              stages: bound.stages.map((stage) => ({
+                id: stage.id,
+                role: stage.role ?? "gatekeeper",
+                goal: stage.goal,
+              })),
+            };
+    }
     return {
       swarm: ctx.swarm,
       members,
       channels,
       posts,
+      pipeline,
       viewerRole: ctx.member === null ? "coordinator" : "member",
       viewerName: ctx.memberName,
     };
@@ -1017,24 +1222,124 @@ const make = Effect.gen(function* () {
     return post;
   });
 
+  /** On a usage limit: move the worker to another account and resume it, or tell the coordinator. */
+  const failOver = Effect.fn("SwarmService.failOver")(function* (
+    swarm: SwarmRow,
+    member: SwarmMemberRow,
+    shell: OrchestrationV2ThreadShell,
+  ) {
+    const members = yield* store.listMembers(swarm.swarmId);
+    // The account it just stopped on is out, with or without a reset time.
+    const limited = new Map(yield* limitedFor(members.map((m) => m.threadId)));
+    if (!limited.has(shell.modelSelection.instanceId)) {
+      limited.set(shell.modelSelection.instanceId, shell.usageLimitResetAt ?? "usage limit resets");
+    }
+    const current = `${shell.modelSelection.instanceId}/${shell.modelSelection.model}`;
+    const next = yield* pickModelFor({
+      swarm,
+      member,
+      currentInstanceId: shell.modelSelection.instanceId,
+      limited,
+    }).pipe(Effect.result);
+    if (next._tag === "Failure" || next.success.instanceId === shell.modelSelection.instanceId) {
+      const reset = shell.usageLimitResetAt ? ` It resets at ${shell.usageLimitResetAt}.` : "";
+      yield* notifyCoordinator(
+        swarm,
+        `[stopped] @${member.name} hit its usage limit on ${current} and no other account can take its role right now.${reset}`,
+      );
+      return;
+    }
+    const target = next.success;
+    yield* setMemberModel(member, target);
+    yield* store.updateMemberState({ swarmId: swarm.swarmId, name: member.name, state: "working" });
+    yield* store.appendPost({
+      swarmId: swarm.swarmId,
+      channel: member.primaryChannel,
+      sender: "monitor",
+      text: `[failover] @${member.name} hit its usage limit on ${current}; moved to ${target.instanceId}/${target.model} and resumed.`,
+      mentions: [],
+      at: yield* nowIso,
+    });
+    yield* dispatchWakeup({
+      targetThreadId: member.threadId,
+      swarmId: swarm.swarmId,
+      key: `${swarm.swarmId}-failover-${member.name}-${yield* newId}`,
+      text: `<swarm_notice>Your previous model (${current}) hit its usage limit. You now run on ${target.instanceId}/${target.model}. Continue your assignment where you left off.</swarm_notice>`,
+    });
+    yield* changed(swarm.swarmId);
+  });
+
+  /**
+   * Keeps a member's state in step with its thread, and tells the coordinator when a worker
+   * stops, or ends a turn without a word on the board, instead of waiting for the stall monitor.
+   */
   const syncMemberOnThreadShell = Effect.fn("SwarmService.syncMemberOnThreadShell")(function* (
     shell: OrchestrationV2ThreadShell,
   ) {
     const member = yield* store.getMemberByThread(shell.id).pipe(Effect.orElseSucceed(() => null));
     if (member === null || member.state === "killed") return;
-    let nextState: SwarmMemberState = member.state;
-    if (RUNNING_STATUSES.has(shell.status)) nextState = "working";
-    else if (STOPPED_STATUSES.has(shell.status)) nextState = "stopped";
-    else nextState = "waiting";
-    if (nextState !== member.state) {
-      yield* store
-        .updateMemberState({ swarmId: member.swarmId, name: member.name, state: nextState })
+    const swarm = yield* store.getSwarm(member.swarmId).pipe(Effect.orElseSucceed(() => null));
+    if (swarm === null) return;
+    const update = (state: SwarmMemberState) =>
+      store
+        .updateMemberState({ swarmId: member.swarmId, name: member.name, state })
         .pipe(Effect.ignore);
-      yield* changed(member.swarmId);
+
+    if (RUNNING_STATUSES.has(shell.status)) {
+      // A parked member stays parked while it finishes the turn that parked it.
+      if (member.state === "stopped") {
+        yield* update("working");
+        yield* changed(member.swarmId);
+      }
+      return;
     }
+
+    if (STOPPED_STATUSES.has(shell.status)) {
+      if (member.state === "stopped") return;
+      yield* update("stopped");
+      yield* changed(member.swarmId);
+      if (shell.lastErrorClass === "usage_limit") {
+        yield* failOver(swarm, member, shell).pipe(Effect.ignore({ log: true }));
+        return;
+      }
+      const reason = shell.lastError ? `: ${tail(shell.lastError, 300)}` : "";
+      yield* notifyCoordinator(
+        swarm,
+        `[stopped] @${member.name}'s run ${shell.status}${reason}`,
+      ).pipe(Effect.ignore({ log: true }));
+      return;
+    }
+
+    if (member.state !== "working") return;
+    yield* update("waiting");
+    yield* changed(member.swarmId);
+    const posts = yield* store
+      .listPosts({ swarmId: member.swarmId, since: member.waitSinceSeq, limit: 500 })
+      .pipe(Effect.orElseSucceed(() => []));
+    if (posts.some((post) => post.sender === member.name)) return;
+    const records = yield* threads
+      .getThreadRecords(ThreadId.make(member.threadId), ["messages"])
+      .pipe(Effect.orElseSucceed(() => null));
+    const lastReply = (records?.messages ?? [])
+      .filter((message) => message.role === "assistant" && message.text.trim().length > 0)
+      .at(-1)
+      ?.text.trim();
+    yield* notifyCoordinator(
+      swarm,
+      `[idle] @${member.name} ended its turn without posting to the board.${lastReply ? ` Its last reply:\n${tail(lastReply, NOTICE_TAIL_CHARS)}` : ""}`,
+    ).pipe(Effect.ignore({ log: true }));
   });
 
-  const stallNudges = new Set<string>();
+  /** Nudges already sent, by key, with when; forgotten after a day so the set stays small. */
+  const stallNudges = new Map<string, number>();
+  const nudgeOnce = (key: string, nowMs: number) => {
+    for (const [seen, at] of stallNudges) {
+      if (nowMs - at > NUDGE_MEMORY_MS) stallNudges.delete(seen);
+    }
+    if (stallNudges.has(key)) return false;
+    stallNudges.set(key, nowMs);
+    return true;
+  };
 
   /** Built-in stall monitor: wakes quiet working members or a stalled coordinator after 8 minutes. */
   const checkStalls = Effect.fn("SwarmService.checkStalls")(function* () {
@@ -1060,9 +1365,7 @@ const make = Effect.gen(function* () {
             shell.activityRunStartedAt ? DateTime.toEpochMillis(shell.activityRunStartedAt) : 0,
           );
           if (nowMs - lastActivityMs < SWARM_STALL_AFTER_MS) continue;
-          const streakKey = `${swarm.swarmId}:${member.name}@${lastActivityMs}`;
-          if (stallNudges.has(streakKey)) continue;
-          stallNudges.add(streakKey);
+          if (!nudgeOnce(`${swarm.swarmId}:${member.name}@${lastActivityMs}`, nowMs)) continue;
           const post = yield* store
             .appendPost({
               swarmId: swarm.swarmId,
@@ -1081,6 +1384,11 @@ const make = Effect.gen(function* () {
         continue;
       }
 
+      // Everyone is waiting. A coordinator that is busy is not stalled.
+      const coordinator = yield* threads
+        .getThreadShell(ThreadId.make(swarm.coordinatorThreadId))
+        .pipe(Effect.orElseSucceed(() => null));
+      if (coordinator !== null && RUNNING_STATUSES.has(coordinator.status)) continue;
       const posts = yield* store
         .listPosts({ swarmId: swarm.swarmId, since: Math.max(0, swarm.nextSeq - 2), limit: 5 })
         .pipe(Effect.orElseSucceed(() => []));
@@ -1089,23 +1397,11 @@ const make = Effect.gen(function* () {
       if (latest.sender === "monitor" || latest.text.includes("[done]")) continue;
       const latestMs = Date.parse(latest.createdAt);
       if (!Number.isFinite(latestMs) || nowMs - latestMs < SWARM_STALL_AFTER_MS) continue;
-      const streakKey = `${swarm.swarmId}:coordinator@${latest.seq}`;
-      if (stallNudges.has(streakKey)) continue;
-      stallNudges.add(streakKey);
-      const post = yield* store
-        .appendPost({
-          swarmId: swarm.swarmId,
-          channel: "main",
-          sender: "monitor",
-          text: `@coordinator [stall] All workers are waiting and no post since #${latest.seq}; assign the next step or mark the swarm done.`,
-          mentions: ["coordinator"],
-          at,
-        })
-        .pipe(Effect.orElseSucceed(() => null));
-      if (post !== null) {
-        yield* deliverBoardWakeups({ swarm, post, members }).pipe(Effect.ignore);
-        yield* changed(swarm.swarmId);
-      }
+      if (!nudgeOnce(`${swarm.swarmId}:coordinator@${latest.seq}`, nowMs)) continue;
+      yield* notifyCoordinator(
+        swarm,
+        `[stall] All workers are waiting and no post since #${latest.seq}; assign the next step or mark the swarm done.`,
+      ).pipe(Effect.ignore);
     }
   });
 

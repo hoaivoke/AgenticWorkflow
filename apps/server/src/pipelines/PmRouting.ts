@@ -42,19 +42,16 @@ const shellOf = Effect.fn("PmRouting.shellOf")(function* (threadId: string) {
 
 /**
  * Accounts currently out of usage: live 100%-spent provider windows from the registry merged with
- * accounts this PM's workers have stopped on with a usage limit that has not reset yet.
+ * accounts that any of `threadIds` stopped on with a usage limit that has not reset yet.
  */
-const limitedAccounts = Effect.fn("PmRouting.limitedAccounts")(function* (pm: string) {
+export const limitedAccountsFor = Effect.fn("PmRouting.limitedAccountsFor")(function* (
+  threadIds: Iterable<string>,
+) {
   const pipelines = yield* PipelineService;
-  const store = yield* PmStore;
   const now = yield* DateTime.now;
-  const liveLimited = yield* pipelines.limitedProviders;
-  const workers = yield* store
-    .listWorkers(pm)
-    .pipe(Effect.mapError(unavailable("Could not list workers.")));
-  const limited = new Map<string, string>(liveLimited);
-  for (const worker of workers) {
-    const shell = yield* shellOf(worker.workerThreadId).pipe(Effect.orElseSucceed(() => null));
+  const limited = new Map<string, string>(yield* pipelines.limitedProviders);
+  for (const threadId of threadIds) {
+    const shell = yield* shellOf(threadId).pipe(Effect.orElseSucceed(() => null));
     if (shell === null || shell.lastErrorClass !== "usage_limit") continue;
     const reset = shell.usageLimitResetAt;
     if (reset === null || reset === undefined) continue;
@@ -68,6 +65,15 @@ const limitedAccounts = Effect.fn("PmRouting.limitedAccounts")(function* (pm: st
     }
   }
   return limited as ReadonlyMap<string, string>;
+});
+
+/** The same, for the accounts this PM's workers stopped on. */
+const limitedAccounts = Effect.fn("PmRouting.limitedAccounts")(function* (pm: string) {
+  const store = yield* PmStore;
+  const workers = yield* store
+    .listWorkers(pm)
+    .pipe(Effect.mapError(unavailable("Could not list workers.")));
+  return yield* limitedAccountsFor(workers.map((worker) => worker.workerThreadId));
 });
 
 const projectOf = Effect.fn("PmRouting.projectOf")(function* (pm: string) {
@@ -227,7 +233,8 @@ export const runGatesText = Effect.fn("PmRouting.runGatesText")(function* (input
   }
   const outcome = yield* pipelines.runGates({
     commands,
-    workspaceRoot: root,
+    workspaceRoot: shell.worktreePath ?? root,
+    extraRoots: [root],
     cwd: input.cwd,
     runFolder: input.runFolder,
   });

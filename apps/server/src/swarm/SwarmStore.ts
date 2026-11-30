@@ -189,12 +189,16 @@ export class SwarmStore extends Context.Service<
       readonly mentions: ReadonlyArray<string>;
       readonly at: string;
     }) => Effect.Effect<SwarmPostRow, PmError>;
+    /** Posts after `since`, oldest first. `newest` keeps the last `limit` instead of the first. */
     readonly listPosts: (input: {
       readonly swarmId: string;
       readonly since: number;
       readonly channel?: string | undefined;
       readonly limit?: number | undefined;
+      readonly newest?: boolean | undefined;
     }) => Effect.Effect<ReadonlyArray<SwarmPostRow>, PmError>;
+    /** Remove a member whose worker thread never started. */
+    readonly deleteMember: (swarmId: string, name: string) => Effect.Effect<void, PmError>;
   }
 >()("t3/swarm/SwarmStore") {}
 
@@ -218,7 +222,7 @@ const make = Effect.gen(function* () {
 
   const findSwarmByCoordinator = (threadId: string) =>
     wrapSql(
-      sql`SELECT * FROM pm_swarms WHERE coordinator_thread_id = ${threadId} ORDER BY created_at DESC LIMIT 1`.pipe(
+      sql`SELECT * FROM pm_swarms WHERE coordinator_thread_id = ${threadId} ORDER BY (status = 'active') DESC, created_at DESC LIMIT 1`.pipe(
         Effect.map((rows) => (rows[0] ? toSwarmRow(rows[0] as Row) : null)),
       ),
     );
@@ -438,23 +442,37 @@ const make = Effect.gen(function* () {
     readonly since: number;
     readonly channel?: string | undefined;
     readonly limit?: number | undefined;
+    readonly newest?: boolean | undefined;
   }) => {
     const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
+    const order = sql.literal(input.newest === true ? "DESC" : "ASC");
     return wrapSql(
       (input.channel && input.channel !== "*"
         ? sql`
             SELECT * FROM pm_swarm_posts
             WHERE swarm_id = ${input.swarmId} AND seq > ${input.since} AND (channel = ${input.channel} OR channel = 'main')
-            ORDER BY seq ASC LIMIT ${limit}
+            ORDER BY seq ${order} LIMIT ${limit}
           `
         : sql`
             SELECT * FROM pm_swarm_posts
             WHERE swarm_id = ${input.swarmId} AND seq > ${input.since}
-            ORDER BY seq ASC LIMIT ${limit}
+            ORDER BY seq ${order} LIMIT ${limit}
           `
-      ).pipe(Effect.map((rows) => rows.map((row) => toPostRow(row as Row)))),
+      ).pipe(
+        Effect.map((rows) => {
+          const posts = rows.map((row) => toPostRow(row as Row));
+          return input.newest === true ? posts.toReversed() : posts;
+        }),
+      ),
     );
   };
+
+  const deleteMember = (swarmId: string, name: string) =>
+    wrapSql(
+      sql`DELETE FROM pm_swarm_members WHERE swarm_id = ${swarmId} AND name = ${name}`.pipe(
+        Effect.asVoid,
+      ),
+    );
 
   return {
     getSwarm,
@@ -475,6 +493,7 @@ const make = Effect.gen(function* () {
     archiveChannel,
     appendPost,
     listPosts,
+    deleteMember,
   };
 });
 

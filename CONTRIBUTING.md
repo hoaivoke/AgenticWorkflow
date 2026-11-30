@@ -1,6 +1,6 @@
 # Contributing to Agent Space
 
-Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), built on top of [PM3code](https://github.com/maddada/pm3code), focused on running many coding agents at once: **Project Managers**, **Swarm mode**, **customizable pipelines**, a **skill database**, **Scorched Earth verification**, and **Smart mode**.
+Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), built on top of [PM3code](https://github.com/maddada/pm3code), focused on running many coding agents at once: **Swarm mode** (the default), **customizable pipelines**, a **skill database**, **Scorched Earth verification**, and **Project Managers**.
 
 Because this is an active fork, please report Agent Space bugs and open pull requests [here](https://github.com/hoaivoke/AgenticWorkflow/issues) against the `pm` branch rather than upstream T3 Code. For bugs in core T3 Code behavior unrelated to Agent Space features, please check or file upstream.
 
@@ -8,15 +8,16 @@ Because this is an active fork, please report Agent Space bugs and open pull req
 
 - **Bug reports:** Open an [issue](https://github.com/hoaivoke/AgenticWorkflow/issues) with your app version, steps to reproduce, and which provider/model was active.
 - **Fixes & improvements:** Pull requests for bug fixes, Swarm/Scorched Earth improvements, new pipeline presets or skills, and UI polish are welcome.
-- **Screenshots & docs:** Clear screenshots of Swarm mode, Smart mode, and Pipelines Studio, or clearer documentation in `README.md` and `docs/`, are always appreciated.
+- **Screenshots & docs:** Clear screenshots of Swarm mode, the swarm board, and Pipelines Studio, or clearer documentation in `README.md` and `docs/`, are always appreciated.
 
 ## Where fork code lives
 
 Agent Space keeps its additions separated from upstream T3 Code wherever possible:
 
-- `packages/pm` & `packages/pipelines` — PM playbook/identity, customizable pipelines, role tiers, Big-3 skill database, and capabilities manifest.
-- `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines` — PM orchestration, Swarm coordinator & board, stall monitor, Scorched Earth verification, and harness resolution.
-- `apps/web/src/pm` — PM dock, Inbox, Swarm board, Pipelines Studio, `+` mode menu, and Smart mode UI.
+- `packages/pm` & `packages/pipelines` — PM playbook/identity, customizable pipelines, role tiers, and the Big-3 skill database.
+- `apps/server/src/agentspace` — Swarm-by-default and the `/swarm`, `/solo`, `/boost`, `/grill-me`, `/learn` commands.
+- `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines` — PM orchestration, Swarm coordinator & board, stall monitor and usage-limit failover, gates and app verification, and harness resolution.
+- `apps/web/src/pm` — PM dock, Inbox, Swarm board, Pipelines Studio, and the composer's mode button.
 - Small edits to upstream files are marked with `// t3code-pm:` or `// pipelines:`.
 
 ## Pull request guidelines

@@ -12,22 +12,19 @@ type SlashSearchItem = Extract<
   { type: "slash-command" | "provider-slash-command" | "skill" }
 >;
 
+// agentspace: Agent Space commands, like `/side`, only mean something at the message start.
 const PROMPT_START_ONLY_SLASH_COMMANDS = new Set([
   "side",
   "btw",
   "clear",
   "swarm",
-  "scorched-earth",
-  "plan",
-  "goal",
+  "solo",
   "boost",
   "grill-me",
-  "teamwork",
   "learn",
-  "smart",
 ]);
 
-/** Provider commands and workflow mode slash commands work only at the message start. */
+/** Provider commands, `/side`, `/btw`, `/clear` and Agent Space commands work only at the message start. */
 export function slashCommandItemsForPromptPosition(
   items: ReadonlyArray<SlashSearchItem>,
   isAtPromptStart: boolean,

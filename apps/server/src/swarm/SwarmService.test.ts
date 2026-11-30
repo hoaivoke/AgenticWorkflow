@@ -9,7 +9,6 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
-import { expandSwarmCommandText } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PipelineService from "../pipelines/PipelineService.ts";
 import {
@@ -303,10 +302,13 @@ describe("Swarm mode MCP toolkit & service", () => {
           goal: "Ship OAuth login",
         });
         expect(bound.result).toContain('Bound pipeline "feature"');
-        expect(bound.result).toContain("Stage checklist:");
-        expect(bound.result).toContain("claude:");
-        expect(bound.result).toContain("codex:");
-        expect(bound.result).toContain("gemini:");
+        // The blueprint speaks to a swarm coordinator, not a PM.
+        expect(bound.result).toContain('`swarm` action "add"');
+        expect(bound.result).not.toContain("pm_worker_start");
+
+        const snapshot = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
+        expect(snapshot?.pipeline?.name).toBe("feature");
+        expect(snapshot?.pipeline?.stages.length).toBeGreaterThan(0);
 
         const status = yield* callAs(world, coordId, "swarm", { action: "status" });
         expect(status.result).toContain("Pipeline: feature");
@@ -412,31 +414,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   );
 
-  it("expands /swarm --pipeline <name> [goal] with pipeline and failover instructions", () => {
-    const expanded = expandSwarmCommandText("/swarm --pipeline feature Build billing settings");
-    expect(expanded).not.toBeNull();
-    expect(expanded).toContain('swarm(action: "pipeline", pipeline: "feature"');
-    expect(expanded).toContain('swarm(action: "model", name, escalate?)');
-    expect(expanded).toContain("Build billing settings");
-  });
-
-  it.effect("expands /swarm --scorched-earth with loop-cap guidance and binds the pipeline", () => {
-    const expanded = expandSwarmCommandText("/swarm --scorched-earth verify worker counts");
-    expect(expanded).toContain("[Swarm Mode Coordinator Brief: Pipeline scorched-earth]");
-    expect(expanded).toContain('swarm(action: "pipeline", pipeline: "scorched-earth"');
-    expect(expanded).toContain("surface-inventory.json");
-    expect(expanded).toContain("`empty`, `in-progress`, `completed`, `error/limited`");
-    expect(expanded).toContain("cap Troubleshooter -> Fixer -> Playtester retries at 3 cycles");
-    expect(expanded).toContain("verify worker counts");
-    expect(expanded).not.toContain("—");
-    // The long form carries the same rule; other pipelines do not.
-    expect(expandSwarmCommandText("/swarm --pipeline scorched-earth verify worker counts")).toBe(
-      expanded,
-    );
-    expect(expandSwarmCommandText("/swarm --pipeline feature x")).not.toContain(
-      "surface-inventory.json",
-    );
-
+  it.effect("binds the scorched-earth pipeline and shows it in status", () => {
     const world = makeWorld();
     const coordId = ThreadId.make("thread:coord-scorched");
     world.shells.set(

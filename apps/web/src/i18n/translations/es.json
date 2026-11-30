@@ -4901,7 +4901,6 @@
   "5ba22a660758e453": "Se alcanzó el límite de adjuntos.",
   "181933312b23cb0c": "El borrador rechazó este adjunto (duplicado o límite de adjuntos alcanzado).",
   "df02c1d51d158d32": "Cambiar el modelo de respuesta de este hilo",
-  "eb3c2c495ddbbe09": "Coordinate parallel worker agents on a shared Swarm board",
   "929781439a221aae": "Hacer una pregunta aparte en un chat lateral nuevo",
   "378c3404c430fc05": "Igual que /side",
   "8ce7ee2a95c49bdb": "Iniciar una sesión nueva; los mensajes anteriores siguen visibles",
@@ -13169,5 +13168,11 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
-  "c49a17fe2c9e1346": "Descartar aviso"
+  "c49a17fe2c9e1346": "Descartar aviso",
+  "30bed35ad9cb30f4": "Ejecutar como Swarm: un coordinador que inicia agentes trabajadores",
+  "d68245491364fb3d": "Ejecutar este hilo con un solo agente, no como Swarm",
+  "864286615ca27f64": "Razonamiento profundo, planificación desde varias perspectivas y comprobaciones rigurosas",
+  "acbdfc0592be82f0": "Entrevista interactiva para resolver requisitos y decisiones de diseño",
+  "591333aa49ca6812": "Guardar una corrección, configuración o flujo como skill persistente",
+  "fd248bce747e95fb": "Pipelines"
 }

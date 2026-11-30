@@ -4,6 +4,7 @@ import type {
   PmPipelineAccess,
   PmPipelineCandidate,
   PmPipelineDefinition,
+  PmPipelineEffort,
   PmPipelineRole,
   PmPipelineStage,
   PmPipelineTier,
@@ -11,14 +12,11 @@ import type {
   PmWorkspacePipelinesSnapshot,
   ProjectId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { useNavigate } from "@tanstack/react-router";
+import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { msg, T, useGT, Var } from "gt-react";
 import {
-  ActivityIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
-  BookOpenCheckIcon,
   BotIcon,
   CpuIcon,
   GitBranchIcon,
@@ -28,7 +26,6 @@ import {
   RefreshCwIcon,
   RotateCcwIcon,
   SaveIcon,
-  ScaleIcon,
   ShieldCheckIcon,
   TerminalIcon,
   Trash2Icon,
@@ -44,25 +41,14 @@ import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { toastManager } from "../components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
-import { useComposerDraftStore } from "../composerDraftStore";
 import { m } from "../i18n/messages";
 import { cn } from "../lib/utils";
+import { useNewThreadHandler } from "../hooks/useHandleNewThread";
 import { useProjects } from "../state/entities";
-import { buildThreadRouteParams } from "../threadRoutes";
 import { runPmCommand } from "./actions";
-import {
-  pmCommands,
-  useEvalRuns,
-  useHarnessLearnings,
-  usePipelineRuns,
-  usePipelinesSnapshot,
-} from "./state";
-import { StudioArenaTab } from "./StudioArenaTab";
-import { StudioLearningsTab } from "./StudioLearningsTab";
-import { StudioLiveRunsTab } from "./StudioLiveRunsTab";
-import { StudioVerifyTab } from "./StudioVerifyTab";
+import { pmCommands, usePipelinesSnapshot } from "./state";
 
-type StudioTab = "pipelines" | "runs" | "arena" | "verify" | "roles" | "learnings" | "skills";
+type StudioTab = "pipelines" | "roles" | "skills";
 
 interface CandidateDraft extends PmPipelineCandidate {
   readonly _key: string;
@@ -71,6 +57,11 @@ interface CandidateDraft extends PmPipelineCandidate {
 interface StageDraft extends PmPipelineStage {
   readonly _key: string;
 }
+
+/** The router's effort levels; it maps each to the closest choice the chosen model offers. */
+const EFFORT_LEVELS: ReadonlyArray<PmPipelineEffort> = ["low", "medium", "high", "xhigh", "max"];
+const toEffort = (value: string): PmPipelineEffort | undefined =>
+  EFFORT_LEVELS.find((level) => level === value);
 
 let draftKeyCounter = 0;
 function nextDraftKey(prefix: string): string {
@@ -87,6 +78,7 @@ interface RoleDraft {
   readonly maxTier: PmPipelineTier | "";
   readonly access: PmPipelineAccess;
   readonly multimodal: boolean;
+  readonly effort: PmPipelineEffort | "";
   readonly candidates: ReadonlyArray<CandidateDraft>;
   readonly skills: ReadonlyArray<string>;
   readonly contextFilesText: string;
@@ -139,6 +131,7 @@ function roleToDraft(role: PmPipelineRole): RoleDraft {
     maxTier: role.maxTier ?? "",
     access: role.access,
     multimodal: role.multimodal === true,
+    effort: role.effort ?? "",
     candidates: (role.candidates ?? []).map((candidate) => ({
       ...candidate,
       _key: nextDraftKey("cand"),
@@ -161,6 +154,7 @@ function emptyRoleDraft(): RoleDraft {
     maxTier: "",
     access: "write",
     multimodal: false,
+    effort: "",
     candidates: [],
     skills: [],
     contextFilesText: DEFAULT_CONTEXT_FILE_PATH,
@@ -232,7 +226,7 @@ function resolvedModelLabel(
 
 export function PipelinesStudioPage() {
   const gt = useGT();
-  const navigate = useNavigate();
+  const handleNewThread = useNewThreadHandler();
   const projects = useProjects();
 
   const selectableProjects = projects.filter((project) => !project.isScratch);
@@ -249,14 +243,6 @@ export function PipelinesStudioPage() {
 
   const snapshotQuery = usePipelinesSnapshot(activeEnvironmentId, activeProjectId);
   const snapshot = snapshotQuery.data ?? null;
-  const runsQuery = usePipelineRuns(activeEnvironmentId, activeProjectId);
-  const evalsQuery = useEvalRuns(activeEnvironmentId, activeProjectId);
-  const learningsQuery = useHarnessLearnings(activeEnvironmentId, activeProjectId);
-  const runsCount = runsQuery.data?.length ?? 0;
-  const evalsCount = evalsQuery.data?.length ?? 0;
-  const pendingLearningsCount = (learningsQuery.data ?? []).filter(
-    (entry) => entry.status === "proposed",
-  ).length;
 
   const [activeTab, setActiveTab] = useState<StudioTab>("pipelines");
   const [selectedPipelineName, setSelectedPipelineName] = useState<string | null>(null);
@@ -523,6 +509,7 @@ export function PipelinesStudioPage() {
       ...(currentRoleDraft.maxTier !== "" ? { maxTier: currentRoleDraft.maxTier } : {}),
       access: currentRoleDraft.access,
       ...(currentRoleDraft.multimodal ? { multimodal: true } : {}),
+      ...(currentRoleDraft.effort !== "" ? { effort: currentRoleDraft.effort } : {}),
       ...(candidates.length > 0 ? { candidates } : {}),
       ...(currentRoleDraft.skills.length > 0 ? { skills: currentRoleDraft.skills } : {}),
       ...(contextFiles.length > 0 ? { contextFiles } : {}),
@@ -585,42 +572,21 @@ export function PipelinesStudioPage() {
     }
   };
 
-  const openAgentDesignThread = async (mode: "design" | "run" | "swarm" | "scorched-earth") => {
+  /** A new thread in this project with the prompt filled in, ready for the user to send. */
+  const openAgentThread = async (mode: "improve" | "swarm") => {
     if (!activeEnvironmentId || !activeProjectId || launching) return;
     setLaunching(true);
-    const created = await runPmCommand(
-      pmCommands.create,
-      {
-        environmentId: activeEnvironmentId,
-        input: { projectId: activeProjectId },
-      },
-      gt("Could not open an agent thread"),
-    ).catch(() => null);
+    const pipelineName =
+      currentPipelineDraft?.name ?? effectivePipelineEntry?.pipeline.name ?? "feature";
+    const roleName = currentRoleDraft?.name ?? effectiveRoleEntry?.role.name ?? "builder";
+    const prompt =
+      mode === "swarm"
+        ? `/swarm --pipeline ${pipelineName} `
+        : `/solo Review this project's pipelines and roles (the YAML under .pipelines/, and \`swarm\` actions "pipelines" and "roles"). Suggest improvements to ${activeTab === "roles" ? `the "${roleName}" role` : `the "${pipelineName}" pipeline`}: stages, roles, model tiers, skills and instructions. Once I agree, edit the files under .pipelines/.`;
+    await handleNewThread(scopeProjectRef(activeEnvironmentId, activeProjectId), { prompt }).catch(
+      () => null,
+    );
     setLaunching(false);
-    if (created === null) return;
-
-    const targetRef = scopeThreadRef(activeEnvironmentId, created.threadId);
-    const targetName =
-      mode === "run" || mode === "swarm"
-        ? (currentPipelineDraft?.name ?? effectivePipelineEntry?.pipeline.name ?? "feature")
-        : activeTab === "roles"
-          ? (currentRoleDraft?.name ?? effectiveRoleEntry?.role.name ?? "builder")
-          : (currentPipelineDraft?.name ?? effectivePipelineEntry?.pipeline.name ?? "feature");
-
-    const draftPrompt =
-      mode === "scorched-earth"
-        ? "/swarm --pipeline scorched-earth "
-        : mode === "swarm"
-          ? `/swarm --pipeline ${targetName} `
-          : mode === "run"
-            ? `Run the "${targetName}" pipeline on this project. Call pm_pipelines(name: "${targetName}") and pm_roles() first, then coordinate the stages and report progress.`
-            : `Inspect our current roles (pm_roles) and pipelines (pm_pipelines). Suggest improvements to our agent roles, model assignments, harnesses (skills, contextFiles, instructions), and pipeline "${targetName}", and save any approved changes directly using pm_role_save and pm_pipeline_save.`;
-
-    useComposerDraftStore.getState().setPrompt(targetRef, draftPrompt);
-    await navigate({
-      to: "/$environmentId/$threadId",
-      params: buildThreadRouteParams(targetRef),
-    });
   };
 
   const catalogSkills = snapshot?.skillCatalog ?? [];
@@ -738,42 +704,20 @@ export function PipelinesStudioPage() {
               variant="outline"
               size="sm"
               disabled={!activeProject || launching}
-              onClick={() => void openAgentDesignThread("design")}
+              onClick={() => void openAgentThread("improve")}
             >
               <BotIcon className="size-3.5" aria-hidden />
-              <T>Ask Agent to Suggest</T>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!activeProject || launching}
-              onClick={() => void openAgentDesignThread("swarm")}
-            >
-              <LayersIcon className="size-3.5" aria-hidden />
-              <T>Run in Swarm</T>
-            </Button>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={!activeProject || launching}
-              onClick={() => void openAgentDesignThread("scorched-earth")}
-            >
-              <ShieldCheckIcon className="size-3.5" aria-hidden />
-              <T>Scorched Earth</T>
+              <T>Ask agent to improve</T>
             </Button>
 
             <Button
               type="button"
               size="sm"
               disabled={!activeProject || launching}
-              onClick={() => void openAgentDesignThread("run")}
+              onClick={() => void openAgentThread("swarm")}
             >
               <PlayIcon className="size-3.5" aria-hidden />
-              <T>Run Pipeline</T>
+              <T>Run in Swarm</T>
             </Button>
           </div>
         </header>
@@ -828,49 +772,6 @@ export function PipelinesStudioPage() {
               <Button
                 type="button"
                 role="tab"
-                aria-selected={activeTab === "runs"}
-                variant={activeTab === "runs" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setActiveTab("runs")}
-              >
-                <ActivityIcon className="size-3.5" aria-hidden />
-                <T>Live Runs</T>
-                {runsCount > 0 ? (
-                  <Badge variant="outline" size="sm" className="ml-1">
-                    {runsCount}
-                  </Badge>
-                ) : null}
-              </Button>
-              <Button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "arena"}
-                variant={activeTab === "arena" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setActiveTab("arena")}
-              >
-                <ScaleIcon className="size-3.5" aria-hidden />
-                <T>A/B Eval Arena</T>
-                {evalsCount > 0 ? (
-                  <Badge variant="outline" size="sm" className="ml-1">
-                    {evalsCount}
-                  </Badge>
-                ) : null}
-              </Button>
-              <Button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "verify"}
-                variant={activeTab === "verify" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setActiveTab("verify")}
-              >
-                <ShieldCheckIcon className="size-3.5" aria-hidden />
-                <T>App Verification</T>
-              </Button>
-              <Button
-                type="button"
-                role="tab"
                 aria-selected={activeTab === "roles"}
                 variant={activeTab === "roles" ? "secondary" : "ghost"}
                 size="sm"
@@ -881,22 +782,6 @@ export function PipelinesStudioPage() {
                 {snapshot ? (
                   <Badge variant="outline" size="sm" className="ml-1">
                     {snapshot.roles.length}
-                  </Badge>
-                ) : null}
-              </Button>
-              <Button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === "learnings"}
-                variant={activeTab === "learnings" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setActiveTab("learnings")}
-              >
-                <BookOpenCheckIcon className="size-3.5" aria-hidden />
-                <T>Learnings</T>
-                {pendingLearningsCount > 0 ? (
-                  <Badge variant="warning" size="sm" className="ml-1">
-                    {pendingLearningsCount}
                   </Badge>
                 ) : null}
               </Button>
@@ -1803,6 +1688,33 @@ export function PipelinesStudioPage() {
                         </label>
                       </div>
 
+                      <div className="flex items-center gap-2">
+                        <label
+                          htmlFor="role-effort"
+                          className="text-xs font-medium text-foreground"
+                        >
+                          <T>Reasoning effort</T>
+                        </label>
+                        <select
+                          id="role-effort"
+                          value={currentRoleDraft.effort}
+                          onChange={(event) =>
+                            updateRoleDraft((draft) => ({
+                              ...draft,
+                              effort: toEffort(event.target.value) ?? "",
+                            }))
+                          }
+                          className={SELECT_CLASS}
+                        >
+                          <option value="">{gt("Model default")}</option>
+                          {EFFORT_LEVELS.map((choice) => (
+                            <option key={choice} value={choice}>
+                              {choice}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
                       <fieldset className="space-y-2.5 rounded-lg border border-border/80 bg-background/60 p-3.5">
                         <div className="flex items-center justify-between gap-2">
                           <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -1835,9 +1747,6 @@ export function PipelinesStudioPage() {
                                   provider.instanceId === candidate.provider,
                               );
                               const providerModels = matchingProvider?.models ?? [];
-                              const matchingModel = providerModels.find(
-                                (model) => model.slug === candidate.model,
-                              );
                               return (
                                 <div
                                   key={candidate._key}
@@ -1949,7 +1858,7 @@ export function PipelinesStudioPage() {
                                           item._key === candidate._key
                                             ? {
                                                 ...item,
-                                                effort: event.target.value || undefined,
+                                                effort: toEffort(event.target.value),
                                               }
                                             : item,
                                         ),
@@ -1958,10 +1867,7 @@ export function PipelinesStudioPage() {
                                     className={SELECT_CLASS}
                                   >
                                     <option value="">{gt("Default effort")}</option>
-                                    {(matchingModel?.reasoningChoices.length
-                                      ? matchingModel.reasoningChoices
-                                      : ["low", "medium", "high"]
-                                    ).map((choice) => (
+                                    {EFFORT_LEVELS.map((choice) => (
                                       <option key={choice} value={choice}>
                                         {choice}
                                       </option>
@@ -2359,35 +2265,6 @@ export function PipelinesStudioPage() {
                   </div>
                 )}
               </div>
-            ) : null}
-
-            {activeTab === "runs" && activeEnvironmentId && activeProjectId ? (
-              <StudioLiveRunsTab
-                environmentId={activeEnvironmentId}
-                projectId={activeProjectId}
-                snapshot={snapshot}
-              />
-            ) : null}
-
-            {activeTab === "arena" && activeEnvironmentId && activeProjectId ? (
-              <StudioArenaTab
-                environmentId={activeEnvironmentId}
-                projectId={activeProjectId}
-                snapshot={snapshot}
-              />
-            ) : null}
-
-            {activeTab === "verify" && activeEnvironmentId && activeProjectId ? (
-              <StudioVerifyTab environmentId={activeEnvironmentId} projectId={activeProjectId} />
-            ) : null}
-
-            {activeTab === "learnings" && activeEnvironmentId && activeProjectId ? (
-              <StudioLearningsTab
-                environmentId={activeEnvironmentId}
-                projectId={activeProjectId}
-                snapshot={snapshot}
-                onAppliedRoleChange={() => snapshotQuery.refresh()}
-              />
             ) : null}
           </>
         )}

@@ -2,6 +2,8 @@
 import {
   isProviderAvailable,
   PmError,
+  type PmAppVerifyReport,
+  type PmAppVerifyTargetKind,
   ProjectId,
   type PmPipelineDefinition,
   type PmPipelineRole,
@@ -34,8 +36,12 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+
+import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { runAppVerifyGate } from "./AppVerifyGate.ts";
 import { discoverAvailableSkills, resolveRoleHarness } from "./HarnessResolver.ts";
 import { runDeterministicGates, type RunGatesResult } from "./PipelineGateRunner.ts";
 
@@ -149,9 +155,22 @@ export interface PipelineServiceShape {
   readonly runGates: (input: {
     readonly commands: ReadonlyArray<string>;
     readonly workspaceRoot: string;
+    readonly extraRoots?: ReadonlyArray<string> | undefined;
     readonly cwd?: string | undefined;
     readonly runFolder?: string | undefined;
   }) => Effect.Effect<RunGatesResult>;
+  /** Shell checks, optional live routes and browser audit for an app, without an LLM worker. */
+  readonly verifyApp: (input: {
+    readonly workspaceRoot: string;
+    readonly extraRoots?: ReadonlyArray<string> | undefined;
+    readonly targetKind: PmAppVerifyTargetKind;
+    readonly cwd?: string | undefined;
+    readonly commands?: ReadonlyArray<string> | undefined;
+    readonly startCommand?: string | undefined;
+    readonly url?: string | undefined;
+    readonly routes?: ReadonlyArray<string> | undefined;
+    readonly runFolder?: string | undefined;
+  }) => Effect.Effect<PmAppVerifyReport>;
 }
 
 const BUILTIN_ROLE_NAMES = new Set(BUILTIN_ROLES.map((role) => role.name));
@@ -167,12 +186,14 @@ const toContractRole = (role: Role): PmPipelineRole => ({
   ...(role.maxTier !== undefined ? { maxTier: role.maxTier } : {}),
   access: role.access ?? "write",
   ...(role.multimodal !== undefined ? { multimodal: role.multimodal } : {}),
+  ...(role.effort !== undefined ? { effort: role.effort } : {}),
   ...(role.candidates !== undefined
     ? {
         candidates: role.candidates.map((candidate) => ({
           provider: candidate.provider,
           model: candidate.model,
           ...(candidate.effort !== undefined ? { effort: candidate.effort } : {}),
+          ...(candidate.options !== undefined ? { options: candidate.options } : {}),
         })),
       }
     : {}),
@@ -309,6 +330,19 @@ const make = Effect.gen(function* () {
   const registry = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
+  const runner = Option.getOrUndefined(yield* Effect.serviceOption(ProcessRunner.ProcessRunner));
+  const platform = Option.getOrElse(yield* Effect.serviceOption(HostProcess.Platform), () =>
+    HostProcess.Platform.defaultValue(),
+  );
+  const withProcess = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    (runner === undefined
+      ? effect
+      : effect.pipe(Effect.provideService(ProcessRunner.ProcessRunner, runner))
+    ).pipe(
+      Effect.provideService(FileSystem.FileSystem, fs),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(HostProcess.Platform, platform),
+    );
 
   const readFile = Effect.fn("PipelineService.readFile")(function* (
     base: string,
@@ -437,6 +471,7 @@ const make = Effect.gen(function* () {
                 ...(candidate.effort !== undefined
                   ? { effort: candidate.effort as Role["effort"] }
                   : {}),
+                ...(candidate.options !== undefined ? { options: candidate.options } : {}),
               })),
             }
           : {}),
@@ -457,6 +492,8 @@ const make = Effect.gen(function* () {
       ) {
         yield* removeYamlVariants(rolesDir, input.previousName.trim());
       }
+      // A leftover `<name>.yml` would load after the new `.yaml` and silently win.
+      yield* removeYamlVariants(rolesDir, name);
       yield* fs
         .writeFileString(path.join(rolesDir, `${name}.yaml`), yamlText)
         .pipe(Effect.mapError(() => unavailable(`Could not write .pipelines/roles/${name}.yaml.`)));
@@ -530,6 +567,8 @@ const make = Effect.gen(function* () {
     ) {
       yield* removeYamlVariants(pipelinesDir, input.previousName.trim());
     }
+    // A leftover `<name>.yml` would load after the new `.yaml` and silently win.
+    yield* removeYamlVariants(pipelinesDir, name);
     yield* fs
       .writeFileString(path.join(pipelinesDir, `${name}.yaml`), yamlText)
       .pipe(
@@ -562,10 +601,10 @@ const make = Effect.gen(function* () {
     );
 
   const runGates: PipelineServiceShape["runGates"] = (input) =>
-    runDeterministicGates(input).pipe(
-      Effect.provideService(FileSystem.FileSystem, fs),
-      Effect.provideService(Path.Path, path),
-    );
+    withProcess(runDeterministicGates(input));
+
+  const verifyApp: PipelineServiceShape["verifyApp"] = (input) =>
+    withProcess(runAppVerifyGate(input));
 
   return {
     configFor,
@@ -578,6 +617,7 @@ const make = Effect.gen(function* () {
     limitedProviders,
     resolveHarness,
     runGates,
+    verifyApp,
   } satisfies PipelineServiceShape;
 });
 
@@ -631,6 +671,24 @@ export const layerTest = (input: {
           results: commands.map((command) => ({ command, exitCode: 0, summary: "" })),
           gatesFile: null,
           report: `PASS (${commands.length}/${commands.length} commands passed)`,
+        }),
+    ),
+    verifyApp: Effect.fn("PipelineService.test.verifyApp")(
+      ({ targetKind }: Parameters<PipelineServiceShape["verifyApp"]>[0]) =>
+        Effect.succeed({
+          passed: true,
+          targetKind,
+          checkedAt: "1970-01-01T00:00:00.000Z",
+          durationMs: 0,
+          checks: [],
+          routesChecked: [],
+          screenshots: [],
+          consoleErrors: [],
+          a11yIssues: [],
+          browserUsed: false,
+          browserNote: null,
+          reportPath: null,
+          summary: "PASS",
         }),
     ),
   });

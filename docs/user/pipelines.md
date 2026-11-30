@@ -1,14 +1,35 @@
 # Pipelines and roles
 
-Pipelines let a Project Manager (PM) run work through fixed stages, such as spec, plan, build,
-checks, QA, review and security. Each stage's workers run in a **role**, and the role picks the
-model. Small jobs go to small, cheap models. Planning, hard bugs and checking security findings go
-to frontier models. Every tier lists models from several vendors, so when one account hits its
-usage limit, new workers move to another account or vendor instead of waiting.
+A pipeline is an optional recipe for a Swarm: fixed stages such as spec, plan, build, checks, QA,
+review and security. Each stage's workers run in a **role**, and the role picks the model. Small
+jobs go to small, cheap models. Planning, hard bugs and checking security findings go to frontier
+models. Every tier lists models from several vendors, so when one account hits its usage limit,
+work moves to another account or vendor instead of waiting.
 
-Nothing changes until a PM uses it: `pm_worker_start` without a `role` behaves exactly as before.
+Without a pipeline nothing changes: a Swarm coordinator decides its own steps, and a single-agent
+thread works as before.
 
-## What the PM gets
+## Running a pipeline
+
+Pick a pipeline from the mode button next to the paperclip, or start a message with
+`/swarm --pipeline <name>`. The coordinator binds the pipeline, posts its stages on the swarm board,
+and starts each stage's workers with that stage's role. The board in the thread's details panel
+lists the stages in order, with each stage's workers and whether they are running, waiting, stopped
+or done. **Pipelines Studio** has **Run in Swarm** for the pipeline you are looking at.
+
+A Swarm coordinator uses the `swarm` tool:
+
+| Action                                        | What it does                                                                                  |
+| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pipelines` (`pipeline?`)                     | The pipelines, one line each; or one pipeline as a numbered checklist with its rules.         |
+| `pipeline` (`pipeline`, `goal?`)              | Binds a pipeline to the swarm and posts its stages.                                           |
+| `roles`                                       | Every role, its tier, and the model it would get right now, plus any accounts at their limit. |
+| `add` (`name`, `brief`, `role`, ...)          | Starts workers; the role picks the model and adds the role's instructions above the brief.    |
+| `gates` (`commands`, or `pipeline` + `stage`) | Runs check commands without a worker and writes `gates.json`. Needs a full-access thread.     |
+
+## What a PM gets
+
+Project managers use pipelines too:
 
 | Tool                                                            | What it does                                                                                                                          |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -16,6 +37,7 @@ Nothing changes until a PM uses it: `pm_worker_start` without a `role` behaves e
 | `pm_roles`                                                      | Every role, its tier, and the model it would get right now, plus any accounts at their limit.                                         |
 | `pm_worker_schedule({ ..., schedule })`                         | Same fields as `pm_worker_start`, plus when to run. Each run, the PM starts the worker.                                               |
 | `pm_pipelines({ name? })`                                       | The pipelines, one line each; or one pipeline as a numbered checklist with its rules.                                                 |
+| `pm_run_gates`, `pm_verify_app`                                 | Run checks, or a full app verification, without a worker. Both need a full-access thread.                                             |
 
 The PM playbook (version 6) tells the PM to give every worker a role, pick a pipeline for anything
 bigger than a quick fix, make one work item per stage, and move on from checks and reviews only by
@@ -112,7 +134,8 @@ under the project root. Add `.pipelines/runs/` to `.gitignore`.
 
 Put files in a `.pipelines` folder at the project root. Each file replaces the built-in of the same
 name; everything else stays built-in. A file that does not parse or does not match is ignored, and
-`pm_roles` and `pm_pipelines` list it, so a typo never stops a PM.
+the role and pipeline lists name it, so a typo never stops a swarm or a PM. Pipelines Studio edits
+the same files.
 
 `.pipelines/tiers.yaml` replaces whole tiers. Here only Claude is used for the mid tier, a second
 Claude account first:
@@ -183,16 +206,16 @@ Stage fields: `id`, `role`, `goal`, `reads`, `produces`, `run`, `foreach: each-t
 Role fields: `name`, `description`, `tier`, `maxTier`, `access`, `multimodal`, `candidates`,
 `effort`, `instructions`.
 
-## Limits of this first version
+## Limits
 
-- **The PM drives the stages.** Ordering, loops and approvals are rules in the playbook and the
-  checklist, followed by the PM model, not enforced by the server.
-- **Checks run through a small-model worker.** The `gatekeeper` role runs the commands and copies
-  exit codes into `gates.json`; a server-side command runner would make this fully deterministic.
+- **The coordinator drives the stages.** Ordering, loops and approvals are rules in the pipeline's
+  checklist, followed by the coordinator or PM model, not enforced by the server. The board shows
+  where each stage stands from its workers' real states.
 - **Usage limits combine live windows and worker errors.** Accounts with a 100%-used account-wide
-  usage window in the provider registry or a worker stopped on a usage limit are skipped
-  automatically by tier routing.
-- **No UI yet.** Roles and pipelines are files and tool output; there is no editor or board.
+  usage window, or that a worker stopped on, are skipped by tier routing. A swarm worker that hits
+  a limit is moved to another account and resumed.
+- **Gates and app checks need a full-access thread**, because they run shell commands outside the
+  agent's own approvals. In other threads, the agent runs the same commands with its shell tool.
 
 ## Installing and updating this fork
 

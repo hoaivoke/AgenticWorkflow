@@ -3,14 +3,9 @@ import {
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
   OrchestratorMcpFailure,
   PmAppVerifyTargetKind,
-  PmHarnessLearningCategory,
-  PmPipelineDefinition,
-  PmPipelineRole,
-  PmPipelineStageRunStatus,
   ProviderInteractionMode,
   RuntimeMode,
   ScheduledTaskUpsertSchedule,
-  ThreadId,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -19,9 +14,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as OrchestratorMcpService from "../mcp/OrchestratorMcpService.ts"; // pipelines:
-import { OrchestrationStudioService } from "../pipelines/OrchestrationStudioService.ts"; // pipelines:
 import { PipelineService } from "../pipelines/PipelineService.ts"; // pipelines:
-import { ThreadHarnessService } from "../pipelines/ThreadHarnessService.ts"; // pipelines:
 import { PmHostStatus, PmRemote } from "./PmRemote.ts";
 import { PmService } from "./PmService.ts";
 import { PmStore } from "./PmStore.ts"; // pipelines:
@@ -46,8 +39,6 @@ const shared = {
     PmRemote,
     PmStore, // pipelines:
     PipelineService, // pipelines:
-    ThreadHarnessService, // pipelines:
-    OrchestrationStudioService, // pipelines:
     OrchestratorMcpService.OrchestratorMcpService, // pipelines:
   ],
 };
@@ -313,7 +304,7 @@ const PmPageRetireTool = pmTool(
 
 const PmRunGatesTool = pmTool(
   "pm_run_gates",
-  "Run deterministic gatekeeper commands (lint, typecheck, tests) directly in the workspace without spawning an LLM worker, and write gates.json.",
+  "Run gatekeeper commands (lint, typecheck, tests) in your workspace without starting a worker, and write gates.json. Needs a full-access thread.",
   {
     commands: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     pipeline: Schema.optional(TrimmedNonEmptyString),
@@ -323,70 +314,10 @@ const PmRunGatesTool = pmTool(
   },
 );
 
-const PmRoleSaveTool = Tool.make("pm_role_save", {
-  ...shared,
-  description:
-    "Create or update a reusable agent role/harness in the project's `.pipelines/roles/<name>.yaml`. Lets the main agent assign a tier or explicit model candidates, attach skills and repository context files, define an outputContract, and set standing instructions.",
-  parameters: Schema.Struct({
-    role: PmPipelineRole,
-    previous_name: Schema.optional(TrimmedNonEmptyString),
-  }),
-})
-  .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, hiddenUnlessThread);
-
-const PmPipelineSaveTool = Tool.make("pm_pipeline_save", {
-  ...shared,
-  description:
-    "Create or update a multi-agent workflow pipeline in the project's `.pipelines/pipelines/<name>.yaml`. Defines ordered stages, assigned roles, parallelism, worktrees, approval gates, cross-provider reviews (`differentProviderFrom`), loop-back (`onFail`), and deterministic `run` gates.",
-  parameters: Schema.Struct({
-    pipeline: PmPipelineDefinition,
-    previous_name: Schema.optional(TrimmedNonEmptyString),
-  }),
-})
-  .annotate(Tool.Destructive, true)
-  .annotate(McpSchema.EnabledWhen, hiddenUnlessThread);
-
-const PmThreadHarnessGetTool = Tool.make("pm_thread_harness_get", {
-  ...shared,
-  description:
-    "Inspect the active unified role/harness and live tracked skills & repository context files carried across models (Claude, Codex, Antigravity/Gemini) on this thread or another thread.",
-  parameters: Schema.Struct({
-    thread: Schema.optional(TrimmedNonEmptyString),
-  }),
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, hiddenUnlessThread);
-
-const PmPipelineRunStartTool = pmTool(
-  "pm_pipeline_run_start",
-  "Register a live tracked pipeline execution run so the Pipelines Studio Live Runs graph tracks each stage, token cost, cache hit %, savings vs all-frontier, and optional USD budget cap.",
-  {
-    pipeline: TrimmedNonEmptyString,
-    goal: Schema.optional(Schema.String),
-    budget_usd: Schema.optional(Schema.Number),
-  },
-);
-
-const PmPipelineStageUpdateTool = pmTool(
-  "pm_pipeline_stage_update",
-  "Update a stage in a live tracked pipeline run (`pending`, `running`, `waiting_approval`, `passed`, `failed`, `skipped`), linking the worker thread so its token cost and latency stream live to the graph.",
-  {
-    run_id: TrimmedNonEmptyString,
-    stage_id: TrimmedNonEmptyString,
-    status: PmPipelineStageRunStatus,
-    worker_thread_id: Schema.optional(ThreadId),
-    provider_model: Schema.optional(TrimmedNonEmptyString),
-    tier: Schema.optional(TrimmedNonEmptyString),
-    summary: Schema.optional(Schema.String),
-    artifacts: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  },
-);
-
 const PmVerifyAppTool = Tool.make("pm_verify_app", {
   ...shared,
   description:
-    "Run deterministic verification for a website or app (`website`, `web_app`, `fullstack_app`, `cli_or_api`) at zero LLM cost: executes check commands (or auto-detects from package.json), optionally boots a dev server to probe HTTP routes, and runs headless Chrome/Playwright desktop + mobile screenshots, console errors, horizontal overflow, and DOM accessibility checks.",
+    "Verify a website or app (`website`, `web_app`, `fullstack_app`, `cli_or_api`) without an LLM: runs check commands (or the package.json typecheck/lint/build/test scripts) in this thread's worktree, optionally boots a dev server to probe routes, and runs headless desktop and mobile screenshots with console, overflow and accessibility checks. Needs a full-access thread.",
   parameters: Schema.Struct({
     target_kind: Schema.optional(PmAppVerifyTargetKind),
     cwd: Schema.optional(TrimmedNonEmptyString),
@@ -395,21 +326,6 @@ const PmVerifyAppTool = Tool.make("pm_verify_app", {
     url: Schema.optional(TrimmedNonEmptyString),
     routes: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     run_folder: Schema.optional(TrimmedNonEmptyString),
-  }),
-})
-  .annotate(Tool.Readonly, true)
-  .annotate(McpSchema.EnabledWhen, hiddenUnlessThread);
-
-const PmLearningProposeTool = Tool.make("pm_learning_propose", {
-  ...shared,
-  description:
-    "Propose a reusable rule/lesson discovered during verification or code review so the user can promote it with 1 click into the target role's `.pipelines/roles/<role>.yaml` harness for all future runs.",
-  parameters: Schema.Struct({
-    role: TrimmedNonEmptyString,
-    category: Schema.optional(PmHarnessLearningCategory),
-    title: TrimmedNonEmptyString,
-    rule_text: TrimmedNonEmptyString,
-    run_id: Schema.optional(TrimmedNonEmptyString),
   }),
 })
   .annotate(Tool.Destructive, true)
@@ -445,11 +361,5 @@ export const PmToolkit = Toolkit.make(
   PmPipelinesTool, // pipelines:
   PmRolesTool, // pipelines:
   PmRunGatesTool, // pipelines:
-  PmRoleSaveTool, // pipelines:
-  PmPipelineSaveTool, // pipelines:
-  PmThreadHarnessGetTool, // pipelines:
-  PmPipelineRunStartTool, // pipelines:
-  PmPipelineStageUpdateTool, // pipelines:
   PmVerifyAppTool, // pipelines:
-  PmLearningProposeTool, // pipelines:
 );

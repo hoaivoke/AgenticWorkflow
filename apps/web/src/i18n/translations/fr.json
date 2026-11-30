@@ -4902,7 +4902,6 @@
   "5ba22a660758e453": "La limite de pièces jointes est atteinte.",
   "181933312b23cb0c": "Le brouillon a refusé cette pièce jointe (doublon ou limite de pièces jointes atteinte).",
   "df02c1d51d158d32": "Changer le modèle de réponse de ce fil",
-  "eb3c2c495ddbbe09": "Coordinate parallel worker agents on a shared Swarm board",
   "929781439a221aae": "Poser une question annexe dans une nouvelle discussion annexe",
   "378c3404c430fc05": "Identique à /side",
   "8ce7ee2a95c49bdb": "Démarrer une nouvelle session ; les messages précédents restent visibles",
@@ -13174,5 +13173,11 @@
   "4845d80ee1fe19a3": "Jusqu’à résolution",
   "8ecce321b138f497": "Pendant 1 heure",
   "ade891d044b9530c": "Jusqu’à demain",
-  "c49a17fe2c9e1346": "Masquer l’avis"
+  "c49a17fe2c9e1346": "Masquer l’avis",
+  "30bed35ad9cb30f4": "Exécuter en Swarm : un coordinateur qui lance des agents travailleurs",
+  "d68245491364fb3d": "Exécuter ce fil avec un agent unique, pas en Swarm",
+  "864286615ca27f64": "Raisonnement approfondi, planification sous plusieurs angles et vérifications rigoureuses",
+  "acbdfc0592be82f0": "Entretien interactif pour clarifier les exigences et les choix de conception",
+  "591333aa49ca6812": "Enregistrer une correction, une configuration ou un flux comme skill persistant",
+  "fd248bce747e95fb": "Pipelines"
 }

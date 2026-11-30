@@ -39,10 +39,55 @@ function isInsideRoot(path: Path.Path, root: string, candidate: string): boolean
   return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
 }
 
+export interface WorkPathsInput {
+  /** The caller's own working tree (its worktree, or the project root). Commands run here by default. */
+  readonly workspaceRoot: string;
+  /** Other folders `cwd` and `runFolder` may point into, such as the project root for a worktree caller. */
+  readonly extraRoots?: ReadonlyArray<string> | undefined;
+  readonly cwd?: string | undefined;
+  readonly runFolder?: string | undefined;
+}
+
+export type WorkPaths =
+  | {
+      readonly ok: true;
+      readonly root: string;
+      readonly workDir: string;
+      readonly runFolder: string | null;
+    }
+  | { readonly ok: false; readonly reason: string };
+
+/**
+ * Where a gate or verify call runs and writes. A `cwd` or `runFolder` outside every allowed root is
+ * refused rather than replaced, so a worktree caller never gets a report for another tree.
+ */
+export function resolveWorkPaths(path: Path.Path, input: WorkPathsInput): WorkPaths {
+  const root = path.resolve(input.workspaceRoot);
+  const roots = [root, ...(input.extraRoots ?? []).map((extra) => path.resolve(extra))];
+  const inside = (candidate: string) =>
+    roots.some((allowed) => isInsideRoot(path, allowed, candidate));
+  const workDir = input.cwd ? path.resolve(root, input.cwd) : root;
+  if (!inside(workDir)) {
+    return {
+      ok: false,
+      reason: `cwd ${workDir} is outside this thread's workspace (${roots.join(", ")}).`,
+    };
+  }
+  const runFolder = input.runFolder ? path.resolve(root, input.runFolder) : null;
+  if (runFolder !== null && !inside(runFolder)) {
+    return {
+      ok: false,
+      reason: `runFolder ${runFolder} is outside this thread's workspace (${roots.join(", ")}).`,
+    };
+  }
+  return { ok: true, root, workDir, runFolder };
+}
+
 /** Runs shell check commands directly without spawning an LLM worker. */
 export const runDeterministicGates = Effect.fn("PipelineGateRunner.run")(function* (input: {
   readonly commands: ReadonlyArray<string>;
   readonly workspaceRoot: string;
+  readonly extraRoots?: ReadonlyArray<string> | undefined;
   readonly cwd?: string | undefined;
   readonly runFolder?: string | undefined;
 }): Effect.fn.Return<RunGatesResult, never, FileSystem.FileSystem | Path.Path> {
@@ -53,9 +98,11 @@ export const runDeterministicGates = Effect.fn("PipelineGateRunner.run")(functio
     HostProcess.Platform.defaultValue(),
   );
 
-  const root = path.resolve(input.workspaceRoot);
-  const resolvedCwd = input.cwd ? path.resolve(root, input.cwd) : root;
-  const workDir = isInsideRoot(path, root, resolvedCwd) ? resolvedCwd : root;
+  const paths = resolveWorkPaths(path, input);
+  if (!paths.ok) {
+    return { passed: false, results: [], gatesFile: null, report: `FAIL: ${paths.reason}` };
+  }
+  const { workDir } = paths;
   const shell = platform === "win32" ? "cmd" : "sh";
   const results: Array<GateCommandResult> = [];
 
@@ -99,19 +146,17 @@ export const runDeterministicGates = Effect.fn("PipelineGateRunner.run")(functio
 
   const passed = results.every((entry) => entry.exitCode === 0);
   let gatesFile: string | null = null;
-  if (input.runFolder) {
-    const folder = path.resolve(root, input.runFolder);
-    if (isInsideRoot(path, root, folder)) {
-      const target = path.join(folder, "gates.json");
-      // @effect-diagnostics-next-line globalJsonInEffect:off - serializes structured GateCommandResult values.
-      const serialized = `${JSON.stringify(results, null, 2)}\n`;
-      const wrote = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
-        Effect.andThen(fs.writeFileString(target, serialized)),
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-      if (wrote) gatesFile = target;
-    }
+  if (paths.runFolder !== null) {
+    const folder = paths.runFolder;
+    const target = path.join(folder, "gates.json");
+    // @effect-diagnostics-next-line globalJsonInEffect:off - serializes structured GateCommandResult values.
+    const serialized = `${JSON.stringify(results, null, 2)}\n`;
+    const wrote = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
+      Effect.andThen(fs.writeFileString(target, serialized)),
+      Effect.as(true),
+      Effect.orElseSucceed(() => false),
+    );
+    if (wrote) gatesFile = target;
   }
 
   const header = passed ? "PASS" : "FAIL";

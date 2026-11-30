@@ -5,6 +5,12 @@ export const PM_SETTINGS_PATH = "/settings/project-managers" as const;
 /** The PM page's entries in Settings search. */
 export const PM_SETTINGS_SEARCH_ITEMS = [
   {
+    id: "agent-space-default-mode",
+    title: msg("Default mode"),
+    to: PM_SETTINGS_PATH,
+    searchTerms: [msg("swarm single agent solo coordinator workers new thread default mode")],
+  },
+  {
     id: "project-managers",
     title: msg("Project Managers (Agent Space)"),
     to: PM_SETTINGS_PATH,
