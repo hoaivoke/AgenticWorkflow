@@ -57,28 +57,70 @@ const isUsableProvider = (provider: ServerProvider) =>
   provider.status !== "disabled" &&
   provider.auth.status !== "unauthenticated";
 
-const toSnapshot = (provider: ServerProvider): ProviderSnapshot => ({
-  instanceId: provider.instanceId,
-  driver: provider.driver,
-  enabled: isUsableProvider(provider),
-  displayName: provider.displayName ?? null,
-  models: provider.models
-    .filter((model) => model.isLegacy !== true)
-    .map((model) => {
-      const descriptor = model.capabilities?.optionDescriptors?.find(
-        (option) =>
-          option.type === "select" && (option.role === "reasoning" || REASONING_IDS.has(option.id)),
-      );
-      return {
-        slug: model.slug,
-        name: model.name,
-        reasoning:
-          descriptor?.type === "select"
-            ? { id: descriptor.id, choices: descriptor.options.map((choice) => choice.id) }
-            : undefined,
-      };
-    }),
-});
+const isScopedUsageWindow = (window: {
+  readonly id: string;
+  readonly label: string;
+  readonly modelIds?: ReadonlyArray<string> | undefined;
+}): boolean => {
+  if (window.modelIds !== undefined) return true;
+  const idLower = window.id.toLowerCase();
+  if (
+    idLower.startsWith("gemini-") ||
+    idLower.startsWith("claude-gpt") ||
+    idLower.startsWith("3p-") ||
+    /^gemini\b/iu.test(window.label)
+  ) {
+    return true;
+  }
+  if (idLower.startsWith("seven_day_") && idLower !== "seven_day_overage_included") {
+    return true;
+  }
+  return false;
+};
+
+const toUsageWindows = (provider: ServerProvider, nowMs: number) => {
+  const active = (provider.usageLimits?.windows ?? []).filter((window) => {
+    if (window.resetsAt === undefined) return true;
+    const resetMs = Date.parse(window.resetsAt);
+    return !Number.isFinite(resetMs) || resetMs > nowMs;
+  });
+  if (active.length === 0) return undefined;
+  return active.map((window) => ({
+    id: window.id,
+    label: window.label,
+    remainingPercent: Math.max(0, Math.min(100, 100 - window.usedPercent)),
+    ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
+    ...(window.modelIds !== undefined ? { modelIds: window.modelIds } : {}),
+  }));
+};
+
+const toSnapshot = (provider: ServerProvider, nowMs: number): ProviderSnapshot => {
+  const usageWindows = toUsageWindows(provider, nowMs);
+  return {
+    instanceId: provider.instanceId,
+    driver: provider.driver,
+    enabled: isUsableProvider(provider),
+    displayName: provider.displayName ?? null,
+    ...(usageWindows !== undefined ? { usageWindows } : {}),
+    models: provider.models
+      .filter((model) => model.isLegacy !== true)
+      .map((model) => {
+        const descriptor = model.capabilities?.optionDescriptors?.find(
+          (option) =>
+            option.type === "select" &&
+            (option.role === "reasoning" || REASONING_IDS.has(option.id)),
+        );
+        return {
+          slug: model.slug,
+          name: model.name,
+          reasoning:
+            descriptor?.type === "select"
+              ? { id: descriptor.id, choices: descriptor.options.map((choice) => choice.id) }
+              : undefined,
+        };
+      }),
+  };
+};
 
 const toLimitedProviders = (
   providers: ReadonlyArray<ServerProvider>,
@@ -87,7 +129,7 @@ const toLimitedProviders = (
   const limited = new Map<string, string>();
   for (const provider of providers) {
     const windows = (provider.usageLimits?.windows ?? []).filter(
-      (window) => window.modelIds === undefined,
+      (window) => !isScopedUsageWindow(window),
     );
     let latestReset: string | undefined;
     let spent = false;
@@ -389,7 +431,11 @@ const make = Effect.gen(function* () {
   const providers =
     registry === undefined
       ? Effect.succeed([] as ReadonlyArray<ProviderSnapshot>)
-      : registry.getProviders.pipe(Effect.map((list) => list.map(toSnapshot)));
+      : Effect.gen(function* () {
+          const [list, now] = yield* Effect.all([registry.getProviders, DateTime.now]);
+          const nowMs = DateTime.toEpochMillis(now);
+          return list.map((provider) => toSnapshot(provider, nowMs));
+        });
 
   const limitedProviders: PipelineServiceShape["limitedProviders"] =
     registry === undefined

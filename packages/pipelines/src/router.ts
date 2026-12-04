@@ -17,6 +17,15 @@ export interface ProviderModelInfo {
   readonly reasoning?: { readonly id: string; readonly choices: ReadonlyArray<string> } | undefined;
 }
 
+/** One active usage-limit window reported by a provider account. */
+export interface ProviderUsageWindow {
+  readonly id: string;
+  readonly label: string;
+  readonly remainingPercent: number;
+  readonly resetsAt?: string | undefined;
+  readonly modelIds?: ReadonlyArray<string> | undefined;
+}
+
 /** One provider instance (an account), as the server sees it right now. */
 export interface ProviderSnapshot {
   readonly instanceId: string;
@@ -24,6 +33,10 @@ export interface ProviderSnapshot {
   readonly enabled: boolean;
   readonly displayName?: string | null | undefined;
   readonly models: ReadonlyArray<ProviderModelInfo>;
+  /** Remaining quota (0..100) for the account's tightest active window, when known. */
+  readonly usageRemainingPercent?: number | undefined;
+  /** Active usage windows for model- or family-scoped quota routing. */
+  readonly usageWindows?: ReadonlyArray<ProviderUsageWindow> | undefined;
 }
 
 export interface OptionSelection {
@@ -135,6 +148,69 @@ export function pickEffort(choices: ReadonlyArray<string>, wanted: Effort): stri
 const isMultimodalHint = (candidate: Candidate) =>
   MULTIMODAL_HINTS.some((hint) => words(candidate.model).some((word) => word.includes(hint)));
 
+/** Whether a provider usage window applies to a specific model slug. */
+export function windowAppliesToModel(
+  window: Pick<ProviderUsageWindow, "id" | "label" | "modelIds">,
+  modelSlug: string,
+): boolean {
+  if (window.modelIds !== undefined) {
+    return window.modelIds.includes(modelSlug);
+  }
+  const idLower = window.id.toLowerCase();
+  const slugLower = modelSlug.toLowerCase();
+  if (idLower.startsWith("gemini-") || /^gemini\b/iu.test(window.label)) {
+    return slugLower.includes("gemini");
+  }
+  if (idLower.startsWith("claude-gpt") || idLower.startsWith("3p-")) {
+    return slugLower.includes("claude") || slugLower.includes("gpt");
+  }
+  if (idLower.startsWith("seven_day_")) {
+    const scope = idLower.slice("seven_day_".length);
+    if (scope === "overage_included") return true;
+    return slugLower.replace(/[^a-z0-9]+/gu, "_").includes(scope);
+  }
+  return true;
+}
+
+function remainingQuotaFor(
+  provider: ProviderSnapshot,
+  modelSlug: string,
+): {
+  readonly remainingPercent: number | undefined;
+  readonly exhaustedResetAt: string | undefined;
+} {
+  if (provider.usageWindows !== undefined && provider.usageWindows.length > 0) {
+    const applicable = provider.usageWindows.filter((window) =>
+      windowAppliesToModel(window, modelSlug),
+    );
+    if (applicable.length > 0) {
+      let minRemaining = Infinity;
+      let latestReset: string | undefined;
+      for (const window of applicable) {
+        if (window.remainingPercent < minRemaining) {
+          minRemaining = window.remainingPercent;
+        }
+        if (window.remainingPercent <= 0 && window.resetsAt !== undefined) {
+          if (latestReset === undefined || window.resetsAt > latestReset) {
+            latestReset = window.resetsAt;
+          }
+        }
+      }
+      return {
+        remainingPercent: minRemaining,
+        exhaustedResetAt: minRemaining <= 0 ? (latestReset ?? "usage limit resets") : undefined,
+      };
+    }
+  }
+  if (provider.usageRemainingPercent !== undefined) {
+    return {
+      remainingPercent: provider.usageRemainingPercent,
+      exhaustedResetAt: provider.usageRemainingPercent <= 0 ? "usage limit resets" : undefined,
+    };
+  }
+  return { remainingPercent: undefined, exhaustedResetAt: undefined };
+}
+
 const tierIndex = (tier: Tier) => TIER_ORDER.indexOf(tier);
 
 /** Tiers to try, in order: the target tier, higher ones up to the cap, then lower ones. */
@@ -170,6 +246,8 @@ export function resolveRole(input: ResolveInput): Resolution {
     candidate: Candidate;
     provider: ProviderSnapshot;
     model: ProviderModelInfo;
+    isRoleCandidate: boolean;
+    remainingPercent: number | undefined;
   };
   const options: Array<Option> = [];
   const walk = tierWalk(role, escalate);
@@ -179,17 +257,24 @@ export function resolveRole(input: ResolveInput): Resolution {
       role.multimodal === true
         ? [...fromTier.filter(isMultimodalHint), ...fromTier.filter((c) => !isMultimodalHint(c))]
         : fromTier;
-    const list =
+    const rolePinnedCount =
       position === 0 && escalate === 0 && role.candidates !== undefined
+        ? role.candidates.length
+        : 0;
+    const list =
+      rolePinnedCount > 0 && role.candidates !== undefined
         ? [...role.candidates, ...ordered]
         : ordered;
-    for (const candidate of list) {
+    list.forEach((candidate, candidateIndex) => {
+      const isRoleCandidate =
+        candidateIndex < rolePinnedCount ||
+        (role.multimodal === true && isMultimodalHint(candidate));
       const providers = matchProviders(input.providers, candidate.provider);
       if (providers.length === 0) {
         tried.push(
           `${candidate.provider}/${candidate.model}: no ${candidate.provider} account is set up.`,
         );
-        continue;
+        return;
       }
       for (const provider of providers) {
         const label = `${provider.instanceId}/${candidate.model}`;
@@ -207,9 +292,21 @@ export function resolveRole(input: ResolveInput): Resolution {
           tried.push(`${label}: no installed model matches "${candidate.model}".`);
           continue;
         }
-        options.push({ tier, candidate, provider, model });
+        const quota = remainingQuotaFor(provider, model.slug);
+        if (quota.exhaustedResetAt !== undefined) {
+          tried.push(`${label}: at its usage limit until ${quota.exhaustedResetAt}.`);
+          continue;
+        }
+        options.push({
+          tier,
+          candidate,
+          provider,
+          model,
+          isRoleCandidate,
+          remainingPercent: quota.remainingPercent,
+        });
       }
-    }
+    });
   });
 
   if (options.length === 0) {
@@ -222,10 +319,32 @@ export function resolveRole(input: ResolveInput): Resolution {
 
   // A second vendor is worth having, but not at the cost of a weaker tier.
   const bestTier = options[0]!.tier;
-  const preferred = options.find(
-    (option) => option.tier === bestTier && !avoid.has(option.provider.driver.toLowerCase()),
+  const bestTierOptions = options.filter((option) => option.tier === bestTier);
+  const nonAvoided = bestTierOptions.filter(
+    (option) => !avoid.has(option.provider.driver.toLowerCase()),
   );
-  const chosen = preferred ?? options[0]!;
+  const pool = nonAvoided.length > 0 ? nonAvoided : bestTierOptions;
+  const rolePinnedPool = pool.filter((option) => option.isRoleCandidate);
+  const selectionPool = rolePinnedPool.length > 0 ? rolePinnedPool : pool;
+
+  const pickByRemainingUsage = (candidates: ReadonlyArray<Option>): Option => {
+    const hasKnownUsage = candidates.some((option) => option.remainingPercent !== undefined);
+    if (!hasKnownUsage) return candidates[0]!;
+    let best = candidates[0]!;
+    let bestScore = best.remainingPercent ?? -1;
+    for (let index = 1; index < candidates.length; index++) {
+      const current = candidates[index]!;
+      const score = current.remainingPercent ?? -1;
+      if (score > bestScore) {
+        best = current;
+        bestScore = score;
+      }
+    }
+    return best;
+  };
+
+  const preferred = nonAvoided.length > 0 ? pickByRemainingUsage(selectionPool) : undefined;
+  const chosen = preferred ?? pickByRemainingUsage(selectionPool);
   const notes: Array<string> = [];
   const target = walk[0]!;
   if (chosen.tier !== target) {

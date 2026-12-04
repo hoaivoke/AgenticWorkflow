@@ -8,12 +8,16 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import { ChildProcessSpawner } from "effect/process";
 
 import {
   decodeGoKeyringSecret,
+  makeAntigravityCliUsageProbe,
   makeAntigravityUsageProbe,
+  parseAntigravityCliUsage,
   readWindowsCliCredential,
 } from "./antigravityUsageLimits.ts";
 
@@ -808,6 +812,128 @@ describe("Antigravity subscription limits", () => {
         expect((yield* probe).unavailable?.reason).toBe("unsupported");
         expect(requests).toEqual([]);
       }
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+});
+
+describe("antigravity CLI usage probe", () => {
+  const sampleOutput = [
+    "Quota:",
+    "Gemini Models          Weekly Limit Remaining     90%       2026-12-08 15:41 EST",
+    "Gemini Models          Five Hour Limit Remaining  64%       2026-12-03 22:35 EST",
+    "Claude and GPT models  Weekly Limit Remaining     0%        2026-12-04 23:37 EST",
+    "Claude and GPT models  Five Hour Limit Remaining  disabled  ",
+  ].join("\n");
+
+  it("parses agy -p /usage output and skips disabled buckets", () => {
+    const windows = parseAntigravityCliUsage(sampleOutput);
+    expect(windows).toHaveLength(3);
+    expect(windows[0]).toMatchObject({
+      id: "gemini-weekly",
+      kind: "weekly",
+      label: "Gemini · Weekly",
+      windowDurationMins: 7 * 24 * 60,
+      usedPercent: 10,
+      resetsAt: "2026-12-08T20:41:00.000Z",
+    });
+    expect(windows[1]).toMatchObject({
+      id: "gemini-5h",
+      kind: "session",
+      label: "Gemini · 5-hour",
+      windowDurationMins: 5 * 60,
+      usedPercent: 36,
+      resetsAt: "2026-12-04T03:35:00.000Z",
+    });
+    expect(windows[2]).toMatchObject({
+      id: "claude-gpt-weekly",
+      kind: "weekly",
+      label: "Claude & GPT · Weekly",
+      windowDurationMins: 7 * 24 * 60,
+      usedPercent: 100,
+      resetsAt: "2026-12-05T04:37:00.000Z",
+    });
+  });
+
+  it.effect("spawns agy -p /usage, caches results, and invalidates on clear", () =>
+    Effect.gen(function* () {
+      let spawns = 0;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.sync(() => {
+          spawns += 1;
+          return ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(101),
+            stdout: Stream.make(new TextEncoder().encode(sampleOutput)),
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+          });
+        }),
+      );
+      const usage = yield* makeAntigravityCliUsageProbe({
+        authMethod: "oauth-personal",
+        resolveCommand: Effect.succeed({
+          executablePath: "/usr/local/bin/agy",
+          env: { GEMINI_HOME: "/tmp/profile" },
+        }),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const first = yield* usage.probe;
+      expect(first.unavailable).toBeUndefined();
+      expect(first.windows).toHaveLength(3);
+      expect(spawns).toBe(1);
+
+      const second = yield* usage.probe;
+      expect(second.windows).toHaveLength(3);
+      expect(spawns).toBe(1);
+
+      yield* usage.clear;
+      yield* usage.probe;
+      expect(spawns).toBe(2);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("returns unsupported without spawning for API key auth", () =>
+    Effect.gen(function* () {
+      let spawns = 0;
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.sync(() => {
+          spawns += 1;
+          throw new Error("should not spawn");
+        }),
+      );
+      const usage = yield* makeAntigravityCliUsageProbe({
+        authMethod: "gemini-api-key",
+        resolveCommand: Effect.succeed({
+          executablePath: "/usr/local/bin/agy",
+          env: {},
+        }),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const limits = yield* usage.probe;
+      expect(limits.unavailable?.reason).toBe("unsupported");
+      expect(spawns).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+  );
+
+  it.effect("returns probeFailed when agy exits non-zero", () =>
+    Effect.gen(function* () {
+      const spawner = ChildProcessSpawner.make(() =>
+        Effect.succeed(
+          ChildProcessSpawner.makeHandle({
+            pid: ChildProcessSpawner.ProcessId(102),
+            stdout: Stream.empty,
+            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
+          }),
+        ),
+      );
+      const usage = yield* makeAntigravityCliUsageProbe({
+        authMethod: "oauth-personal",
+        resolveCommand: Effect.succeed({
+          executablePath: "/usr/local/bin/agy",
+          env: {},
+        }),
+      }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+
+      const limits = yield* usage.probe;
+      expect(limits.unavailable?.reason).toBe("probeFailed");
     }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
   );
 });

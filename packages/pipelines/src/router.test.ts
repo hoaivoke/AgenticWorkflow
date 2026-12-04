@@ -182,6 +182,75 @@ describe("resolveRole", () => {
     expect(none.ok).toBe(false);
   });
 
+  it("prefers the provider with the most remaining usage in the same tier", () => {
+    const providersWithUsage: ReadonlyArray<ProviderSnapshot> = [
+      { ...claude, usageRemainingPercent: 25 },
+      { ...codex, usageRemainingPercent: 85 },
+      { ...antigravity, usageRemainingPercent: 64 },
+    ];
+    const result = resolveRole({ config, role: "builder", providers: providersWithUsage });
+    expect(result.ok && result.selection.instanceId).toBe("codex");
+    expect(result.ok && result.selection.model).toBe("gpt-6.2-sol");
+
+    const geminiMostRemaining: ReadonlyArray<ProviderSnapshot> = [
+      { ...claude, usageRemainingPercent: 20 },
+      { ...codex, usageRemainingPercent: 40 },
+      { ...antigravity, usageRemainingPercent: 90 },
+    ];
+    const geminiResult = resolveRole({ config, role: "builder", providers: geminiMostRemaining });
+    expect(geminiResult.ok && geminiResult.selection.instanceId).toBe("antigravity");
+    expect(geminiResult.ok && geminiResult.selection.model).toBe("gemini-4-neon");
+  });
+
+  it("applies family-scoped usage windows so exhausted Antigravity Claude does not block Gemini", () => {
+    const agMixed: ProviderSnapshot = {
+      ...antigravity,
+      models: [
+        ...antigravity.models,
+        { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+      ],
+      usageWindows: [
+        { id: "gemini-weekly", label: "Gemini · Weekly", remainingPercent: 90 },
+        { id: "gemini-5h", label: "Gemini · 5-hour", remainingPercent: 64 },
+        {
+          id: "claude-gpt-weekly",
+          label: "Claude & GPT · Weekly",
+          remainingPercent: 0,
+          resetsAt: "2026-12-05T04:37:00.000Z",
+        },
+      ],
+    };
+    const providersMixed: ReadonlyArray<ProviderSnapshot> = [
+      { ...claude, usageRemainingPercent: 20 },
+      { ...codex, usageRemainingPercent: 30 },
+      agMixed,
+    ];
+    const result = resolveRole({ config, role: "builder", providers: providersMixed });
+    expect(result.ok && result.selection.instanceId).toBe("antigravity");
+    expect(result.ok && result.selection.model).toBe("gemini-4-neon");
+    expect(result.ok && result.notes.join(" ")).toContain("usage limit");
+  });
+
+  it("keeps explicit role candidate pins unless the pinned model is exhausted", () => {
+    const providersWithUsage: ReadonlyArray<ProviderSnapshot> = [
+      { ...claude, usageRemainingPercent: 95 },
+      { ...codex, usageRemainingPercent: 90 },
+      { ...antigravity, usageRemainingPercent: 50 },
+    ];
+    const pinned = resolveRole({ config, role: "ui-builder", providers: providersWithUsage });
+    expect(pinned.ok && pinned.selection.instanceId).toBe("antigravity");
+    expect(pinned.ok && pinned.selection.model).toBe("gemini-4-neon");
+
+    const exhaustedPin: ReadonlyArray<ProviderSnapshot> = [
+      { ...claude, usageRemainingPercent: 40 },
+      { ...codex, usageRemainingPercent: 80 },
+      { ...antigravity, usageRemainingPercent: 0 },
+    ];
+    const failover = resolveRole({ config, role: "ui-builder", providers: exhaustedPin });
+    expect(failover.ok && failover.selection.instanceId).toBe("codex");
+    expect(failover.ok && failover.selection.model).toBe("gpt-6.2-sol");
+  });
+
   it("tries a second account of the same vendor first", () => {
     const limited = new Map([["claudeAgent", "2026-11-25T03:00:00Z"]]);
     const result = resolveRole({

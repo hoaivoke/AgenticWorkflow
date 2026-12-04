@@ -793,6 +793,11 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     : null;
 
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
+  const isCompletedRun =
+    thread.latestRun?.completedAt != null &&
+    thread.latestRun.status !== "interrupted" &&
+    thread.latestRun.status !== "cancelled" &&
+    thread.latestRun.status !== "failed";
   const status = resolveSidebarRowStatus({ ...thread, lastVisitedAt });
   const pm = usePmRow(thread, status); // t3code-pm:
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
@@ -862,7 +867,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                         icon: "woke" as const,
                         className: "text-warning-foreground",
                       }
-                    : isUnread
+                    : isUnread || isCompletedRun
                       ? {
                           label: gt("Done", { $context: "thread status" }),
                           icon: "done" as const,

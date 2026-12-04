@@ -10,9 +10,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import {
+  clampPercent,
   makeUnavailableUsageLimits,
   makeUsageLimits,
 } from "@t3tools/provider-core/server/usageLimits";
@@ -519,3 +522,169 @@ export const makeAntigravityUsageProbe = Effect.fn("makeAntigravityUsageProbe")(
     }),
   };
 });
+
+const CLI_USAGE_CACHE_TTL_MS = 120_000;
+const CLI_USAGE_STDOUT_LIMIT = 16_384;
+
+function normalizeCliFamilyLabel(raw: string): string {
+  const withoutModels = raw.replace(/\s+models$/iu, "").trim();
+  return withoutModels.replace(/\s+and\s+/iu, " & ") || raw.trim();
+}
+
+function slugToken(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gu, "-")
+    .replace(/^-|-$/gu, "");
+}
+
+/** Parses `agy -p /usage` table output into usage windows, skipping disabled buckets. */
+export function parseAntigravityCliUsage(output: string): ServerProviderUsageWindow[] {
+  const windows = new Map<string, ServerProviderUsageWindow>();
+  for (const rawLine of output.split(/\r?\n/u)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const columns = line.split(/\s{2,}/u);
+    if (columns.length < 3) continue;
+    const [familyRaw, windowRaw, statusRaw, resetRaw] = columns;
+    if (!familyRaw || !windowRaw || !statusRaw) continue;
+    if (/^disabled$/iu.test(statusRaw)) continue;
+    const percentMatch = /^(\d+(?:\.\d+)?)%$/u.exec(statusRaw);
+    if (!percentMatch) continue;
+
+    const remaining = Number(percentMatch[1]);
+    if (!Number.isFinite(remaining)) continue;
+
+    const familyLabel = normalizeCliFamilyLabel(familyRaw);
+    const isWeekly = /weekly/iu.test(windowRaw);
+    const isSession = /five\s*hour|5\s*h/iu.test(windowRaw);
+    const kind: ServerProviderUsageWindow["kind"] = isWeekly
+      ? "weekly"
+      : isSession
+        ? "session"
+        : "other";
+    const windowDurationMins = isWeekly ? 7 * 24 * 60 : isSession ? 5 * 60 : undefined;
+    const shortLabel = isWeekly ? "Weekly" : isSession ? "5-hour" : windowRaw;
+    const windowKey = isWeekly ? "weekly" : isSession ? "5h" : slugToken(windowRaw);
+    const id = `${slugToken(familyLabel)}-${windowKey}`;
+    const resetsAt = iso(resetRaw);
+
+    windows.set(id, {
+      id,
+      kind,
+      label: `${familyLabel} · ${shortLabel}`,
+      ...(windowDurationMins !== undefined ? { windowDurationMins } : {}),
+      usedPercent: clampPercent(100 - remaining),
+      ...(resetsAt !== undefined ? { resetsAt } : {}),
+    });
+  }
+  return [...windows.values()];
+}
+
+/**
+ * Queries Antigravity quota via the unmodified `agy -p /usage` CLI rather than
+ * reading OAuth tokens or calling private endpoints directly.
+ */
+export const makeAntigravityCliUsageProbe = Effect.fn("makeAntigravityCliUsageProbe")(
+  function* (input: {
+    readonly authMethod: AntigravitySettings["authMethod"];
+    readonly resolveCommand: Effect.Effect<
+      { readonly executablePath: string; readonly env: Record<string, string | undefined> },
+      unknown
+    >;
+    readonly ttlMs?: number;
+  }) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const ttlMs = input.ttlMs ?? CLI_USAGE_CACHE_TTL_MS;
+    let cached:
+      | {
+          readonly generation: number;
+          readonly expiresAt: number;
+          readonly result: ReturnType<typeof makeUsageLimits>;
+        }
+      | undefined;
+    let generation = 0;
+
+    const read = Effect.gen(function* () {
+      const startedGeneration = generation;
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      if (input.authMethod !== "oauth-personal" && input.authMethod !== "oauth-business") {
+        return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+      }
+      const now = yield* Clock.currentTimeMillis;
+      if (cached && cached.generation === startedGeneration && cached.expiresAt > now) {
+        return cached.result;
+      }
+
+      const { executablePath, env } = yield* input.resolveCommand;
+      const command = ChildProcess.make(executablePath, ["-p", "/usage"], {
+        env,
+        extendEnv: false,
+        shell: false,
+      });
+      const output = yield* Effect.scoped(
+        spawner.spawn(command).pipe(
+          Effect.flatMap((child) =>
+            Effect.gen(function* () {
+              const stdout = yield* child.stdout.pipe(
+                Stream.decodeText(),
+                Stream.runFold(
+                  () => "",
+                  (acc, chunk) => (acc.length < CLI_USAGE_STDOUT_LIMIT ? acc + chunk : acc),
+                ),
+              );
+              const exitCode = yield* child.exitCode;
+              return Number(exitCode) === 0 ? stdout : null;
+            }),
+          ),
+        ),
+      );
+      if (output === null) {
+        return makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "probeFailed",
+          message: "Could not read Antigravity limits. Refresh provider status to retry.",
+        });
+      }
+      const windows = parseAntigravityCliUsage(output);
+      if (windows.length === 0) {
+        return makeUnavailableUsageLimits({
+          checkedAt,
+          reason: "probeFailed",
+          message: "Antigravity did not return usable quota information.",
+        });
+      }
+      const result = makeUsageLimits({ checkedAt, windows });
+      if (generation === startedGeneration) {
+        const completedAt = yield* Clock.currentTimeMillis;
+        cached = {
+          generation: startedGeneration,
+          expiresAt: completedAt + ttlMs,
+          result,
+        };
+      }
+      return result;
+    });
+
+    const probe = read.pipe(
+      Effect.timeout("30 seconds"),
+      Effect.catch(() =>
+        Effect.gen(function* () {
+          return makeUnavailableUsageLimits({
+            checkedAt: DateTime.formatIso(yield* DateTime.now),
+            reason: "probeFailed",
+            message: "Could not read Antigravity limits. Refresh provider status to retry.",
+          });
+        }),
+      ),
+    );
+
+    return {
+      probe,
+      clear: Effect.sync(() => {
+        cached = undefined;
+        generation++;
+      }),
+    };
+  },
+);
