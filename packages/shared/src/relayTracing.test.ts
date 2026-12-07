@@ -11,6 +11,7 @@ import { vi } from "vite-plus/test";
 
 import {
   layer,
+  PmNoRelayTracing,
   nonInterferingTracer,
   RelayClientTracer,
   withLocalTracing,
@@ -120,6 +121,7 @@ it.effect.each([true, false])("filters relay exports at flush (%s)", (enabledAtF
     ),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchFn)),
+    Layer.provide(Layer.succeed(PmNoRelayTracing, false)), // t3code-pm: exercise upstream's exporter
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord({ OTEL_RESOURCE_ATTRIBUTES: "host.name=private-host" }),

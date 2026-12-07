@@ -13,7 +13,8 @@ const harness = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" } }));
-vi.mock("../layout/AdaptiveWorkspaceLayout", () => ({
+// t3code-pm: the hook comes from the context module, which keeps pm/row out of an import cycle
+vi.mock("../layout/adaptive-workspace-context", () => ({
   useWorkspacePaneState: () => ({ fileInspector: { supported: harness.inspectorSupported } }),
 }));
 vi.mock("@react-navigation/native", async () => {

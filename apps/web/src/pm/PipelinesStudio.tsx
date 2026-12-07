@@ -18,6 +18,7 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   BotIcon,
+  ChevronRightIcon,
   CpuIcon,
   GitBranchIcon,
   LayersIcon,
@@ -29,14 +30,16 @@ import {
   ShieldCheckIcon,
   TerminalIcon,
   Trash2Icon,
+  UndoIcon,
   WorkflowIcon,
   WrenchIcon,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 
 import { WorkspacePageContainer } from "../components/WorkspacePageContainer";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/ui/collapsible";
 import { Input } from "../components/ui/input";
 import { ScrollArea } from "../components/ui/scroll-area";
 import { toastManager } from "../components/ui/toast";
@@ -98,9 +101,7 @@ interface PipelineDraft {
   readonly stages: ReadonlyArray<StageDraft>;
 }
 
-const INPUT_CLASS =
-  "w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground shadow-2xs transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40";
-const SELECT_CLASS =
+const FIELD_CLASS =
   "w-full rounded-md border border-input bg-background px-2.5 py-1.5 text-sm text-foreground shadow-2xs transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40";
 const TEXTAREA_CLASS =
   "w-full rounded-md border border-input bg-background px-2.5 py-2 text-sm text-foreground shadow-2xs transition focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40";
@@ -132,9 +133,9 @@ function roleToDraft(role: PmPipelineRole): RoleDraft {
     access: role.access,
     multimodal: role.multimodal === true,
     effort: role.effort ?? "",
-    candidates: (role.candidates ?? []).map((candidate) => ({
+    candidates: (role.candidates ?? []).map((candidate, index) => ({
       ...candidate,
-      _key: nextDraftKey("cand"),
+      _key: `${role.name}:${index}`,
     })),
     skills: role.skills ? [...role.skills] : [],
     contextFilesText: (role.contextFiles ?? []).join("\n"),
@@ -173,7 +174,10 @@ function pipelineToDraft(pipeline: PmPipelineDefinition): PipelineDraft {
     when: pipeline.when ?? "",
     escalateAfter: pipeline.escalateAfter !== undefined ? String(pipeline.escalateAfter) : "",
     replanAfter: pipeline.replanAfter !== undefined ? String(pipeline.replanAfter) : "",
-    stages: pipeline.stages.map((stage) => ({ ...stage, _key: nextDraftKey("stage") })),
+    stages: pipeline.stages.map((stage, index) => ({
+      ...stage,
+      _key: `${pipeline.name}:${index}`,
+    })),
   };
 }
 
@@ -224,6 +228,194 @@ function resolvedModelLabel(
   return `${provider}/${model}${effort ? ` (${effort})` : ""}`;
 }
 
+/** Draft key for an item that is not saved yet; YAML names can't contain a NUL. */
+const NEW_DRAFT_KEY = "\u0000new";
+
+/**
+ * The selected list item and every unsaved edit, keyed by item name, so switching items or tabs
+ * keeps changes until they are saved or discarded.
+ */
+function useDraftSelection<Entry, Draft>(
+  entries: ReadonlyArray<Entry> | undefined,
+  nameOf: (entry: Entry) => string,
+  toDraft: (entry: Entry) => Draft,
+) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
+  const firstName = entries?.[0] ? nameOf(entries[0]) : null;
+  const key =
+    selected !== null &&
+    (Object.hasOwn(drafts, selected) || entries?.some((entry) => nameOf(entry) === selected))
+      ? selected
+      : firstName;
+  const entry = entries?.find((candidate) => nameOf(candidate) === key) ?? null;
+  const draft = key !== null && Object.hasOwn(drafts, key) ? drafts[key] : undefined;
+  const without = (name: string) => (previous: Readonly<Record<string, Draft>>) => {
+    const { [name]: _dropped, ...rest } = previous;
+    return rest;
+  };
+  return {
+    key,
+    entry,
+    current: draft ?? (entry ? toDraft(entry) : null),
+    dirty: draft !== undefined,
+    hasDraft: (name: string) => Object.hasOwn(drafts, name),
+    select: setSelected,
+    edit: (updater: (draft: Draft) => Draft) => {
+      const base = draft ?? (entry ? toDraft(entry) : null);
+      if (key === null || base === null) return;
+      setDrafts((previous) => ({ ...previous, [key]: updater(base) }));
+    },
+    startNew: (fresh: () => Draft) => {
+      setDrafts((previous) =>
+        Object.hasOwn(previous, NEW_DRAFT_KEY)
+          ? previous
+          : { ...previous, [NEW_DRAFT_KEY]: fresh() },
+      );
+      setSelected(NEW_DRAFT_KEY);
+    },
+    /** Drops the current draft; `then` names the item to show next. */
+    settle: (then: string | null) => {
+      if (key !== null) setDrafts(without(key));
+      setSelected(then);
+    },
+    reset: () => {
+      setSelected(null);
+      setDrafts({});
+    },
+  };
+}
+
+function UnsavedDot() {
+  const gt = useGT();
+  return (
+    <span
+      role="img"
+      aria-label={gt`Unsaved changes`}
+      className="ml-1.5 inline-block size-1.5 rounded-full bg-warning align-middle"
+    />
+  );
+}
+
+function stageHasAdvanced(stage: PmPipelineStage): boolean {
+  return Boolean(
+    (stage.parallel && stage.parallel > 1) ||
+    stage.differentProviderFrom ||
+    stage.onFail ||
+    stage.reads?.length ||
+    stage.produces?.length ||
+    stage.run?.length,
+  );
+}
+
+function Field(props: {
+  readonly id: string;
+  readonly label: ReactNode;
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className={cn("space-y-1", props.className)}>
+      <label htmlFor={props.id} className="text-xs font-medium text-foreground">
+        {props.label}
+      </label>
+      {props.children}
+    </div>
+  );
+}
+
+/** A collapsed group of optional settings; its hint says what is inside while it is closed. */
+function Section(props: {
+  readonly title: ReactNode;
+  readonly hint?: string;
+  readonly defaultOpen?: boolean;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="rounded-lg border border-border/80 bg-background/60">
+      <Collapsible defaultOpen={props.defaultOpen ?? false}>
+        <CollapsibleTrigger className="flex w-full min-w-0 items-center gap-2 rounded-lg px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <ChevronRightIcon
+            className="size-3.5 shrink-0 text-muted-foreground [[data-panel-open]_&]:rotate-90"
+            aria-hidden
+          />
+          <span className="shrink-0 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            {props.title}
+          </span>
+          {props.hint ? (
+            <span className="ml-auto min-w-0 truncate text-2xs text-muted-foreground">
+              {props.hint}
+            </span>
+          ) : null}
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="space-y-3 px-3.5 pb-3.5">{props.children}</div>
+        </CollapsiblePanel>
+      </Collapsible>
+    </div>
+  );
+}
+
+function EditorHeader(props: {
+  readonly headingId: string;
+  readonly title: string;
+  readonly subtitle: string;
+  readonly dirty: boolean;
+  readonly saving: boolean;
+  readonly saveLabel: string;
+  readonly onDiscard: () => void;
+  readonly removeLabel?: string;
+  readonly onRemove?: () => void;
+}) {
+  const gt = useGT();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="min-w-0">
+        <div className="flex items-center gap-2">
+          <h2 id={props.headingId} className="truncate text-sm font-semibold text-foreground">
+            {props.title}
+          </h2>
+          {props.dirty ? (
+            <Badge variant="warning" size="sm">
+              <T>Unsaved</T>
+            </Badge>
+          ) : null}
+        </div>
+        <p className="truncate text-xs text-muted-foreground">{props.subtitle}</p>
+      </div>
+      <div className="flex items-center gap-2">
+        {props.dirty ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={props.saving}
+            onClick={props.onDiscard}
+          >
+            <UndoIcon className="size-3.5" aria-hidden />
+            <T>Discard</T>
+          </Button>
+        ) : props.onRemove ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={props.saving}
+            onClick={props.onRemove}
+          >
+            <Trash2Icon className="size-3.5" aria-hidden />
+            {props.removeLabel}
+          </Button>
+        ) : null}
+        <Button type="submit" size="sm" disabled={props.saving || !props.dirty}>
+          <SaveIcon className="size-3.5" aria-hidden />
+          {props.saving ? gt`Saving...` : props.saveLabel}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function PipelinesStudioPage() {
   const gt = useGT();
   const handleNewThread = useNewThreadHandler();
@@ -245,12 +437,17 @@ export function PipelinesStudioPage() {
   const snapshot = snapshotQuery.data ?? null;
 
   const [activeTab, setActiveTab] = useState<StudioTab>("pipelines");
-  const [selectedPipelineName, setSelectedPipelineName] = useState<string | null>(null);
-  const [pipelineDraft, setPipelineDraft] = useState<PipelineDraft | null>(null);
+  const pipelines = useDraftSelection(
+    snapshot?.pipelines,
+    (entry) => entry.pipeline.name,
+    (entry) => pipelineToDraft(entry.pipeline),
+  );
   const [selectedStageIndex, setSelectedStageIndex] = useState<number>(0);
-
-  const [selectedRoleName, setSelectedRoleName] = useState<string | null>(null);
-  const [roleDraft, setRoleDraft] = useState<RoleDraft | null>(null);
+  const roles = useDraftSelection(
+    snapshot?.roles,
+    (entry) => entry.role.name,
+    (entry) => roleToDraft(entry.role),
+  );
   const [customSkillInput, setCustomSkillInput] = useState<string>("");
   const [skillFilter, setSkillFilter] = useState<string>("");
   const [skillFamilyFilter, setSkillFamilyFilter] = useState<"all" | PmModelFamily>("all");
@@ -259,20 +456,8 @@ export function PipelinesStudioPage() {
   const [launching, setLaunching] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
-  const effectivePipelineEntry =
-    snapshot?.pipelines.find((entry) => entry.pipeline.name === selectedPipelineName) ??
-    snapshot?.pipelines[0] ??
-    null;
-  const currentPipelineDraft: PipelineDraft | null =
-    pipelineDraft ??
-    (effectivePipelineEntry ? pipelineToDraft(effectivePipelineEntry.pipeline) : null);
-
-  const effectiveRoleEntry =
-    snapshot?.roles.find((entry) => entry.role.name === selectedRoleName) ??
-    snapshot?.roles[0] ??
-    null;
-  const currentRoleDraft: RoleDraft | null =
-    roleDraft ?? (effectiveRoleEntry ? roleToDraft(effectiveRoleEntry.role) : null);
+  const currentPipelineDraft = pipelines.current;
+  const currentRoleDraft = roles.current;
 
   const clampedStageIndex =
     currentPipelineDraft && currentPipelineDraft.stages.length > 0
@@ -281,24 +466,18 @@ export function PipelinesStudioPage() {
   const activeStage = currentPipelineDraft?.stages[clampedStageIndex] ?? null;
 
   const selectPipeline = (name: string) => {
-    setSelectedPipelineName(name);
-    const entry = snapshot?.pipelines.find((candidate) => candidate.pipeline.name === name);
-    setPipelineDraft(entry ? pipelineToDraft(entry.pipeline) : null);
+    pipelines.select(name);
     setSelectedStageIndex(0);
     setStatusMessage("");
   };
 
   const selectRole = (name: string) => {
-    setSelectedRoleName(name);
-    const entry = snapshot?.roles.find((candidate) => candidate.role.name === name);
-    setRoleDraft(entry ? roleToDraft(entry.role) : null);
+    roles.select(name);
+    setCustomSkillInput("");
     setStatusMessage("");
   };
 
-  const updatePipelineDraft = (updater: (draft: PipelineDraft) => PipelineDraft) => {
-    if (!currentPipelineDraft) return;
-    setPipelineDraft(updater(currentPipelineDraft));
-  };
+  const updatePipelineDraft = pipelines.edit;
 
   const updateActiveStage = (patch: Partial<PmPipelineStage>) => {
     updatePipelineDraft((draft) => ({
@@ -323,26 +502,29 @@ export function PipelinesStudioPage() {
 
   const addStage = () => {
     const defaultRole = snapshot?.roles[0]?.role.name ?? "builder";
-    updatePipelineDraft((draft) => {
-      const nextIndex = draft.stages.length + 1;
-      const newStage: StageDraft = {
-        _key: nextDraftKey("stage"),
-        id: `stage-${nextIndex}`,
-        role: defaultRole,
-        goal: gt`Describe what this stage accomplishes.`,
-      };
-      setSelectedStageIndex(draft.stages.length);
-      return { ...draft, stages: [...draft.stages, newStage] };
-    });
+    const nextIndex = currentPipelineDraft?.stages.length ?? 0;
+    updatePipelineDraft((draft) => ({
+      ...draft,
+      stages: [
+        ...draft.stages,
+        {
+          _key: nextDraftKey("stage"),
+          id: `stage-${draft.stages.length + 1}`,
+          role: defaultRole,
+          goal: gt`Describe what this stage accomplishes.`,
+        },
+      ],
+    }));
+    setSelectedStageIndex(nextIndex);
   };
 
   const removeStage = (index: number) => {
-    updatePipelineDraft((draft) => {
-      if (draft.stages.length <= 1) return draft;
-      const next = draft.stages.filter((_, idx) => idx !== index);
-      setSelectedStageIndex(Math.max(0, index - 1));
-      return { ...draft, stages: next };
-    });
+    if (!currentPipelineDraft || currentPipelineDraft.stages.length <= 1) return;
+    updatePipelineDraft((draft) => ({
+      ...draft,
+      stages: draft.stages.filter((_, idx) => idx !== index),
+    }));
+    setSelectedStageIndex(Math.max(0, index - 1));
   };
 
   const handleSavePipeline = async (event: FormEvent<HTMLFormElement>) => {
@@ -406,8 +588,7 @@ export function PipelinesStudioPage() {
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
-      setSelectedPipelineName(trimmedName);
-      setPipelineDraft(null);
+      pipelines.settle(trimmedName);
       snapshotQuery.refresh();
       setStatusMessage(
         gt`Saved ${{ name: trimmedName }} to .pipelines/pipelines/${{ name: trimmedName }}.yaml`,
@@ -435,17 +616,13 @@ export function PipelinesStudioPage() {
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
-      setPipelineDraft(null);
-      setSelectedPipelineName(null);
+      pipelines.settle(null);
       snapshotQuery.refresh();
       setStatusMessage(gt`Removed project override for ${{ name }}`);
     }
   };
 
-  const updateRoleDraft = (updater: (draft: RoleDraft) => RoleDraft) => {
-    if (!currentRoleDraft) return;
-    setRoleDraft(updater(currentRoleDraft));
-  };
+  const updateRoleDraft = roles.edit;
 
   const toggleRoleSkill = (skillName: string) => {
     updateRoleDraft((draft) => {
@@ -536,8 +713,7 @@ export function PipelinesStudioPage() {
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
-      setSelectedRoleName(trimmedName);
-      setRoleDraft(null);
+      roles.settle(trimmedName);
       snapshotQuery.refresh();
       setStatusMessage(
         gt`Saved role ${{ name: trimmedName }} to .pipelines/roles/${{ name: trimmedName }}.yaml`,
@@ -565,8 +741,7 @@ export function PipelinesStudioPage() {
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
-      setRoleDraft(null);
-      setSelectedRoleName(null);
+      roles.settle(null);
       snapshotQuery.refresh();
       setStatusMessage(gt`Removed project override for role ${{ name }}`);
     }
@@ -576,9 +751,8 @@ export function PipelinesStudioPage() {
   const openAgentThread = async (mode: "improve" | "swarm") => {
     if (!activeEnvironmentId || !activeProjectId || launching) return;
     setLaunching(true);
-    const pipelineName =
-      currentPipelineDraft?.name ?? effectivePipelineEntry?.pipeline.name ?? "feature";
-    const roleName = currentRoleDraft?.name ?? effectiveRoleEntry?.role.name ?? "builder";
+    const pipelineName = currentPipelineDraft?.name ?? "feature";
+    const roleName = currentRoleDraft?.name ?? "builder";
     const prompt =
       mode === "swarm"
         ? `/swarm --pipeline ${pipelineName} `
@@ -616,6 +790,15 @@ export function PipelinesStudioPage() {
       skill.scope.toLowerCase().includes(query)
     );
   });
+
+  const skillQuery = customSkillInput.trim().toLowerCase();
+  const attachableSkills = (snapshot?.discoveredSkills ?? []).filter(
+    (skill) =>
+      !currentRoleDraft?.skills.includes(skill.name) &&
+      (!skillQuery ||
+        skill.name.toLowerCase().includes(skillQuery) ||
+        skill.path.toLowerCase().includes(skillQuery)),
+  );
 
   const currentPipelineMeta = snapshot?.pipelines.find(
     (entry) =>
@@ -658,14 +841,12 @@ export function PipelinesStudioPage() {
                   value={activeProject ? `${activeProject.environmentId}:${activeProject.id}` : ""}
                   onChange={(event) => {
                     setSelectedProjectKey(event.target.value);
-                    setSelectedPipelineName(null);
-                    setPipelineDraft(null);
-                    setSelectedRoleName(null);
-                    setRoleDraft(null);
+                    pipelines.reset();
+                    roles.reset();
                     setSelectedStageIndex(0);
                     setStatusMessage("");
                   }}
-                  className={cn(SELECT_CLASS, "w-56 py-1 text-xs")}
+                  className={cn(FIELD_CLASS, "w-56 py-1 text-xs")}
                 >
                   {selectableProjects.map((project) => {
                     const key = `${project.environmentId}:${project.id}`;
@@ -816,8 +997,7 @@ export function PipelinesStudioPage() {
                       size="xs"
                       onClick={() => {
                         const defaultRole = snapshot?.roles[0]?.role.name ?? "architect";
-                        setSelectedPipelineName(null);
-                        setPipelineDraft(emptyPipelineDraft(defaultRole));
+                        pipelines.startNew(() => emptyPipelineDraft(defaultRole));
                         setSelectedStageIndex(0);
                       }}
                     >
@@ -828,9 +1008,7 @@ export function PipelinesStudioPage() {
 
                   <div className="flex flex-col gap-1.5">
                     {(snapshot?.pipelines ?? []).map((entry) => {
-                      const active =
-                        !currentPipelineDraft?.isNew &&
-                        currentPipelineDraft?.name === entry.pipeline.name;
+                      const active = pipelines.key === entry.pipeline.name;
                       return (
                         <button
                           key={entry.pipeline.name}
@@ -847,6 +1025,7 @@ export function PipelinesStudioPage() {
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-sm font-medium text-foreground">
                               {entry.pipeline.name}
+                              {pipelines.hasDraft(entry.pipeline.name) ? <UnsavedDot /> : null}
                             </span>
                             <Badge variant={entry.isOverridden ? "info" : "outline"} size="sm">
                               {entry.isOverridden ? gt`Project` : gt`Built-in`}
@@ -866,409 +1045,266 @@ export function PipelinesStudioPage() {
                   </div>
                 </aside>
 
-                <section className="flex min-w-0 flex-col gap-5">
+                <section className="min-w-0">
                   {currentPipelineDraft ? (
-                    <>
-                      <div className="rounded-xl border border-border bg-card/60 p-4">
-                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h2 className="text-sm font-semibold text-foreground">
-                              <T>Visual Workflow Graph</T>
-                            </h2>
-                            <p className="text-xs text-muted-foreground">
-                              <T>
-                                Click any stage to edit its assigned role, model routing, review
-                                vendor separation, or deterministic shell gates.
-                              </T>
-                            </p>
-                          </div>
-                          <Button type="button" variant="outline" size="xs" onClick={addStage}>
-                            <PlusIcon className="size-3" aria-hidden />
-                            <T>Add stage</T>
-                          </Button>
-                        </div>
+                    <form
+                      aria-labelledby="pipeline-editor-heading"
+                      onSubmit={(event) => void handleSavePipeline(event)}
+                      className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
+                    >
+                      <EditorHeader
+                        headingId="pipeline-editor-heading"
+                        title={
+                          currentPipelineDraft.isNew
+                            ? gt`New custom pipeline`
+                            : currentPipelineDraft.name
+                        }
+                        subtitle={
+                          currentPipelineMeta?.source && !currentPipelineDraft.isNew
+                            ? currentPipelineMeta.source
+                            : gt`Saves to .pipelines/pipelines/${{ name: currentPipelineDraft.name || "custom" }}.yaml`
+                        }
+                        dirty={pipelines.dirty}
+                        saving={saving}
+                        saveLabel={gt`Save pipeline`}
+                        onDiscard={() =>
+                          pipelines.settle(currentPipelineDraft.isNew ? null : pipelines.key)
+                        }
+                        {...(currentPipelineMeta?.isOverridden && !currentPipelineDraft.isNew
+                          ? {
+                              removeLabel: currentPipelineMeta.isBuiltIn
+                                ? gt`Reset to built-in`
+                                : gt`Delete pipeline`,
+                              onRemove: () => void handleDeletePipeline(),
+                            }
+                          : {})}
+                      />
 
-                        <ol
-                          aria-label={gt`Pipeline stage workflow`}
-                          className="flex flex-wrap items-stretch gap-2.5"
-                        >
-                          {currentPipelineDraft.stages.map((stage, index) => {
-                            const selected = index === clampedStageIndex;
-                            const resolved = stage.role
-                              ? resolvedModelLabel(snapshot, stage.role)
-                              : null;
-                            return (
-                              <li key={stage._key} className="flex items-center gap-2">
-                                <button
-                                  type="button"
-                                  aria-current={selected ? "step" : undefined}
-                                  onClick={() => setSelectedStageIndex(index)}
-                                  className={cn(
-                                    "flex w-56 flex-col gap-1.5 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                                    selected
-                                      ? "border-primary bg-primary/5 ring-1 ring-inset ring-primary/40"
-                                      : "border-border bg-background hover:border-primary/40",
-                                  )}
-                                >
-                                  <div className="flex items-center justify-between gap-1.5">
-                                    <span className="truncate text-xs font-semibold text-foreground">
-                                      {index + 1}. {stage.id}
-                                    </span>
-                                    <Badge variant="secondary" size="sm">
-                                      {stage.role ?? gt`gatekeeper`}
-                                    </Badge>
-                                  </div>
-                                  <p className="line-clamp-2 text-2xs text-muted-foreground">
-                                    {stage.goal}
-                                  </p>
-                                  {resolved ? (
-                                    <div className="flex items-center gap-1 text-2xs text-muted-foreground">
-                                      <CpuIcon className="size-3 shrink-0" aria-hidden />
-                                      <span className="truncate">{resolved}</span>
-                                    </div>
-                                  ) : null}
-                                  <div className="flex flex-wrap gap-1 pt-0.5">
-                                    {stage.workspace === "worktree" ? (
-                                      <Badge variant="outline" size="sm">
-                                        <GitBranchIcon className="mr-0.5 size-2.5" aria-hidden />
-                                        <T>worktree</T>
-                                      </Badge>
-                                    ) : null}
-                                    {stage.parallel && stage.parallel > 1 ? (
-                                      <Badge variant="outline" size="sm">
-                                        <LayersIcon className="mr-0.5 size-2.5" aria-hidden />×
-                                        {stage.parallel}
-                                      </Badge>
-                                    ) : null}
-                                    {stage.approval ? (
-                                      <Badge variant="warning" size="sm">
-                                        <ShieldCheckIcon className="mr-0.5 size-2.5" aria-hidden />
-                                        <T>Approval</T>
-                                      </Badge>
-                                    ) : null}
-                                    {stage.differentProviderFrom ? (
-                                      <Badge variant="info" size="sm">
-                                        ≠ {stage.differentProviderFrom}
-                                      </Badge>
-                                    ) : null}
-                                    {stage.onFail ? (
-                                      <Badge variant="outline" size="sm">
-                                        <RotateCcwIcon className="mr-0.5 size-2.5" aria-hidden />
-                                        {stage.onFail}
-                                      </Badge>
-                                    ) : null}
-                                    {stage.run && stage.run.length > 0 ? (
-                                      <Badge variant="outline" size="sm">
-                                        <TerminalIcon className="mr-0.5 size-2.5" aria-hidden />
-                                        {stage.run.length}
-                                      </Badge>
-                                    ) : null}
-                                  </div>
-                                </button>
-                                {index < currentPipelineDraft.stages.length - 1 ? (
-                                  <ArrowRightIcon
-                                    className="size-4 shrink-0 text-muted-foreground"
-                                    aria-hidden
-                                  />
-                                ) : null}
-                              </li>
-                            );
-                          })}
-                        </ol>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">
+                          <T>Pick a stage to edit it.</T>
+                        </p>
+                        <Button type="button" variant="outline" size="xs" onClick={addStage}>
+                          <PlusIcon className="size-3" aria-hidden />
+                          <T>Add stage</T>
+                        </Button>
                       </div>
 
-                      <form
-                        aria-labelledby="pipeline-editor-heading"
-                        onSubmit={(event) => void handleSavePipeline(event)}
-                        className="flex flex-col gap-5 rounded-xl border border-border bg-card p-4"
+                      <ol
+                        aria-label={gt`Pipeline stage workflow`}
+                        className="flex flex-wrap items-stretch gap-2.5"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                          <div>
-                            <h2
-                              id="pipeline-editor-heading"
-                              className="text-sm font-semibold text-foreground"
-                            >
-                              {currentPipelineDraft.isNew
-                                ? gt`New custom pipeline`
-                                : gt`Edit pipeline: ${{ name: currentPipelineDraft.name }}`}
-                            </h2>
-                            <p className="text-xs text-muted-foreground">
-                              {currentPipelineMeta?.source
-                                ? gt`Source: ${{ source: currentPipelineMeta.source }}`
-                                : gt`Saves to .pipelines/pipelines/${{ name: currentPipelineDraft.name || "custom" }}.yaml`}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {currentPipelineMeta?.isOverridden ? (
+                        {currentPipelineDraft.stages.map((stage, index) => {
+                          const selected = index === clampedStageIndex;
+                          const resolved = stage.role
+                            ? resolvedModelLabel(snapshot, stage.role)
+                            : null;
+                          return (
+                            <li key={stage._key} className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                aria-current={selected ? "step" : undefined}
+                                onClick={() => setSelectedStageIndex(index)}
+                                className={cn(
+                                  "flex w-52 flex-col gap-1.5 rounded-lg border p-3 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                                  selected
+                                    ? "border-primary bg-primary/5 ring-1 ring-inset ring-primary/40"
+                                    : "border-border bg-background hover:border-primary/40",
+                                )}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="truncate text-xs font-semibold text-foreground">
+                                    {index + 1}. {stage.id}
+                                  </span>
+                                  <Badge variant="secondary" size="sm">
+                                    {stage.role ?? gt`gatekeeper`}
+                                  </Badge>
+                                </div>
+                                <p className="line-clamp-2 text-2xs text-muted-foreground">
+                                  {stage.goal}
+                                </p>
+                                {resolved ? (
+                                  <div className="flex items-center gap-1 text-2xs text-muted-foreground">
+                                    <CpuIcon className="size-3 shrink-0" aria-hidden />
+                                    <span className="truncate">{resolved}</span>
+                                  </div>
+                                ) : null}
+                                <div className="flex flex-wrap gap-1 pt-0.5">
+                                  {stage.workspace === "worktree" ? (
+                                    <Badge variant="outline" size="sm">
+                                      <GitBranchIcon className="mr-0.5 size-2.5" aria-hidden />
+                                      <T>worktree</T>
+                                    </Badge>
+                                  ) : null}
+                                  {stage.parallel && stage.parallel > 1 ? (
+                                    <Badge variant="outline" size="sm">
+                                      <LayersIcon className="mr-0.5 size-2.5" aria-hidden />×
+                                      {stage.parallel}
+                                    </Badge>
+                                  ) : null}
+                                  {stage.approval ? (
+                                    <Badge variant="warning" size="sm">
+                                      <ShieldCheckIcon className="mr-0.5 size-2.5" aria-hidden />
+                                      <T>Approval</T>
+                                    </Badge>
+                                  ) : null}
+                                  {stage.differentProviderFrom ? (
+                                    <Badge variant="info" size="sm">
+                                      ≠ {stage.differentProviderFrom}
+                                    </Badge>
+                                  ) : null}
+                                  {stage.onFail ? (
+                                    <Badge variant="outline" size="sm">
+                                      <RotateCcwIcon className="mr-0.5 size-2.5" aria-hidden />
+                                      {stage.onFail}
+                                    </Badge>
+                                  ) : null}
+                                  {stage.run && stage.run.length > 0 ? (
+                                    <Badge variant="outline" size="sm">
+                                      <TerminalIcon className="mr-0.5 size-2.5" aria-hidden />
+                                      {stage.run.length}
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                              </button>
+                              {index < currentPipelineDraft.stages.length - 1 ? (
+                                <ArrowRightIcon
+                                  className="size-4 shrink-0 text-muted-foreground"
+                                  aria-hidden
+                                />
+                              ) : null}
+                            </li>
+                          );
+                        })}
+                      </ol>
+
+                      {activeStage ? (
+                        <fieldset className="space-y-3 rounded-lg border border-primary/30 bg-background/60 p-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                              <T>
+                                Stage <Var>{clampedStageIndex + 1}</Var>:{" "}
+                                <Var>{activeStage.id}</Var>
+                              </T>
+                            </legend>
+                            <div className="flex items-center gap-1">
                               <Button
                                 type="button"
-                                variant="outline"
-                                size="sm"
-                                disabled={saving}
-                                onClick={() => void handleDeletePipeline()}
+                                variant="ghost"
+                                size="xs"
+                                disabled={clampedStageIndex === 0}
+                                aria-label={gt`Move stage left`}
+                                onClick={() => moveStage(clampedStageIndex, clampedStageIndex - 1)}
+                              >
+                                <ArrowLeftIcon className="size-3.5" aria-hidden />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={
+                                  clampedStageIndex >= currentPipelineDraft.stages.length - 1
+                                }
+                                aria-label={gt`Move stage right`}
+                                onClick={() => moveStage(clampedStageIndex, clampedStageIndex + 1)}
+                              >
+                                <ArrowRightIcon className="size-3.5" aria-hidden />
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={currentPipelineDraft.stages.length <= 1}
+                                onClick={() => removeStage(clampedStageIndex)}
                               >
                                 <Trash2Icon className="size-3.5" aria-hidden />
-                                {currentPipelineMeta.isBuiltIn
-                                  ? gt`Reset to built-in`
-                                  : gt`Delete pipeline`}
+                                <T>Remove</T>
                               </Button>
-                            ) : null}
-                            <Button type="submit" size="sm" disabled={saving}>
-                              <SaveIcon className="size-3.5" aria-hidden />
-                              {saving ? gt`Saving...` : gt`Save pipeline`}
-                            </Button>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                          <div className="space-y-1">
-                            <label
-                              htmlFor="pipeline-name"
-                              className="text-xs font-medium text-foreground"
-                            >
-                              <T>Pipeline slug</T>
-                            </label>
-                            <Input
-                              id="pipeline-name"
-                              value={currentPipelineDraft.name}
-                              onChange={(event) =>
-                                updatePipelineDraft((draft) => ({
-                                  ...draft,
-                                  name: event.target.value,
-                                }))
-                              }
-                              autoCorrect="off"
-                              autoCapitalize="none"
-                              spellCheck={false}
-                              required
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label
-                              htmlFor="pipeline-when"
-                              className="text-xs font-medium text-foreground"
-                            >
-                              <T>When to suggest this pipeline</T>
-                            </label>
-                            <Input
-                              id="pipeline-when"
-                              value={currentPipelineDraft.when}
-                              onChange={(event) =>
-                                updatePipelineDraft((draft) => ({
-                                  ...draft,
-                                  when: event.target.value,
-                                }))
-                              }
-                              placeholder={gt`e.g. Multi-file feature or architecture refactor`}
-                            />
-                          </div>
-                          <div className="space-y-1 sm:col-span-2">
-                            <label
-                              htmlFor="pipeline-description"
-                              className="text-xs font-medium text-foreground"
-                            >
-                              <T>Description</T>
-                            </label>
-                            <Input
-                              id="pipeline-description"
-                              value={currentPipelineDraft.description}
-                              onChange={(event) =>
-                                updatePipelineDraft((draft) => ({
-                                  ...draft,
-                                  description: event.target.value,
-                                }))
-                              }
-                              required
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label
-                              htmlFor="pipeline-escalate"
-                              className="text-xs font-medium text-foreground"
-                            >
-                              <T>Escalate tier after failed attempts</T>
-                            </label>
-                            <Input
-                              id="pipeline-escalate"
-                              type="number"
-                              min={1}
-                              max={10}
-                              value={currentPipelineDraft.escalateAfter}
-                              onChange={(event) =>
-                                updatePipelineDraft((draft) => ({
-                                  ...draft,
-                                  escalateAfter: event.target.value,
-                                }))
-                              }
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <label
-                              htmlFor="pipeline-replan"
-                              className="text-xs font-medium text-foreground"
-                            >
-                              <T>Replan after failed attempts</T>
-                            </label>
-                            <Input
-                              id="pipeline-replan"
-                              type="number"
-                              min={1}
-                              max={10}
-                              value={currentPipelineDraft.replanAfter}
-                              onChange={(event) =>
-                                updatePipelineDraft((draft) => ({
-                                  ...draft,
-                                  replanAfter: event.target.value,
-                                }))
-                              }
-                            />
-                          </div>
-                        </div>
-
-                        {activeStage ? (
-                          <fieldset className="space-y-3 rounded-lg border border-border/80 bg-background/60 p-3.5">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                                <T>
-                                  Stage <Var>{clampedStageIndex + 1}</Var>:{" "}
-                                  <Var>{activeStage.id}</Var>
-                                </T>
-                              </legend>
-                              <div className="flex items-center gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  disabled={clampedStageIndex === 0}
-                                  aria-label={gt`Move stage left`}
-                                  onClick={() =>
-                                    moveStage(clampedStageIndex, clampedStageIndex - 1)
-                                  }
-                                >
-                                  <ArrowLeftIcon className="size-3.5" aria-hidden />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  disabled={
-                                    clampedStageIndex >= currentPipelineDraft.stages.length - 1
-                                  }
-                                  aria-label={gt`Move stage right`}
-                                  onClick={() =>
-                                    moveStage(clampedStageIndex, clampedStageIndex + 1)
-                                  }
-                                >
-                                  <ArrowRightIcon className="size-3.5" aria-hidden />
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="xs"
-                                  disabled={currentPipelineDraft.stages.length <= 1}
-                                  onClick={() => removeStage(clampedStageIndex)}
-                                >
-                                  <Trash2Icon className="size-3.5" aria-hidden />
-                                  <T>Remove</T>
-                                </Button>
-                              </div>
                             </div>
+                          </div>
 
-                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-id"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Stage ID</T>
-                                </label>
-                                <Input
-                                  id="stage-id"
-                                  value={activeStage.id}
-                                  onChange={(event) =>
-                                    updateActiveStage({ id: event.target.value })
-                                  }
-                                  autoCorrect="off"
-                                  autoCapitalize="none"
-                                  spellCheck={false}
-                                />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-role"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Assigned role</T>
-                                </label>
-                                <select
-                                  id="stage-role"
-                                  value={activeStage.role ?? ""}
-                                  onChange={(event) =>
-                                    updateActiveStage({
-                                      role: event.target.value || undefined,
-                                    })
-                                  }
-                                  className={SELECT_CLASS}
-                                >
-                                  <option value="">{gt`Gatekeeper (run commands only)`}</option>
-                                  {(snapshot?.roles ?? []).map((entry) => (
-                                    <option key={entry.role.name} value={entry.role.name}>
-                                      {entry.role.name} ({entry.role.tier})
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-workspace"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Workspace</T>
-                                </label>
-                                <select
-                                  id="stage-workspace"
-                                  value={activeStage.workspace ?? "shared"}
-                                  onChange={(event) =>
-                                    updateActiveStage({
-                                      workspace: event.target.value as PmPipelineWorkspaceMode,
-                                    })
-                                  }
-                                  className={SELECT_CLASS}
-                                >
-                                  <option value="shared">{gt`Shared workspace`}</option>
-                                  <option value="worktree">{gt`Isolated git worktree`}</option>
-                                </select>
-                              </div>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label
-                                htmlFor="stage-goal"
-                                className="text-xs font-medium text-foreground"
-                              >
-                                <T>Stage goal / prompt focus</T>
-                              </label>
-                              <textarea
-                                id="stage-goal"
-                                rows={2}
-                                value={activeStage.goal}
-                                onChange={(event) =>
-                                  updateActiveStage({ goal: event.target.value })
-                                }
-                                className={TEXTAREA_CLASS}
+                          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <Field id="stage-id" label={<T>Stage ID</T>}>
+                              <Input
+                                id="stage-id"
+                                value={activeStage.id}
+                                onChange={(event) => updateActiveStage({ id: event.target.value })}
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                               />
-                            </div>
+                            </Field>
+                            <Field id="stage-role" label={<T>Assigned role</T>}>
+                              <select
+                                id="stage-role"
+                                value={activeStage.role ?? ""}
+                                onChange={(event) =>
+                                  updateActiveStage({ role: event.target.value || undefined })
+                                }
+                                className={FIELD_CLASS}
+                              >
+                                <option value="">{gt`Gatekeeper (run commands only)`}</option>
+                                {(snapshot?.roles ?? []).map((entry) => (
+                                  <option key={entry.role.name} value={entry.role.name}>
+                                    {entry.role.name} ({entry.role.tier})
+                                  </option>
+                                ))}
+                              </select>
+                            </Field>
+                            <Field id="stage-workspace" label={<T>Workspace</T>}>
+                              <select
+                                id="stage-workspace"
+                                value={activeStage.workspace ?? "shared"}
+                                onChange={(event) =>
+                                  updateActiveStage({
+                                    workspace: event.target.value as PmPipelineWorkspaceMode,
+                                  })
+                                }
+                                className={FIELD_CLASS}
+                              >
+                                <option value="shared">{gt`Shared workspace`}</option>
+                                <option value="worktree">{gt`Isolated git worktree`}</option>
+                              </select>
+                            </Field>
+                          </div>
 
+                          <Field id="stage-goal" label={<T>Stage goal / prompt focus</T>}>
+                            <textarea
+                              id="stage-goal"
+                              rows={2}
+                              value={activeStage.goal}
+                              onChange={(event) => updateActiveStage({ goal: event.target.value })}
+                              className={TEXTAREA_CLASS}
+                            />
+                          </Field>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              id="stage-approval"
+                              type="checkbox"
+                              checked={activeStage.approval === true}
+                              onChange={(event) =>
+                                updateActiveStage({
+                                  approval: event.target.checked ? true : undefined,
+                                })
+                              }
+                              className="size-4 rounded border-input accent-primary"
+                            />
+                            <label
+                              htmlFor="stage-approval"
+                              className="text-xs font-medium text-foreground"
+                            >
+                              <T>Pause for user approval before moving to the next stage</T>
+                            </label>
+                          </div>
+
+                          <Section
+                            key={activeStage._key}
+                            title={<T>Loops, artifacts and shell gates</T>}
+                            defaultOpen={stageHasAdvanced(activeStage)}
+                          >
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-parallel"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Parallel workers</T>
-                                </label>
+                              <Field id="stage-parallel" label={<T>Parallel workers</T>}>
                                 <Input
                                   id="stage-parallel"
                                   type="number"
@@ -1282,15 +1318,8 @@ export function PipelinesStudioPage() {
                                     });
                                   }}
                                 />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-diff-vendor"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Different provider from</T>
-                                </label>
+                              </Field>
+                              <Field id="stage-diff-vendor" label={<T>Different provider from</T>}>
                                 <select
                                   id="stage-diff-vendor"
                                   value={activeStage.differentProviderFrom ?? ""}
@@ -1299,54 +1328,41 @@ export function PipelinesStudioPage() {
                                       differentProviderFrom: event.target.value || undefined,
                                     })
                                   }
-                                  className={SELECT_CLASS}
+                                  className={FIELD_CLASS}
                                 >
                                   <option value="">{gt`Any provider`}</option>
                                   {currentPipelineDraft.stages
                                     .filter((_, idx) => idx !== clampedStageIndex)
                                     .map((other) => (
-                                      <option key={other.id} value={other.id}>
+                                      <option key={other._key} value={other.id}>
                                         {other.id}
                                       </option>
                                     ))}
                                 </select>
-                              </div>
-
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-on-fail"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>On fail loop back to</T>
-                                </label>
+                              </Field>
+                              <Field id="stage-on-fail" label={<T>On fail loop back to</T>}>
                                 <select
                                   id="stage-on-fail"
                                   value={activeStage.onFail ?? ""}
                                   onChange={(event) =>
-                                    updateActiveStage({
-                                      onFail: event.target.value || undefined,
-                                    })
+                                    updateActiveStage({ onFail: event.target.value || undefined })
                                   }
-                                  className={SELECT_CLASS}
+                                  className={FIELD_CLASS}
                                 >
                                   <option value="">{gt`None`}</option>
                                   {currentPipelineDraft.stages.map((other) => (
-                                    <option key={other.id} value={other.id}>
+                                    <option key={other._key} value={other.id}>
                                       {other.id}
                                     </option>
                                   ))}
                                 </select>
-                              </div>
+                              </Field>
                             </div>
-
                             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-reads"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Reads artifacts (comma-separated)</T>
-                                </label>
+                              <Field
+                                id="stage-reads"
+                                label={<T>Reads artifacts (comma-separated)</T>}
+                              >
                                 <Input
                                   id="stage-reads"
                                   value={(activeStage.reads ?? []).join(", ")}
@@ -1358,15 +1374,11 @@ export function PipelinesStudioPage() {
                                   }}
                                   placeholder={gt`spec.md, plan.md`}
                                 />
-                              </div>
-
-                              <div className="space-y-1">
-                                <label
-                                  htmlFor="stage-produces"
-                                  className="text-xs font-medium text-foreground"
-                                >
-                                  <T>Produces artifacts (comma-separated)</T>
-                                </label>
+                              </Field>
+                              <Field
+                                id="stage-produces"
+                                label={<T>Produces artifacts (comma-separated)</T>}
+                              >
                                 <Input
                                   id="stage-produces"
                                   value={(activeStage.produces ?? []).join(", ")}
@@ -1378,16 +1390,12 @@ export function PipelinesStudioPage() {
                                   }}
                                   placeholder={gt`review.md`}
                                 />
-                              </div>
+                              </Field>
                             </div>
-
-                            <div className="space-y-1">
-                              <label
-                                htmlFor="stage-run"
-                                className="text-xs font-medium text-foreground"
-                              >
-                                <T>Deterministic shell gate commands (one per line)</T>
-                              </label>
+                            <Field
+                              id="stage-run"
+                              label={<T>Deterministic shell gate commands (one per line)</T>}
+                            >
                               <textarea
                                 id="stage-run"
                                 rows={2}
@@ -1402,31 +1410,100 @@ export function PipelinesStudioPage() {
 pnpm test`}
                                 className={cn(TEXTAREA_CLASS, "font-mono text-xs")}
                               />
-                            </div>
+                            </Field>
+                          </Section>
+                        </fieldset>
+                      ) : null}
 
-                            <div className="flex items-center gap-2 pt-1">
-                              <input
-                                id="stage-approval"
-                                type="checkbox"
-                                checked={activeStage.approval === true}
-                                onChange={(event) =>
-                                  updateActiveStage({
-                                    approval: event.target.checked ? true : undefined,
-                                  })
-                                }
-                                className="size-4 rounded border-input accent-primary"
-                              />
-                              <label
-                                htmlFor="stage-approval"
-                                className="text-xs font-medium text-foreground"
-                              >
-                                <T>Pause for user approval before moving to the next stage</T>
-                              </label>
-                            </div>
-                          </fieldset>
-                        ) : null}
-                      </form>
-                    </>
+                      <Section
+                        key={currentPipelineDraft.previousName ?? "new"}
+                        title={<T>Pipeline settings</T>}
+                        hint={currentPipelineDraft.description}
+                        defaultOpen={currentPipelineDraft.isNew}
+                      >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field id="pipeline-name" label={<T>Pipeline slug</T>}>
+                            <Input
+                              id="pipeline-name"
+                              value={currentPipelineDraft.name}
+                              onChange={(event) =>
+                                updatePipelineDraft((draft) => ({
+                                  ...draft,
+                                  name: event.target.value,
+                                }))
+                              }
+                              autoCorrect="off"
+                              autoCapitalize="none"
+                              spellCheck={false}
+                              required
+                            />
+                          </Field>
+                          <Field id="pipeline-when" label={<T>When to suggest this pipeline</T>}>
+                            <Input
+                              id="pipeline-when"
+                              value={currentPipelineDraft.when}
+                              onChange={(event) =>
+                                updatePipelineDraft((draft) => ({
+                                  ...draft,
+                                  when: event.target.value,
+                                }))
+                              }
+                              placeholder={gt`e.g. Multi-file feature or architecture refactor`}
+                            />
+                          </Field>
+                          <Field
+                            id="pipeline-description"
+                            label={<T>Description</T>}
+                            className="sm:col-span-2"
+                          >
+                            <Input
+                              id="pipeline-description"
+                              value={currentPipelineDraft.description}
+                              onChange={(event) =>
+                                updatePipelineDraft((draft) => ({
+                                  ...draft,
+                                  description: event.target.value,
+                                }))
+                              }
+                              required
+                            />
+                          </Field>
+                          <Field
+                            id="pipeline-escalate"
+                            label={<T>Escalate tier after failed attempts</T>}
+                          >
+                            <Input
+                              id="pipeline-escalate"
+                              type="number"
+                              min={1}
+                              max={10}
+                              value={currentPipelineDraft.escalateAfter}
+                              onChange={(event) =>
+                                updatePipelineDraft((draft) => ({
+                                  ...draft,
+                                  escalateAfter: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                          <Field id="pipeline-replan" label={<T>Replan after failed attempts</T>}>
+                            <Input
+                              id="pipeline-replan"
+                              type="number"
+                              min={1}
+                              max={10}
+                              value={currentPipelineDraft.replanAfter}
+                              onChange={(event) =>
+                                updatePipelineDraft((draft) => ({
+                                  ...draft,
+                                  replanAfter: event.target.value,
+                                }))
+                              }
+                            />
+                          </Field>
+                        </div>
+                      </Section>
+                    </form>
                   ) : null}
                 </section>
               </div>
@@ -1444,8 +1521,7 @@ pnpm test`}
                       variant="outline"
                       size="xs"
                       onClick={() => {
-                        setSelectedRoleName(null);
-                        setRoleDraft(emptyRoleDraft());
+                        roles.startNew(emptyRoleDraft);
                       }}
                     >
                       <PlusIcon className="size-3" aria-hidden />
@@ -1455,8 +1531,7 @@ pnpm test`}
 
                   <div className="flex flex-col gap-1.5">
                     {(snapshot?.roles ?? []).map((entry) => {
-                      const active =
-                        !currentRoleDraft?.isNew && currentRoleDraft?.name === entry.role.name;
+                      const active = roles.key === entry.role.name;
                       return (
                         <button
                           key={entry.role.name}
@@ -1473,6 +1548,7 @@ pnpm test`}
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-sm font-medium text-foreground">
                               {entry.role.name}
+                              {roles.hasDraft(entry.role.name) ? <UnsavedDot /> : null}
                             </span>
                             <Badge variant={entry.isOverridden ? "info" : "outline"} size="sm">
                               {entry.role.tier}
@@ -1508,51 +1584,33 @@ pnpm test`}
                       onSubmit={(event) => void handleSaveRole(event)}
                       className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4"
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-                        <div>
-                          <h2
-                            id="role-editor-heading"
-                            className="text-sm font-semibold text-foreground"
-                          >
-                            {currentRoleDraft.isNew
-                              ? gt`New custom role harness`
-                              : gt`Role harness: ${{ name: currentRoleDraft.name }}`}
-                          </h2>
-                          <p className="text-xs text-muted-foreground">
-                            {currentRoleMeta?.resolvedModel
-                              ? gt`Currently resolves to ${{ provider: currentRoleMeta.resolvedModel.provider }}/${{ model: currentRoleMeta.resolvedModel.model }}`
-                              : (currentRoleMeta?.resolvedNote ??
-                                gt`Saved roles work across Claude, Codex, and Antigravity.`)}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {currentRoleMeta?.isOverridden ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              disabled={saving}
-                              onClick={() => void handleDeleteRole()}
-                            >
-                              <Trash2Icon className="size-3.5" aria-hidden />
-                              {currentRoleMeta.isBuiltIn ? gt`Reset to built-in` : gt`Delete role`}
-                            </Button>
-                          ) : null}
-                          <Button type="submit" size="sm" disabled={saving}>
-                            <SaveIcon className="size-3.5" aria-hidden />
-                            {saving ? gt`Saving...` : gt`Save role`}
-                          </Button>
-                        </div>
-                      </div>
+                      <EditorHeader
+                        headingId="role-editor-heading"
+                        title={currentRoleDraft.isNew ? gt`New custom role` : currentRoleDraft.name}
+                        subtitle={
+                          currentRoleMeta?.resolvedModel && !currentRoleDraft.isNew
+                            ? gt`Currently resolves to ${{ provider: currentRoleMeta.resolvedModel.provider }}/${{ model: currentRoleMeta.resolvedModel.model }}`
+                            : ((currentRoleDraft.isNew
+                                ? undefined
+                                : currentRoleMeta?.resolvedNote) ??
+                              gt`Saved roles work across Claude, Codex, and Antigravity.`)
+                        }
+                        dirty={roles.dirty}
+                        saving={saving}
+                        saveLabel={gt`Save role`}
+                        onDiscard={() => roles.settle(currentRoleDraft.isNew ? null : roles.key)}
+                        {...(currentRoleMeta?.isOverridden && !currentRoleDraft.isNew
+                          ? {
+                              removeLabel: currentRoleMeta.isBuiltIn
+                                ? gt`Reset to built-in`
+                                : gt`Delete role`,
+                              onRemove: () => void handleDeleteRole(),
+                            }
+                          : {})}
+                      />
 
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-name"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Role slug</T>
-                          </label>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <Field id="role-name" label={<T>Role slug</T>}>
                           <Input
                             id="role-name"
                             value={currentRoleDraft.name}
@@ -1564,15 +1622,25 @@ pnpm test`}
                             spellCheck={false}
                             required
                           />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-access"
-                            className="text-xs font-medium text-foreground"
+                        </Field>
+                        <Field id="role-tier" label={<T>Default tier</T>}>
+                          <select
+                            id="role-tier"
+                            value={currentRoleDraft.tier}
+                            onChange={(event) =>
+                              updateRoleDraft((draft) => ({
+                                ...draft,
+                                tier: event.target.value as PmPipelineTier,
+                              }))
+                            }
+                            className={FIELD_CLASS}
                           >
-                            <T>Workspace access</T>
-                          </label>
+                            <option value="small">{gt`Small (fast, low cost)`}</option>
+                            <option value="mid">{gt`Mid (balanced coding)`}</option>
+                            <option value="frontier">{gt`Frontier (deep reasoning)`}</option>
+                          </select>
+                        </Field>
+                        <Field id="role-access" label={<T>Workspace access</T>}>
                           <select
                             id="role-access"
                             value={currentRoleDraft.access}
@@ -1582,22 +1650,19 @@ pnpm test`}
                                 access: event.target.value as PmPipelineAccess,
                               }))
                             }
-                            className={SELECT_CLASS}
+                            className={FIELD_CLASS}
                           >
                             <option value="write">
                               {gt`Write (can edit files and run tools)`}
                             </option>
                             <option value="read-only">{gt`Read-only (review & analysis)`}</option>
                           </select>
-                        </div>
-
-                        <div className="space-y-1 sm:col-span-2">
-                          <label
-                            htmlFor="role-description"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Description</T>
-                          </label>
+                        </Field>
+                        <Field
+                          id="role-description"
+                          label={<T>Description</T>}
+                          className="sm:col-span-3"
+                        >
                           <Input
                             id="role-description"
                             value={currentRoleDraft.description}
@@ -1609,429 +1674,13 @@ pnpm test`}
                             }
                             required
                           />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-tier"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Default tier</T>
-                          </label>
-                          <select
-                            id="role-tier"
-                            value={currentRoleDraft.tier}
-                            onChange={(event) =>
-                              updateRoleDraft((draft) => ({
-                                ...draft,
-                                tier: event.target.value as PmPipelineTier,
-                              }))
-                            }
-                            className={SELECT_CLASS}
-                          >
-                            <option value="small">{gt`Small (fast, low cost)`}</option>
-                            <option value="mid">{gt`Mid (balanced coding)`}</option>
-                            <option value="frontier">{gt`Frontier (deep reasoning)`}</option>
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-max-tier"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Max escalation tier</T>
-                          </label>
-                          <select
-                            id="role-max-tier"
-                            value={currentRoleDraft.maxTier}
-                            onChange={(event) =>
-                              updateRoleDraft((draft) => ({
-                                ...draft,
-                                maxTier: event.target.value as PmPipelineTier | "",
-                              }))
-                            }
-                            className={SELECT_CLASS}
-                          >
-                            <option value="">{gt`Default (up to frontier)`}</option>
-                            <option value="small">{gt`Small`}</option>
-                            <option value="mid">{gt`Mid`}</option>
-                            <option value="frontier">{gt`Frontier`}</option>
-                          </select>
-                        </div>
+                        </Field>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <input
-                          id="role-multimodal"
-                          type="checkbox"
-                          checked={currentRoleDraft.multimodal}
-                          onChange={(event) =>
-                            updateRoleDraft((draft) => ({
-                              ...draft,
-                              multimodal: event.target.checked,
-                            }))
-                          }
-                          className="size-4 rounded border-input accent-primary"
-                        />
-                        <label
-                          htmlFor="role-multimodal"
-                          className="text-xs font-medium text-foreground"
-                        >
-                          <T>Prefer multimodal models (screenshots, diagrams, UI inspection)</T>
-                        </label>
-                      </div>
-
-                      <div className="flex items-center gap-2">
-                        <label
-                          htmlFor="role-effort"
-                          className="text-xs font-medium text-foreground"
-                        >
-                          <T>Reasoning effort</T>
-                        </label>
-                        <select
-                          id="role-effort"
-                          value={currentRoleDraft.effort}
-                          onChange={(event) =>
-                            updateRoleDraft((draft) => ({
-                              ...draft,
-                              effort: toEffort(event.target.value) ?? "",
-                            }))
-                          }
-                          className={SELECT_CLASS}
-                        >
-                          <option value="">{gt`Model default`}</option>
-                          {EFFORT_LEVELS.map((choice) => (
-                            <option key={choice} value={choice}>
-                              {choice}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-
-                      <fieldset className="space-y-2.5 rounded-lg border border-border/80 bg-background/60 p-3.5">
-                        <div className="flex items-center justify-between gap-2">
-                          <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                            <T>Assigned Model Candidates (optional override)</T>
-                          </legend>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            onClick={addModelCandidate}
-                          >
-                            <PlusIcon className="size-3" aria-hidden />
-                            <T>Pin model</T>
-                          </Button>
-                        </div>
-
-                        {currentRoleDraft.candidates.length === 0 ? (
-                          <p className="text-xs text-muted-foreground">
-                            <T>
-                              Automatic tier routing is active. Pin one or more provider models if
-                              this role should always prefer specific models.
-                            </T>
-                          </p>
-                        ) : (
-                          <div className="space-y-2">
-                            {currentRoleDraft.candidates.map((candidate, index) => {
-                              const matchingProvider = snapshot?.providers.find(
-                                (provider) =>
-                                  provider.driver === candidate.provider ||
-                                  provider.instanceId === candidate.provider,
-                              );
-                              const providerModels = matchingProvider?.models ?? [];
-                              return (
-                                <div
-                                  key={candidate._key}
-                                  className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_120px_auto]"
-                                >
-                                  <select
-                                    aria-label={gt`Provider for model candidate ${{ index: index + 1 }}`}
-                                    value={candidate.provider}
-                                    onChange={(event) => {
-                                      const nextProvider = event.target.value;
-                                      const nextProviderObj = snapshot?.providers.find(
-                                        (p) =>
-                                          p.driver === nextProvider ||
-                                          p.instanceId === nextProvider,
-                                      );
-                                      const nextModel =
-                                        nextProviderObj?.models[0]?.slug ?? candidate.model;
-                                      updateRoleDraft((draft) => ({
-                                        ...draft,
-                                        candidates: draft.candidates.map((item) =>
-                                          item._key === candidate._key
-                                            ? {
-                                                _key: item._key,
-                                                provider: nextProvider,
-                                                model: nextModel,
-                                              }
-                                            : item,
-                                        ),
-                                      }));
-                                    }}
-                                    className={SELECT_CLASS}
-                                  >
-                                    {(snapshot?.providers ?? []).map((provider) => (
-                                      <option key={provider.instanceId} value={provider.driver}>
-                                        {provider.displayName ?? provider.driver}
-                                        {provider.enabled ? "" : ` (${gt`signed out`})`}
-                                      </option>
-                                    ))}
-                                    {!(snapshot?.providers ?? []).some(
-                                      (p) =>
-                                        p.driver === candidate.provider ||
-                                        p.instanceId === candidate.provider,
-                                    ) ? (
-                                      <option value={candidate.provider}>
-                                        {candidate.provider}
-                                      </option>
-                                    ) : null}
-                                  </select>
-
-                                  {providerModels.length > 0 ? (
-                                    <select
-                                      aria-label={gt`Model for candidate ${{ index: index + 1 }}`}
-                                      value={candidate.model}
-                                      onChange={(event) =>
-                                        updateRoleDraft((draft) => ({
-                                          ...draft,
-                                          candidates: draft.candidates.map((item) =>
-                                            item._key === candidate._key
-                                              ? { ...item, model: event.target.value }
-                                              : item,
-                                          ),
-                                        }))
-                                      }
-                                      className={SELECT_CLASS}
-                                    >
-                                      {providerModels.map((model) => (
-                                        <option key={model.slug} value={model.slug}>
-                                          {model.name} ({model.slug})
-                                        </option>
-                                      ))}
-                                      {!providerModels.some(
-                                        (model) => model.slug === candidate.model,
-                                      ) ? (
-                                        <option value={candidate.model}>{candidate.model}</option>
-                                      ) : null}
-                                    </select>
-                                  ) : (
-                                    <Input
-                                      aria-label={gt`Model slug for candidate ${{ index: index + 1 }}`}
-                                      value={candidate.model}
-                                      onChange={(event) =>
-                                        updateRoleDraft((draft) => ({
-                                          ...draft,
-                                          candidates: draft.candidates.map((item) =>
-                                            item._key === candidate._key
-                                              ? { ...item, model: event.target.value }
-                                              : item,
-                                          ),
-                                        }))
-                                      }
-                                    />
-                                  )}
-
-                                  <select
-                                    aria-label={gt`Effort for candidate ${{ index: index + 1 }}`}
-                                    value={candidate.effort ?? ""}
-                                    onChange={(event) =>
-                                      updateRoleDraft((draft) => ({
-                                        ...draft,
-                                        candidates: draft.candidates.map((item) =>
-                                          item._key === candidate._key
-                                            ? {
-                                                ...item,
-                                                effort: toEffort(event.target.value),
-                                              }
-                                            : item,
-                                        ),
-                                      }))
-                                    }
-                                    className={SELECT_CLASS}
-                                  >
-                                    <option value="">{gt`Default effort`}</option>
-                                    {EFFORT_LEVELS.map((choice) => (
-                                      <option key={choice} value={choice}>
-                                        {choice}
-                                      </option>
-                                    ))}
-                                  </select>
-
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    aria-label={gt`Remove model candidate`}
-                                    onClick={() =>
-                                      updateRoleDraft((draft) => ({
-                                        ...draft,
-                                        candidates: draft.candidates.filter(
-                                          (item) => item._key !== candidate._key,
-                                        ),
-                                      }))
-                                    }
-                                  >
-                                    <Trash2Icon className="size-3.5" aria-hidden />
-                                  </Button>
-                                </div>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </fieldset>
-
-                      <fieldset className="space-y-2.5 rounded-lg border border-border/80 bg-background/60 p-3.5">
-                        <legend className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                          <T>Attached Skills (loaded into Claude, Codex, and Antigravity)</T>
-                        </legend>
-
-                        {currentRoleDraft.skills.length > 0 ? (
-                          <div className="flex flex-wrap gap-1.5">
-                            {currentRoleDraft.skills.map((skill) => (
-                              <button
-                                key={skill}
-                                type="button"
-                                aria-pressed="true"
-                                onClick={() => toggleRoleSkill(skill)}
-                                className="inline-flex items-center gap-1 rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary transition hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                              >
-                                {skill}
-                                <span aria-hidden>×</span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : null}
-
-                        <div className="flex gap-2">
-                          <Input
-                            aria-label={gt`Attach custom skill name or markdown path`}
-                            value={customSkillInput}
-                            onChange={(event) => setCustomSkillInput(event.target.value)}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                                event.preventDefault();
-                                addCustomSkill();
-                              }
-                            }}
-                            placeholder={gt`Add skill name or path (e.g. modern-web-guidance)`}
-                            autoCorrect="off"
-                            autoCapitalize="none"
-                            spellCheck={false}
-                          />
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={addCustomSkill}
-                          >
-                            <PlusIcon className="size-3.5" aria-hidden />
-                            <T>Attach</T>
-                          </Button>
-                        </div>
-
-                        {(snapshot?.discoveredSkills.length ?? 0) > 0 ? (
-                          <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pt-1">
-                            {(snapshot?.discoveredSkills ?? []).map((skill) => {
-                              const attached = currentRoleDraft.skills.includes(skill.name);
-                              return (
-                                <button
-                                  key={`${skill.scope}:${skill.name}`}
-                                  type="button"
-                                  aria-pressed={attached}
-                                  onClick={() => toggleRoleSkill(skill.name)}
-                                  className={cn(
-                                    "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-                                    attached
-                                      ? "border-primary/60 bg-primary/15 text-primary"
-                                      : "border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                                  )}
-                                >
-                                  <span>{skill.name}</span>
-                                  <span className="text-3xs opacity-70">{skill.scope}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        ) : null}
-                      </fieldset>
-
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-context-files"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Repository context files (one path per line)</T>
-                          </label>
-                          <textarea
-                            id="role-context-files"
-                            rows={3}
-                            value={currentRoleDraft.contextFilesText}
-                            onChange={(event) =>
-                              updateRoleDraft((draft) => ({
-                                ...draft,
-                                contextFilesText: event.target.value,
-                              }))
-                            }
-                            placeholder={gt`AGENTS.md
-docs/architecture.md`}
-                            className={cn(TEXTAREA_CLASS, "font-mono text-xs")}
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="role-output-contract"
-                            className="text-xs font-medium text-foreground"
-                          >
-                            <T>Output contract</T>
-                          </label>
-                          <textarea
-                            id="role-output-contract"
-                            rows={3}
-                            value={currentRoleDraft.outputContract}
-                            onChange={(event) =>
-                              updateRoleDraft((draft) => ({
-                                ...draft,
-                                outputContract: event.target.value,
-                              }))
-                            }
-                            placeholder={gt`e.g. End with PASS or FAIL and list verification commands.`}
-                            className={TEXTAREA_CLASS}
-                          />
-                        </div>
-                      </div>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="role-toolkits"
-                          className="text-xs font-medium text-foreground"
-                        >
-                          <T>Toolkits (comma-separated, optional)</T>
-                        </label>
-                        <Input
-                          id="role-toolkits"
-                          value={currentRoleDraft.toolkitsText}
-                          onChange={(event) =>
-                            updateRoleDraft((draft) => ({
-                              ...draft,
-                              toolkitsText: event.target.value,
-                            }))
-                          }
-                          placeholder={gt`git, browser, tests`}
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label
-                          htmlFor="role-instructions"
-                          className="text-xs font-medium text-foreground"
-                        >
-                          <T>Role system prompt & instructions</T>
-                        </label>
+                      <Field
+                        id="role-instructions"
+                        label={<T>Role system prompt & instructions</T>}
+                      >
                         <textarea
                           id="role-instructions"
                           rows={6}
@@ -2045,7 +1694,357 @@ docs/architecture.md`}
                           placeholder={gt`Standing rules and playbook injected whenever this role runs...`}
                           className={TEXTAREA_CLASS}
                         />
-                      </div>
+                      </Field>
+
+                      <Section
+                        key={`models:${currentRoleDraft.previousName ?? "new"}`}
+                        title={<T>Model routing</T>}
+                        hint={
+                          currentRoleDraft.candidates.length > 0
+                            ? gt`${{ count: currentRoleDraft.candidates.length }} pinned`
+                            : gt`Automatic`
+                        }
+                        defaultOpen={currentRoleDraft.candidates.length > 0}
+                      >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field id="role-max-tier" label={<T>Max escalation tier</T>}>
+                            <select
+                              id="role-max-tier"
+                              value={currentRoleDraft.maxTier}
+                              onChange={(event) =>
+                                updateRoleDraft((draft) => ({
+                                  ...draft,
+                                  maxTier: event.target.value as PmPipelineTier | "",
+                                }))
+                              }
+                              className={FIELD_CLASS}
+                            >
+                              <option value="">{gt`Default (up to frontier)`}</option>
+                              <option value="small">{gt`Small`}</option>
+                              <option value="mid">{gt`Mid`}</option>
+                              <option value="frontier">{gt`Frontier`}</option>
+                            </select>
+                          </Field>
+                          <Field id="role-effort" label={<T>Reasoning effort</T>}>
+                            <select
+                              id="role-effort"
+                              value={currentRoleDraft.effort}
+                              onChange={(event) =>
+                                updateRoleDraft((draft) => ({
+                                  ...draft,
+                                  effort: toEffort(event.target.value) ?? "",
+                                }))
+                              }
+                              className={FIELD_CLASS}
+                            >
+                              <option value="">{gt`Model default`}</option>
+                              {EFFORT_LEVELS.map((choice) => (
+                                <option key={choice} value={choice}>
+                                  {choice}
+                                </option>
+                              ))}
+                            </select>
+                          </Field>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <input
+                            id="role-multimodal"
+                            type="checkbox"
+                            checked={currentRoleDraft.multimodal}
+                            onChange={(event) =>
+                              updateRoleDraft((draft) => ({
+                                ...draft,
+                                multimodal: event.target.checked,
+                              }))
+                            }
+                            className="size-4 rounded border-input accent-primary"
+                          />
+                          <label
+                            htmlFor="role-multimodal"
+                            className="text-xs font-medium text-foreground"
+                          >
+                            <T>Prefer multimodal models (screenshots, diagrams, UI inspection)</T>
+                          </label>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <p className="text-xs text-muted-foreground">
+                            {currentRoleDraft.candidates.length === 0 ? (
+                              <T>
+                                Automatic tier routing is active. Pin one or more provider models if
+                                this role should always prefer specific models.
+                              </T>
+                            ) : (
+                              <T>Pinned models, tried in order.</T>
+                            )}
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={addModelCandidate}
+                          >
+                            <PlusIcon className="size-3" aria-hidden />
+                            <T>Pin model</T>
+                          </Button>
+                        </div>
+
+                        {currentRoleDraft.candidates.map((candidate, index) => {
+                          const matchingProvider = snapshot?.providers.find(
+                            (provider) =>
+                              provider.driver === candidate.provider ||
+                              provider.instanceId === candidate.provider,
+                          );
+                          const providerModels = matchingProvider?.models ?? [];
+                          const updateCandidate = (patch: Partial<PmPipelineCandidate>) =>
+                            updateRoleDraft((draft) => ({
+                              ...draft,
+                              candidates: draft.candidates.map((item) =>
+                                item._key === candidate._key ? { ...item, ...patch } : item,
+                              ),
+                            }));
+                          return (
+                            <div
+                              key={candidate._key}
+                              className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_120px_auto]"
+                            >
+                              <select
+                                aria-label={gt`Provider for model candidate ${{ index: index + 1 }}`}
+                                value={candidate.provider}
+                                onChange={(event) => {
+                                  const nextProvider = event.target.value;
+                                  const nextModel =
+                                    snapshot?.providers.find(
+                                      (p) =>
+                                        p.driver === nextProvider || p.instanceId === nextProvider,
+                                    )?.models[0]?.slug ?? candidate.model;
+                                  updateRoleDraft((draft) => ({
+                                    ...draft,
+                                    candidates: draft.candidates.map((item) =>
+                                      item._key === candidate._key
+                                        ? {
+                                            _key: item._key,
+                                            provider: nextProvider,
+                                            model: nextModel,
+                                          }
+                                        : item,
+                                    ),
+                                  }));
+                                }}
+                                className={FIELD_CLASS}
+                              >
+                                {(snapshot?.providers ?? []).map((provider) => (
+                                  <option key={provider.instanceId} value={provider.driver}>
+                                    {provider.displayName ?? provider.driver}
+                                    {provider.enabled ? "" : ` (${gt`signed out`})`}
+                                  </option>
+                                ))}
+                                {matchingProvider ? null : (
+                                  <option value={candidate.provider}>{candidate.provider}</option>
+                                )}
+                              </select>
+
+                              {providerModels.length > 0 ? (
+                                <select
+                                  aria-label={gt`Model for candidate ${{ index: index + 1 }}`}
+                                  value={candidate.model}
+                                  onChange={(event) =>
+                                    updateCandidate({ model: event.target.value })
+                                  }
+                                  className={FIELD_CLASS}
+                                >
+                                  {providerModels.map((model) => (
+                                    <option key={model.slug} value={model.slug}>
+                                      {model.name} ({model.slug})
+                                    </option>
+                                  ))}
+                                  {!providerModels.some(
+                                    (model) => model.slug === candidate.model,
+                                  ) ? (
+                                    <option value={candidate.model}>{candidate.model}</option>
+                                  ) : null}
+                                </select>
+                              ) : (
+                                <Input
+                                  aria-label={gt`Model slug for candidate ${{ index: index + 1 }}`}
+                                  value={candidate.model}
+                                  onChange={(event) =>
+                                    updateCandidate({ model: event.target.value })
+                                  }
+                                />
+                              )}
+
+                              <select
+                                aria-label={gt`Effort for candidate ${{ index: index + 1 }}`}
+                                value={candidate.effort ?? ""}
+                                onChange={(event) =>
+                                  updateCandidate({ effort: toEffort(event.target.value) })
+                                }
+                                className={FIELD_CLASS}
+                              >
+                                <option value="">{gt`Default effort`}</option>
+                                {EFFORT_LEVELS.map((choice) => (
+                                  <option key={choice} value={choice}>
+                                    {choice}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={gt`Remove model candidate`}
+                                onClick={() =>
+                                  updateRoleDraft((draft) => ({
+                                    ...draft,
+                                    candidates: draft.candidates.filter(
+                                      (item) => item._key !== candidate._key,
+                                    ),
+                                  }))
+                                }
+                              >
+                                <Trash2Icon className="size-3.5" aria-hidden />
+                              </Button>
+                            </div>
+                          );
+                        })}
+                      </Section>
+
+                      <Section
+                        key={`skills:${currentRoleDraft.previousName ?? "new"}`}
+                        title={<T>Skills</T>}
+                        hint={
+                          currentRoleDraft.skills.length > 0
+                            ? currentRoleDraft.skills.join(", ")
+                            : gt`None attached`
+                        }
+                      >
+                        {currentRoleDraft.skills.length > 0 ? (
+                          <div className="flex flex-wrap gap-1.5">
+                            {currentRoleDraft.skills.map((skill) => (
+                              <button
+                                key={skill}
+                                type="button"
+                                aria-label={gt`Detach ${{ skill }}`}
+                                onClick={() => toggleRoleSkill(skill)}
+                                className="inline-flex items-center gap-1 rounded-full border border-primary/50 bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary transition hover:bg-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              >
+                                {skill}
+                                <span aria-hidden>×</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        <div className="flex gap-2">
+                          <Input
+                            aria-label={gt`Find a skill, or type a name or path to attach`}
+                            value={customSkillInput}
+                            onChange={(event) => setCustomSkillInput(event.target.value)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                                event.preventDefault();
+                                addCustomSkill();
+                              }
+                            }}
+                            placeholder={gt`Find a skill, or type a name or path to attach`}
+                            autoCorrect="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={!customSkillInput.trim()}
+                            onClick={addCustomSkill}
+                          >
+                            <PlusIcon className="size-3.5" aria-hidden />
+                            <T>Attach</T>
+                          </Button>
+                        </div>
+
+                        {attachableSkills.length > 0 ? (
+                          <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
+                            {attachableSkills.map((skill) => (
+                              <button
+                                key={`${skill.scope}:${skill.name}`}
+                                type="button"
+                                onClick={() => {
+                                  toggleRoleSkill(skill.name);
+                                  setCustomSkillInput("");
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs text-muted-foreground transition hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                              >
+                                <PlusIcon className="size-2.5" aria-hidden />
+                                <span>{skill.name}</span>
+                                <span className="text-3xs opacity-70">{skill.scope}</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : null}
+                      </Section>
+
+                      <Section
+                        key={`context:${currentRoleDraft.previousName ?? "new"}`}
+                        title={<T>Context and output</T>}
+                        hint={parseLines(currentRoleDraft.contextFilesText).join(", ")}
+                      >
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                          <Field
+                            id="role-context-files"
+                            label={<T>Repository context files (one path per line)</T>}
+                          >
+                            <textarea
+                              id="role-context-files"
+                              rows={3}
+                              value={currentRoleDraft.contextFilesText}
+                              onChange={(event) =>
+                                updateRoleDraft((draft) => ({
+                                  ...draft,
+                                  contextFilesText: event.target.value,
+                                }))
+                              }
+                              placeholder={gt`AGENTS.md
+docs/architecture.md`}
+                              className={cn(TEXTAREA_CLASS, "font-mono text-xs")}
+                            />
+                          </Field>
+                          <Field id="role-output-contract" label={<T>Output contract</T>}>
+                            <textarea
+                              id="role-output-contract"
+                              rows={3}
+                              value={currentRoleDraft.outputContract}
+                              onChange={(event) =>
+                                updateRoleDraft((draft) => ({
+                                  ...draft,
+                                  outputContract: event.target.value,
+                                }))
+                              }
+                              placeholder={gt`e.g. End with PASS or FAIL and list verification commands.`}
+                              className={TEXTAREA_CLASS}
+                            />
+                          </Field>
+                        </div>
+                        <Field
+                          id="role-toolkits"
+                          label={<T>Toolkits (comma-separated, optional)</T>}
+                        >
+                          <Input
+                            id="role-toolkits"
+                            value={currentRoleDraft.toolkitsText}
+                            onChange={(event) =>
+                              updateRoleDraft((draft) => ({
+                                ...draft,
+                                toolkitsText: event.target.value,
+                              }))
+                            }
+                            placeholder={gt`git, browser, tests`}
+                          />
+                        </Field>
+                      </Section>
                     </form>
                   ) : null}
                 </section>
@@ -2066,7 +2065,7 @@ docs/architecture.md`}
                         value={skillFilter}
                         onChange={(event) => setSkillFilter(event.target.value)}
                         placeholder={gt`Filter skills by name, role, category, or path...`}
-                        className={INPUT_CLASS}
+                        className={FIELD_CLASS}
                       />
                     </div>
                     {hasSkillCatalog ? (
