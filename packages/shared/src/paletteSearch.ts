@@ -749,18 +749,31 @@ const MESSAGE_NEAR_BONUS = 0.1;
 // About what a result row shows.
 const MESSAGE_NEAR_SPAN = 60;
 
+export function isMessagePhraseMatch(quality: number | undefined): boolean {
+  return (quality ?? 0) >= 1 + MESSAGE_PHRASE_BONUS;
+}
+
 const NON_ASCII = /[\u0080-\uffff]/;
 // A message token shorter than this must start a word: "fts" is not in "drafts".
 const MESSAGE_WORD_START_LENGTH = 4;
 const MESSAGE_PREFIX = 0.8;
 
+// The last position at or before `from` that is not a combining accent, keeping
+// index 0 for leading marks as `foldSearchField` does so "Cafe\u0301Tools" splits like "CaféTools".
+function skipAccentsBack(text: string, from: number): number {
+  let position = from;
+  while (position > 0 && COMBINING_ACCENT.test(text[position]!)) position--;
+  return position;
+}
+
 function startsWordAt(text: string, index: number): boolean {
   const character = text[index]!;
   // A token that opens with punctuation (such as ".ts") brings its own boundary.
   if (!ALPHANUMERIC.test(character) && !SYMBOL.test(character)) return true;
+  const previousIndex = skipAccentsBack(text, index - 1);
   return isWordStart(
-    text[index - 2] ?? "",
-    text[index - 1] ?? "",
+    text[skipAccentsBack(text, previousIndex - 1)] ?? "",
+    text[previousIndex] ?? "",
     character,
     text[skipAccents(text, index + 1)] ?? "",
   );
@@ -1512,7 +1525,7 @@ function messageMatchWeight(hits: number): number {
 
 const USER_MESSAGE_SOURCE_BOOST = 1.35;
 
-/** `withoutTitleMatches` reserves message rows for threads the palette has not already listed. */
+/** `withoutTitleMatches` reserves message rows for threads with a better match in their messages. */
 export function rankMessageMatches<
   T extends {
     readonly source?: "user" | "assistant";
@@ -1531,19 +1544,20 @@ export function rankMessageMatches<
     .flatMap((match) => {
       const subject = subjectOf(match);
       if (!subject) return [];
-      if (
-        options?.withoutTitleMatches &&
-        scoreThreadSearch(normalizedQuery, subject, now, { picks: false }) !== null
-      ) {
-        return [];
-      }
       // Older servers send no quality; their matches count as words.
       const quality = match.quality ?? 1;
+      const matchTier = isMessagePhraseMatch(quality) ? 2 : quality >= MESSAGE_PREFIX ? 1 : 0;
+      if (options?.withoutTitleMatches) {
+        const titleMatch = scoreThreadSearch(normalizedQuery, subject, now, { picks: false });
+        if (titleMatch !== null && (matchTier < 2 || isWholeNameMatch(titleMatch.quality)))
+          return [];
+      }
       const sourceBoost = match.source === "user" ? USER_MESSAGE_SOURCE_BOOST : 1;
       return [
         {
           match,
           quality,
+          matchTier,
           pickedAt:
             options?.picks === false ? 0 : (activePick(subject, normalizedQuery, now)?.at ?? 0),
           score: messageMatchWeight(match.hits ?? 1) * threadUsageBoost(subject, now) * sourceBoost,
@@ -1552,8 +1566,7 @@ export function rankMessageMatches<
     })
     .sort(
       (left, right) =>
-        // Word matches first; among them a pick, then the closer match.
-        Number(right.quality >= MESSAGE_PREFIX) - Number(left.quality >= MESSAGE_PREFIX) ||
+        right.matchTier - left.matchTier ||
         right.pickedAt - left.pickedAt ||
         right.quality - left.quality ||
         right.score - left.score ||
@@ -1568,9 +1581,13 @@ export const PALETTE_MESSAGE_LIMIT = 10;
 /** Next to matching threads, other groups show only their best few rows. */
 export const PALETTE_SECONDARY_LIMIT = 3;
 
+export function isWholeNameMatch(quality: number): boolean {
+  return quality >= WHOLE_NAME;
+}
+
 // Whole words and prefixes share a class so "Compact" does not lift settings over "Compaction".
 function matchClass(quality: number): number {
-  return quality >= WHOLE_NAME ? 3 : quality >= 0.7 ? 2 : quality >= 0.4 ? 1 : 0;
+  return isWholeNameMatch(quality) ? 3 : quality >= 0.7 ? 2 : quality >= 0.4 ? 1 : 0;
 }
 
 export interface RankedSearchItem<T, M> {
