@@ -62,7 +62,6 @@ import {
   buildAntigravityAcpSpawnInput,
   isAntigravitySignInRequiredError,
   prepareAntigravityProfile,
-  sanitizeAntigravityBaseEnvironment,
   resolveAntigravityInstanceDirectories,
   type AntigravityAuthConfig,
 } from "../antigravityAuthSupport.ts";
@@ -93,7 +92,7 @@ import {
   AntigravityProbeIncompatibility,
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
-import { makeAntigravityCliUsageProbe } from "../antigravityUsageLimits.ts";
+import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -1117,27 +1116,16 @@ export const AntigravityDriver: ProviderDriver<
       };
     });
 
-    const usage = yield* makeAntigravityCliUsageProbe({
+    const usage = yield* makeAntigravityUsageProbe({
+      profileDirectory,
       authMethod: auth.authMethod,
-      resolveCommand: installation.resolve(settings.binaryPath, processEnvironment).pipe(
-        Effect.map((executable) => {
-          const { TMPDIR: _tmpdir, ...sanitized } =
-            sanitizeAntigravityBaseEnvironment(processEnvironment);
-          return {
-            executablePath: executable.executablePath,
-            env: {
-              ...sanitized,
-              ...(auth.authMethod === "oauth-personal"
-                ? { SSH_CONNECTION: processEnvironment.SSH_CONNECTION || "127.0.0.1 0 127.0.0.1 0" }
-                : {}),
-              GEMINI_HOME: profileDirectory,
-              AGY_ACP_FORCE_FILE_STORAGE: "1",
-              AGY_CLI_DISABLE_AUTO_UPDATE: "true",
-            },
-          };
-        }),
-      ),
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
+      environment: processEnvironment,
+      executable: installation.acquire(settings.binaryPath, processEnvironment),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
