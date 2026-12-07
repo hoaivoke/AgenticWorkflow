@@ -628,6 +628,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
         ? {
             partialTimeline: true as const,
             latestLocalTurnOrdinal: current.history.latestLocalTurnOrdinal,
+            gaps: current.history.gaps, // t3code-pm:
           }
         : undefined;
 

@@ -27,6 +27,10 @@ import {
 export type ApplyOrchestrationV2ProjectionEventOptions = {
   readonly partialTimeline?: boolean;
   readonly latestLocalTurnOrdinal?: number | null;
+  /** t3code-pm: skipped history, whose items arrive when the gap loads. */
+  readonly gaps?:
+    | ReadonlyArray<{ readonly afterOrdinal: number; readonly ordinal: number }>
+    | undefined;
 };
 
 // Only this exact pair differs at one index. Both keys are weak so hints
@@ -163,15 +167,19 @@ function shouldDropMissingPartialTurnItem(
   projection: OrchestrationV2ThreadProjection,
   item: OrchestrationV2TurnItem,
   latestLocalTurnOrdinal: number | null | undefined,
+  gaps: ApplyOrchestrationV2ProjectionEventOptions["gaps"],
 ): boolean {
   if (projection.visibleTurnItems.some((row) => row.sourceItemId === item.id)) {
     return false;
   }
   if (item.runId === null) {
-    // Live-synced or repaired transcript items landing inside/after the loaded window must appear;
-    // only truly older scrolled-off history below the window's oldest local item is dropped.
+    // t3code-pm: live-synced or repaired transcript items landing inside/after the loaded window
+    // must appear; only older history below the window or inside a skipped gap is dropped.
     const oldest = oldestLocalTurnOrdinal(projection.visibleTurnItems);
-    return oldest !== null && item.ordinal < oldest;
+    return (
+      (oldest !== null && item.ordinal < oldest) ||
+      (gaps ?? []).some((gap) => item.ordinal > gap.afterOrdinal && item.ordinal < gap.ordinal)
+    );
   }
   // A queued run keeps the ordinal it got when queued, so a steer sent later
   // can raise the watermark past it. Items of a run that has not finished are
@@ -216,6 +224,7 @@ function upsertVisibleTurnItem(
   item: OrchestrationV2TurnItem,
   partialTimeline: boolean,
   latestLocalTurnOrdinal: number | null | undefined,
+  gaps?: ApplyOrchestrationV2ProjectionEventOptions["gaps"],
 ): OrchestrationV2ThreadProjection["visibleTurnItems"] {
   const rows = projection.visibleTurnItems;
   // Streamed updates land on the newest rows. Item ids are unique, so the
@@ -243,7 +252,7 @@ function upsertVisibleTurnItem(
   if (
     index === -1 &&
     partialTimeline &&
-    shouldDropMissingPartialTurnItem(projection, item, latestLocalTurnOrdinal)
+    shouldDropMissingPartialTurnItem(projection, item, latestLocalTurnOrdinal, gaps)
   ) {
     return rows;
   }
@@ -491,7 +500,7 @@ export function applyOrchestrationV2ProjectionEvent(
       if (
         partialTimeline &&
         itemIndex === -1 &&
-        shouldDropMissingPartialTurnItem(projection, payload, latestLocalTurnOrdinal)
+        shouldDropMissingPartialTurnItem(projection, payload, latestLocalTurnOrdinal, options?.gaps)
       ) {
         return projection;
       }
@@ -509,7 +518,13 @@ export function applyOrchestrationV2ProjectionEvent(
       return {
         ...next,
         visibleTurnItems: shouldShowLocalTurnItem(next, payload)
-          ? upsertVisibleTurnItem(visible, payload, partialTimeline, latestLocalTurnOrdinal)
+          ? upsertVisibleTurnItem(
+              visible,
+              payload,
+              partialTimeline,
+              latestLocalTurnOrdinal,
+              options?.gaps,
+            )
           : removeVisibleItem(visible.visibleTurnItems, payload.id),
       };
     }
@@ -606,7 +621,13 @@ function applyTurnItemTextDelta(
   return {
     ...next,
     visibleTurnItems: shouldShowLocalTurnItem(next, nextItem)
-      ? upsertVisibleTurnItem(next, nextItem, partialTimeline, latestLocalTurnOrdinal)
+      ? upsertVisibleTurnItem(
+          next,
+          nextItem,
+          partialTimeline,
+          latestLocalTurnOrdinal,
+          options?.gaps,
+        )
       : removeVisibleItem(next.visibleTurnItems, nextItem.id),
   };
 }
