@@ -31,7 +31,6 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
-import { HttpClient } from "effect/http";
 
 import * as BackgroundPolicy from "../../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../../config.ts";
@@ -173,10 +172,6 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
           ? []
           : [`export T3_ACP_INITIAL_MODE=${shellQuote(options.initialMode)}`]),
         `export T3_ACP_AGENT_VERSION=${shellQuote(options.agentVersion ?? "1.5.12")}`,
-        // t3code-pm: the fork reads limits with `agy -p /usage`.
-        usageStdout === undefined
-          ? `if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "/usage" ]; then exit 0; fi`
-          : `if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "/usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`,
         `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
         "",
       ].join("\n"),
@@ -401,12 +396,6 @@ const layerDeps = ServerConfig.layerTest(process.cwd(), {
   prefix: "t3-antigravity-driver-config-",
 }).pipe(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-  Layer.provideMerge(
-    Layer.succeed(
-      HttpClient.HttpClient,
-      HttpClient.make(() => Effect.die("Unexpected quota request")),
-    ),
-  ),
   Layer.provideMerge(ServerSettings.layerTest()),
   Layer.provideMerge(
     Layer.mock(BackgroundPolicy.BackgroundPolicy)({
@@ -453,9 +442,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
           { binaryPath: "", path: h.instancePath },
           { binaryPath: "", path: h.instancePath },
         ]);
-        const agentLaunches = h.launches.filter(
-          (launch) => launch.agent && launch.args[0] === "acp",
-        );
+        const agentLaunches = h.launches.filter((launch) => launch.agent);
         expect(agentLaunches.map((launch) => launch.command)).toEqual([
           h.first.executablePath,
           h.second.executablePath,
@@ -574,7 +561,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
             modelSelection,
             runtimePolicy: cliPolicy,
           });
-          expect(h.launches.filter((launch) => launch.args[0] === "acp").at(-1)?.args).toEqual([
+          expect(h.launches.at(-1)?.args).toEqual([
             "acp",
             "--gemini-dir",
             h.profileDirectory,
@@ -646,7 +633,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         // Gemini Enterprise can strip the native MCP servers, and the documented `acp-mcp-call`
         // fallback reads these from the shell.
         const agentLaunches = h.launches.filter(
-          (launch) => launch.command === h.first.executablePath && launch.args[0] === "acp",
+          (launch) => launch.command === h.first.executablePath,
         );
         expect(agentLaunches).toHaveLength(2);
         expect(agentLaunches[1]?.environment).toMatchObject({
@@ -1385,7 +1372,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       });
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.needsUsageAccess).toBe(true);
-      expect(h.launches.filter((launch) => launch.args[0] === "-p")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1401,7 +1388,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.unavailable?.reason).toBe("unsupported");
       expect(snapshot.usageLimits?.needsUsageAccess).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "-p")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1413,16 +1400,26 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         usageAccess: Effect.sync(() => allowed),
         signedIn: true,
         usageVersion: "1.5.22",
-        usageStdout: [
-          "Quota:",
-          "Gemini Models          Weekly Limit Remaining     50%       2026-12-08 15:41 EST",
-        ].join("\n"),
+        usageStdout: JSON.stringify({
+          status: "SUCCESS",
+          command: {
+            name: "usage",
+            data: {
+              groups: [
+                {
+                  name: "Gemini Models",
+                  buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5 }],
+                },
+              ],
+            },
+          },
+        }),
       });
       const usageArgs = () =>
-        h.launches.filter((launch) => launch.args[0] === "-p").map((launch) => launch.args);
+        h.launches.filter((launch) => launch.args[0] === "usage").map((launch) => launch.args);
       const before = yield* usageLimitsMatching(h);
       expect(before.usageLimits?.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
-      expect(usageArgs()).toEqual([["-p", "/usage"]]);
+      expect(usageArgs()).toEqual([["usage", "--json"]]);
 
       allowed = false;
       // A failed health check cannot publish limits, so it must not be what clears them.
@@ -1431,7 +1428,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       yield* h.instance.snapshot.refreshUsage!({ fresh: true });
       const after = yield* usageLimitsMatching(h, (limits) => limits.needsUsageAccess === true);
       expect(after.usageLimits?.windows).toEqual([]);
-      expect(usageArgs()).toEqual([["-p", "/usage"]]);
+      expect(usageArgs()).toEqual([["usage", "--json"]]);
       yield* h.assertClosed;
     }),
   );
