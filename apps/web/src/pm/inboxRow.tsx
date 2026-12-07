@@ -9,7 +9,7 @@ import {
   type PmInboxMark,
   type PmInboxRow,
 } from "@t3tools/pm/client";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { type PointerEvent, type ReactNode, useRef, useState } from "react";
 
 import ChatMarkdown from "../components/ChatMarkdown";
@@ -77,15 +77,15 @@ export function useAgeLabel() {
     const age = pmInboxAge(at, now);
     switch (age.unit) {
       case "now":
-        return gt("now", { $context: "Inbox row age" });
+        return gt({ context: "Inbox row age" })`now`;
       case "m":
-        return gt("{count}m", { count: age.value, $context: "Inbox row age in minutes" });
+        return gt({ context: "Inbox row age in minutes" })`${{ count: age.value }}m`;
       case "h":
-        return gt("{count}h", { count: age.value, $context: "Inbox row age in hours" });
+        return gt({ context: "Inbox row age in hours" })`${{ count: age.value }}h`;
       case "yesterday":
-        return gt("yesterday", { $context: "Inbox row age" });
+        return gt({ context: "Inbox row age" })`yesterday`;
       case "d":
-        return gt("{count}d", { count: age.value, $context: "Inbox row age in days" });
+        return gt({ context: "Inbox row age in days" })`${{ count: age.value }}d`;
     }
   };
 }
@@ -254,7 +254,9 @@ const rowTitle = (row: PmInboxRow) =>
 function useSnoozeLabel() {
   const gt = useGT();
   return (hours: number) =>
-    gt("{count, plural, one {# hour} other {# hours}}", { count: hours, $context: "Snooze for" });
+    gt({
+      context: "Snooze for",
+    })`${plural({ count: hours }, { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` })}`;
 }
 
 function RowMenu(props: {
@@ -293,7 +295,7 @@ function RowMenu(props: {
       >
         {request?.mode === "snooze" ? (
           <MenuGroup>
-            <MenuGroupLabel>{gt('Snooze "{title}"', { title: rowTitle(row) })}</MenuGroupLabel>
+            <MenuGroupLabel>{gt`Snooze "${{ title: rowTitle(row) }}"`}</MenuGroupLabel>
             {snoozeItems}
           </MenuGroup>
         ) : (
@@ -304,18 +306,18 @@ function RowMenu(props: {
                 onClick={() => void snoozeRow(context.target, row, null)}
               >
                 <InboxIcon name="alarmOff" className="size-4" />
-                {gt("Unsnooze")}
+                {gt`Unsnooze`}
               </MenuItem>
             ) : null}
             {chatMessage ? (
               <MenuItem
                 onClick={() => {
                   if (!showMessageInChat(chatMessage))
-                    toastManager.add({ type: "info", title: gt("That message is not loaded") });
+                    toastManager.add({ type: "info", title: gt`That message is not loaded` });
                 }}
               >
                 <InboxIcon name="messageShare" className="size-4" />
-                {gt("Show in chat")}
+                {gt`Show in chat`}
               </MenuItem>
             ) : null}
             {asks ? (
@@ -330,13 +332,13 @@ function RowMenu(props: {
                 }
               >
                 <InboxIcon name="circleCheck" className="size-4" />
-                {gt("Mark answered")}
+                {gt`Mark answered`}
               </MenuItem>
             ) : null}
             {archiveRow ? (
               <MenuItem disabled={!context.canOperate} onClick={archiveRow}>
                 <InboxIcon name={asks ? "x" : "check"} className="size-4" />
-                {asks ? gt("Dismiss") : gt("Archive")}
+                {asks ? gt`Dismiss` : gt`Archive`}
                 <MenuShortcut>E</MenuShortcut>
               </MenuItem>
             ) : null}
@@ -344,7 +346,7 @@ function RowMenu(props: {
               <MenuSub>
                 <MenuSubTrigger disabled={!context.canOperate}>
                   <InboxIcon name="moon" className="size-4" />
-                  {gt("Snooze")}
+                  {gt`Snooze`}
                   <MenuShortcut>S</MenuShortcut>
                 </MenuSubTrigger>
                 <MenuSubPopup>{snoozeItems}</MenuSubPopup>
@@ -354,13 +356,13 @@ function RowMenu(props: {
             {markdown ? (
               <MenuItem onClick={() => void navigator.clipboard?.writeText(markdown)}>
                 <InboxIcon name="markdown" className="size-4" />
-                {gt("Copy as Markdown")}
+                {gt`Copy as Markdown`}
               </MenuItem>
             ) : null}
             {mention ? (
               <MenuItem onClick={() => mentionInComposer(context.target, mention)}>
                 <InboxIcon name="quote" className="size-4" />
-                {gt("Mention in chat box")}
+                {gt`Mention in chat box`}
               </MenuItem>
             ) : null}
           </>
@@ -410,7 +412,7 @@ function ReplyButton(props: {
         render={
           <button
             type="button"
-            aria-label={gt("Reply")}
+            aria-label={gt`Reply`}
             disabled={!context.canOperate}
             onClick={(event) => event.stopPropagation()}
             data-pm-button=""
@@ -427,11 +429,7 @@ function ReplyButton(props: {
             rows={3}
             value={text}
             placeholder={
-              title
-                ? gt("Reply about {title}…", { title })
-                : question
-                  ? gt("Your answer…")
-                  : gt("Reply…")
+              title ? gt`Reply about ${{ title }}…` : question ? gt`Your answer…` : gt`Reply…`
             }
             onChange={(event) => setText(event.target.value)}
             onKeyDown={(event) => {
@@ -444,7 +442,7 @@ function ReplyButton(props: {
           />
           <div className="flex items-center justify-end gap-1.5">
             <button type="button" onClick={toChatBox} className={PLAIN_BUTTON}>
-              {question ? gt("Reply in chat box") : gt("Add to prompt")}
+              {question ? gt`Reply in chat box` : gt`Add to prompt`}
               <span className="text-muted-foreground">⌥⏎</span>
             </button>
             {send ? (
@@ -454,7 +452,7 @@ function ReplyButton(props: {
                 onClick={() => void sendNow()}
                 className={PLAIN_BUTTON}
               >
-                {question ? gt("Send answer") : gt("Send reply")}
+                {question ? gt`Send answer` : gt`Send reply`}
               </button>
             ) : null}
           </div>
@@ -495,7 +493,7 @@ function Answers(props: {
     ));
   return (
     <Menu>
-      <MenuTriggerButton label={gt("Choices")} disabled={!props.context.canOperate} />
+      <MenuTriggerButton label={gt`Choices`} disabled={!props.context.canOperate} />
       <MenuPopup side="bottom" align="end">
         {props.answers.map((answer) => (
           <MenuItem key={answer} onClick={() => props.onAnswer(answer)}>
@@ -541,7 +539,7 @@ function AskDialog(props: {
     props.onOpenChange(false);
     void answerAsk(context.target, row.ask.askNo, value);
   };
-  const answers = row.todo ? [gt("Done", { $context: "answer to a to-do" })] : row.ask.answers;
+  const answers = row.todo ? [gt({ context: "answer to a to-do" })`Done`] : row.ask.answers;
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogPopup className="sm:max-w-[680px]">
@@ -658,8 +656,8 @@ export function InboxRowView(props: {
         ? row.page.title
         : row.kind === "pages"
           ? row.lastTurn
-            ? gt("{count} pages from last turn", { count: row.pages.length })
-            : gt("{count} pages from an earlier turn", { count: row.pages.length })
+            ? gt`${{ count: row.pages.length }} pages from last turn`
+            : gt`${{ count: row.pages.length }} pages from an earlier turn`
           : row.item.title;
   const buttons: Array<ReactNode> = [];
   if (props.nested || finished) {
@@ -667,29 +665,29 @@ export function InboxRowView(props: {
   } else if (row.kind === "pages") {
     buttons.push(
       <QuietButton key="expand" onClick={() => setExpanded(!expanded)}>
-        {expanded ? gt("Collapse") : gt("Expand")}
+        {expanded ? gt`Collapse` : gt`Expand`}
       </QuietButton>,
     );
     if (archiveRow)
       buttons.push(
         <Tooltip key="all">
           <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
-            <QuietButton onClick={archiveRow}>{gt("Archive all")}</QuietButton>
+            <QuietButton onClick={archiveRow}>{gt`Archive all`}</QuietButton>
           </TooltipTrigger>
-          <TooltipPopup side="top">{gt("Archive all pages")}</TooltipPopup>
+          <TooltipPopup side="top">{gt`Archive all pages`}</TooltipPopup>
         </Tooltip>,
       );
   } else {
     if (!asks && archiveRow)
       buttons.push(
-        <IconButton key="archive" icon="check" label={gt("Archive")} onClick={archiveRow} />,
+        <IconButton key="archive" icon="check" label={gt`Archive`} onClick={archiveRow} />,
       );
     if (row.kind === "ask") {
       // Ghostex keeps the answers on the row and puts a quiet Details beside them.
       buttons.push(
         <Answers
           key="answers"
-          answers={row.todo ? [gt("Done", { $context: "answer to a to-do" })] : row.ask.answers}
+          answers={row.todo ? [gt({ context: "answer to a to-do" })`Done`] : row.ask.answers}
           recommended={row.ask.recommended}
           context={context}
           beside={row.details ? 11 : 0}
@@ -711,9 +709,9 @@ export function InboxRowView(props: {
                 />
               }
             >
-              {gt("Details")}
+              {gt`Details`}
             </TooltipTrigger>
-            <TooltipPopup side="top">{gt("Details")}</TooltipPopup>
+            <TooltipPopup side="top">{gt`Details`}</TooltipPopup>
           </Tooltip>,
         );
     }
@@ -722,7 +720,7 @@ export function InboxRowView(props: {
         <IconButton
           key="open"
           icon="externalLink"
-          label={gt("Open page")}
+          label={gt`Open page`}
           onClick={() => void openInboxPage(context.target, row.page)}
         />,
       );
@@ -734,18 +732,17 @@ export function InboxRowView(props: {
       ? {
           className: "pm-swipe-archive justify-end",
           icon: asks ? ("x" as const) : ("check" as const),
-          label: asks ? gt("Dismiss") : gt("Archive"),
+          label: asks ? gt`Dismiss` : gt`Archive`,
         }
       : swipe.dx > 0
-        ? { className: "pm-swipe-snooze justify-start", icon: "moon" as const, label: gt("Snooze") }
+        ? { className: "pm-swipe-snooze justify-start", icon: "moon" as const, label: gt`Snooze` }
         : null;
 
   const ageLabel =
     row.snoozedUntil !== null
-      ? gt("back in {age}", {
-          age: age(new Date(context.now).toISOString(), Date.parse(row.snoozedUntil)),
-          $context: "When a snoozed Inbox row comes back",
-        })
+      ? gt({
+          context: "When a snoozed Inbox row comes back",
+        })`back in ${{ age: age(new Date(context.now).toISOString(), Date.parse(row.snoozedUntil)) }}`
       : age(row.at, context.now);
   const slotShown = menuOpen || props.focused;
 
@@ -815,7 +812,7 @@ export function InboxRowView(props: {
                   render={
                     <button
                       type="button"
-                      aria-label={gt("Archive")}
+                      aria-label={gt`Archive`}
                       disabled={archiveRow === null}
                       onClick={(event) => {
                         event.stopPropagation();
@@ -827,13 +824,13 @@ export function InboxRowView(props: {
                 >
                   <InboxIcon name="check" className="size-3.5" />
                 </TooltipTrigger>
-                <TooltipPopup side="top">{gt("Archive")}</TooltipPopup>
+                <TooltipPopup side="top">{gt`Archive`}</TooltipPopup>
               </Tooltip>
             ) : (
               <button
                 ref={setMore}
                 type="button"
-                aria-label={gt("More actions")}
+                aria-label={gt`More actions`}
                 onClick={(event) => {
                   event.stopPropagation();
                   context.onMenu(menuOpen ? null : { key: row.key, mode: "full", at: null });

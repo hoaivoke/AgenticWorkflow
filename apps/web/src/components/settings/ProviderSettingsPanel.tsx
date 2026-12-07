@@ -967,11 +967,11 @@ export function EnvironmentProviderSettings({
       const error = squashAtomCommandFailure(result);
       toastManager.add({
         type: "error",
-        title: gt("Could not refresh provider models"),
+        title: gt`Could not refresh provider models`,
         description:
           error instanceof Error
             ? (thrownErrorMessage(error, resolveNow) ?? error.message)
-            : gt("The model refresh failed."),
+            : gt`The model refresh failed.`,
       });
     }
   });

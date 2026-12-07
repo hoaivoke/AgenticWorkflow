@@ -99,11 +99,11 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
 
   const stageView = pipelineStageRows(board);
   const stageStatusLabel: Record<StageStatus, string> = {
-    "not-started": gt("Not started"),
-    running: gt("Running"),
-    stopped: gt("Stopped"),
-    waiting: gt("Waiting"),
-    done: gt("Done"),
+    "not-started": gt`Not started`,
+    running: gt`Running`,
+    stopped: gt`Stopped`,
+    waiting: gt`Waiting`,
+    done: gt`Done`,
   };
   const memberChip = (member: PmSwarmMember) => (
     <Tooltip key={member.name}>
@@ -164,7 +164,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           channel: activeComposeChannel,
         },
       },
-      gt("Could not post to the swarm board"),
+      gt`Could not post to the swarm board`,
     ).catch(() => false);
     setPosting(false);
     if (ok) {
@@ -176,7 +176,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   return (
     <ThreadDetailsSection
       headingId="thread-details-swarm-board"
-      title={board.swarm.title || gt("Swarm board")}
+      title={board.swarm.title || gt`Swarm board`}
       separated={false}
       actions={
         <div className="flex items-center gap-1.5">
@@ -187,7 +187,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           ) : null}
           <UsersIcon className="size-3.5 text-muted-foreground" aria-hidden />
           <Badge variant={board.swarm.status === "active" ? "info" : "outline"} size="sm">
-            {board.swarm.status === "active" ? gt("Active") : gt("Done")}
+            {board.swarm.status === "active" ? gt`Active` : gt`Done`}
           </Badge>
         </div>
       }
@@ -198,11 +198,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
         ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2 text-2xs text-muted-foreground">
           <span>
-            {gt("{working} working · {waiting} waiting · {total} total", {
-              working: workingCount,
-              waiting: waitingCount,
-              total: board.members.length,
-            })}
+            {gt`${{ working: workingCount }} working · ${{ waiting: waitingCount }} waiting · ${{ total: board.members.length }} total`}
           </span>
         </div>
 
@@ -233,7 +229,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
             ))}
             {stageView.others.length > 0 ? (
               <li className="flex flex-col gap-1 border-t border-border/40 pt-1">
-                <span className="text-2xs text-muted-foreground">{gt("Other workers")}</span>
+                <span className="text-2xs text-muted-foreground">{gt`Other workers`}</span>
                 <div className="flex flex-wrap items-center gap-1 ps-3">
                   {stageView.others.map(memberChip)}
                 </div>
@@ -258,7 +254,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
                     : "bg-muted/60 text-muted-foreground hover:text-foreground",
                 )}
               >
-                {channelName === "all" ? gt("All") : `#${channelName}`}
+                {channelName === "all" ? gt`All` : `#${channelName}`}
               </button>
             ))}
           </div>
@@ -267,7 +263,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
         {flaggedScreenshots.length > 0 ? (
           <div className="flex flex-col gap-1 rounded-md border border-border/60 bg-background/50 p-2">
             <div className="text-3xs font-medium text-muted-foreground">
-              {gt("Screenshots ({count})", { count: flaggedScreenshots.length })}
+              {gt`Screenshots (${{ count: flaggedScreenshots.length }})`}
             </div>
             <div className="flex flex-col gap-1">
               {flaggedScreenshots.slice(-6).map((shot) => (
@@ -287,7 +283,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
 
         <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-md border border-border/60 bg-background/50 p-2">
           {posts.length === 0 ? (
-            <div className="text-muted-foreground">{gt("No board messages yet.")}</div>
+            <div className="text-muted-foreground">{gt`No board messages yet.`}</div>
           ) : (
             posts.map((post) => (
               <div
@@ -318,10 +314,8 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           <Input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={gt("Message the coordinator, or @name a worker (#{channel})", {
-              channel: activeComposeChannel,
-            })}
-            aria-label={gt("Post to swarm board")}
+            placeholder={gt`Message the coordinator, or @name a worker (#${{ channel: activeComposeChannel }})`}
+            aria-label={gt`Post to swarm board`}
             disabled={posting}
           />
           <Button
@@ -329,7 +323,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
             size="icon-xs"
             variant="secondary"
             disabled={posting || draft.trim().length === 0}
-            aria-label={gt("Send swarm post")}
+            aria-label={gt`Send swarm post`}
           >
             <SendIcon className="size-3" />
           </Button>

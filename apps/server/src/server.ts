@@ -1037,9 +1037,13 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   Layer.provide(layerServerSettings),
   Layer.provide(PreviewAutomationBroker.layer),
-  Layer.provide(PmLayer.layer), // t3code-pm:
+  // t3code-pm: grouped so the pipe above stays within its 20 typed steps.
   Layer.provide(
-    layerForkSelfUpdate(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))), // t3code-pm:
+    PmLayer.layer.pipe(
+      Layer.provideMerge(
+        layerForkSelfUpdate(ServerSelfUpdate.layer.pipe(Layer.provide(layerDesktopAppUpdate))),
+      ),
+    ),
   ),
   Layer.provide(ProviderMaintenanceRunner.layer),
   Layer.provide(layerCommandReadiness),

@@ -44,7 +44,7 @@ export function pmThreadMenuItems(
     {
       id: "pm:new" as const,
       label: state.projectLabel
-        ? resolve(msg("New PM in {project}", { project: state.projectLabel }))
+        ? resolve(msg`New PM in ${{ project: state.projectLabel }}`)
         : resolve(msg("New PM")),
       icon: "briefcase",
     },

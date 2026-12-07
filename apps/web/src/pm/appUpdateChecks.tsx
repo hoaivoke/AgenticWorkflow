@@ -21,13 +21,11 @@ export function PmAppUpdateChecksRow() {
   return (
     <SettingsRow
       {...setting("pm-app-update-checks")}
-      description={gt(
-        "Check PM3code's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
-      )}
+      description={gt`Check PM3code's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.`}
       resetAction={
         isDefault ? null : (
           <SettingResetButton
-            ariaLabel={gt("Reset app update checks to default")}
+            ariaLabel={gt`Reset app update checks to default`}
             onClick={() =>
               updateSettings({
                 pmAutomaticAppUpdateChecks: DEFAULT_CLIENT_SETTINGS.pmAutomaticAppUpdateChecks,
@@ -42,7 +40,7 @@ export function PmAppUpdateChecksRow() {
           onCheckedChange={(checked) =>
             updateSettings({ pmAutomaticAppUpdateChecks: Boolean(checked) })
           }
-          aria-label={gt("Check for app updates automatically")}
+          aria-label={gt`Check for app updates automatically`}
         />
       }
     />

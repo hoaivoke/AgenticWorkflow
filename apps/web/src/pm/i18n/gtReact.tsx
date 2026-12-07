@@ -3,18 +3,18 @@
 import { pmAppName } from "@t3tools/pm/identity";
 import { PM_COPY_OVERRIDES } from "../phoneApp";
 import {
-  createRenderPipeline,
   Currency,
   DateTime,
   GtInternalVar,
-  gtFallback as realGtFallback,
+  mFallback as realMFallback,
   Num,
   RelativeTime,
   T as RealT,
   useGT as useUpstreamGT,
   useMessages as useUpstreamMessages,
   Var,
-  type RenderPreparedT,
+  type GT,
+  type GTOptions,
 } from "gt-react";
 import { cloneElement, isValidElement, type ComponentProps, type ReactNode } from "react";
 
@@ -49,55 +49,67 @@ export function pmAppNameChildren(node: ReactNode): ReactNode {
     : cloneElement(node, undefined, rewritten);
 }
 
-// GT's own pipeline, with the public variable components standing in for its internal twins.
-const { renderPreparedT } = createRenderPipeline({
-  Currency,
-  GtInternalCurrency: Currency,
-  DateTime,
-  GtInternalDateTime: DateTime,
-  Num,
-  GtInternalNum: Num,
-  RelativeTime,
-  GtInternalRelativeTime: RelativeTime,
-  Var,
-  GtInternalVar,
-});
-// Rewrites what T renders, so the source keeps its translation key in every language.
-const renderPmPreparedT: RenderPreparedT = (params) =>
-  params.hash !== undefined && OFFICIAL_T_HASHES.has(params.hash)
-    ? renderPreparedT(params)
-    : pmAppNameChildren(renderPreparedT(params));
+const sourceText = (node: ReactNode): string =>
+  typeof node === "string"
+    ? node
+    : Array.isArray(node)
+      ? node.map(sourceText).join("")
+      : isValidElement<{ children?: ReactNode }>(node)
+        ? sourceText(node.props.children)
+        : "";
+const OFFICIAL_T_SOURCES: ReadonlySet<string> = new Set([
+  "Install T3 Code on your phone and sign in to T3 Connect to get push notifications and Live Activities.",
+]);
 
+// Rewrites what T renders, so the source keeps its translation key in every language.
 export function T(props: ComponentProps<typeof RealT>) {
-  return <RealT {...props} _renderPreparedT={renderPmPreparedT} />;
+  const rendered = RealT(props);
+  const hash = (props as { readonly _hash?: string })._hash;
+  const official =
+    (hash !== undefined && OFFICIAL_T_HASHES.has(hash)) ||
+    OFFICIAL_T_SOURCES.has(sourceText(props.children).replace(/\s+/g, " ").trim());
+  return official ? rendered : pmAppNameChildren(rendered);
 }
 T._gtt = RealT._gtt;
 
+const isTemplate = (value: unknown): value is TemplateStringsArray =>
+  Array.isArray(value) && "raw" in value;
+const overrideFor = (strings: TemplateStringsArray, holes: readonly unknown[]) =>
+  holes.length === 0 && strings.length === 1 ? PM_COPY_OVERRIDES.get(strings[0]!) : undefined;
+
 // Hooks the React Compiler memoizes, so callers keep a stable function as upstream's do.
-export function useGT(
-  messages?: Parameters<typeof useUpstreamGT>[0],
-): ReturnType<typeof useUpstreamGT> {
-  const gt = useUpstreamGT(messages);
+// Builds rewrite gt`...` to gt({ $_hash })`...` or gt({ $_hash, $_tree }, values), so every
+// shape passes through and only the text it returns changes.
+export function useGT(): GT {
+  const gt = useUpstreamGT() as unknown as (...args: unknown[]) => unknown;
   const resolve = useUpstreamMessages();
-  return (message, options) => {
-    const override = PM_COPY_OVERRIDES.get(message);
-    return override === undefined ? pmAppName(gt(message, options)) : resolve(override, options);
+  const finish = (strings: unknown, holes: readonly unknown[], text: unknown) => {
+    const override = isTemplate(strings) ? overrideFor(strings, holes) : undefined;
+    if (override !== undefined) return resolve(override);
+    return typeof text === "string" ? pmAppName(text) : text;
   };
+  return ((first: TemplateStringsArray | GTOptions, ...rest: unknown[]) => {
+    if (isTemplate(first)) return finish(first, rest, gt(first, ...rest));
+    const result = gt(first, ...rest);
+    if (typeof result !== "function") return finish(undefined, rest, result);
+    return (strings: TemplateStringsArray, ...holes: unknown[]) =>
+      finish(strings, holes, (result as (...args: unknown[]) => unknown)(strings, ...holes));
+  }) as GT;
 }
 
-export function useMessages(
-  messages?: Parameters<typeof useUpstreamMessages>[0],
-): ReturnType<typeof useUpstreamMessages> {
-  const resolve = useUpstreamMessages(messages);
+export function useMessages(): ReturnType<typeof useUpstreamMessages> {
+  const resolve = useUpstreamMessages();
   const pmResolve = (
     message: Parameters<typeof resolve>[0],
-    options?: Parameters<typeof resolve>[1],
+    values?: Parameters<typeof resolve>[1],
   ) => {
-    const resolved = resolve(message, options);
+    const resolved = resolve(message, values);
     return typeof resolved === "string" ? pmAppName(resolved) : resolved;
   };
   return pmResolve as typeof resolve;
 }
 
-export const gtFallback: typeof realGtFallback = (message, options) =>
-  pmAppName(realGtFallback(message, options));
+export const mFallback = ((message, values) => {
+  const text = realMFallback(message, values);
+  return typeof text === "string" ? pmAppName(text) : text;
+}) as typeof realMFallback;

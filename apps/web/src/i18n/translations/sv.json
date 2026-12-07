@@ -22878,12 +22878,12 @@
   "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "52e0f47671903963": "Refreshing…",
   "4811262c294ce7d5": "Refresh models",
-  "c4af46f777fac597": "Could not refresh provider models",
-  "5e08dfd036e922f9": "The model refresh failed.",
-  "30bed35ad9cb30f4": "Kör som Swarm: en koordinator som startar arbetaragenter",
-  "d68245491364fb3d": "Kör den här tråden med en enskild agent, inte som Swarm",
-  "864286615ca27f64": "Djupt resonemang, planering ur flera perspektiv och noggranna kontroller",
-  "acbdfc0592be82f0": "Interaktiv intervju för att reda ut krav och designval",
-  "591333aa49ca6812": "Spara en rättelse, inställning eller ett arbetssätt som en bestående skill",
-  "fd248bce747e95fb": "Pipelines"
+  "c456f3c0d86515be": "Could not refresh provider models",
+  "da1b4fb0940ecbba": "The model refresh failed.",
+  "62efb90b79b1fd6d": "Kör som Swarm: en koordinator som startar arbetaragenter",
+  "61920ec3974ce200": "Kör den här tråden med en enskild agent, inte som Swarm",
+  "c61ce5e02b279d2a": "Djupt resonemang, planering ur flera perspektiv och noggranna kontroller",
+  "bd4bdf441342d0b8": "Interaktiv intervju för att reda ut krav och designval",
+  "745531d67c0f83f0": "Spara en rättelse, inställning eller ett arbetssätt som en bestående skill",
+  "30cfb4875e1e5b7a": "Pipelines"
 }

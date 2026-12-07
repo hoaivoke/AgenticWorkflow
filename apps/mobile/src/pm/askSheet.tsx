@@ -56,7 +56,7 @@ export function PmAskSheet({ route }: StaticScreenProps<Target>) {
       ? []
       : ask.answers.length > 0
         ? ask.answers
-        : [gt("Done", { $context: "answer to a to-do" })];
+        : [gt({ context: "answer to a to-do" })`Done`];
   const age = ask ? pmInboxAge(ask.createdAt, now) : null;
 
   return (
@@ -71,9 +71,9 @@ export function PmAskSheet({ route }: StaticScreenProps<Target>) {
         {age ? (
           <Text className="text-xs text-foreground-muted">
             {age.unit === "now"
-              ? gt("now", { $context: "Inbox row age" })
+              ? gt({ context: "Inbox row age" })`now`
               : age.unit === "yesterday"
-                ? gt("yesterday", { $context: "Inbox row age" })
+                ? gt({ context: "Inbox row age" })`yesterday`
                 : `${age.value}${age.unit}`}
           </Text>
         ) : null}
@@ -98,11 +98,11 @@ export function PmAskSheet({ route }: StaticScreenProps<Target>) {
           </View>
         ) : null}
         <TextInput
-          accessibilityLabel={gt("Reply")}
+          accessibilityLabel={gt`Reply`}
           multiline
           value={text}
           onChangeText={setText}
-          placeholder={title ? gt("Reply about {title}…", { title }) : gt("Your answer…")}
+          placeholder={title ? gt`Reply about ${{ title }}…` : gt`Your answer…`}
           className="min-h-20 rounded-lg border border-border bg-card px-3 py-2 text-foreground"
         />
         <View className="flex-row justify-end gap-2">
@@ -111,9 +111,7 @@ export function PmAskSheet({ route }: StaticScreenProps<Target>) {
             className="rounded-lg bg-subtle px-3 py-2"
             onPress={toChatBox}
           >
-            <Text className="text-sm font-t3-medium text-foreground">
-              {gt("Reply in chat box")}
-            </Text>
+            <Text className="text-sm font-t3-medium text-foreground">{gt`Reply in chat box`}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -122,7 +120,7 @@ export function PmAskSheet({ route }: StaticScreenProps<Target>) {
             onPress={() => void send(words)}
           >
             <Text className="text-sm font-t3-medium text-foreground">
-              {ask !== null ? gt("Send answer") : gt("Send reply")}
+              {ask !== null ? gt`Send answer` : gt`Send reply`}
             </Text>
           </Pressable>
         </View>

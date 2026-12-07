@@ -9,7 +9,7 @@ import type {
 } from "@t3tools/contracts";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { pmKey } from "@t3tools/pm/client";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { Pressable, View } from "react-native";
 
 import { AppText as Text } from "../components/ui/AppText";
@@ -32,7 +32,7 @@ export function PmRowBadge(props: { readonly thread: RowThread }) {
   return (
     <View className="rounded border border-border px-1">
       <Text className="font-t3-medium text-3xs uppercase text-foreground-muted">
-        {gt("PM", { $context: "badge for a project manager thread" })}
+        {gt({ context: "badge for a project manager thread" })`PM`}
       </Text>
     </View>
   );
@@ -69,29 +69,29 @@ export function PmRowCounts(props: {
   const notMoving = new Set<string>(summary.notMovingWorkerThreadIds ?? []);
   const status =
     summary.rowState === "blocked"
-      ? { text: gt("Blocked"), className: "text-danger-foreground" }
+      ? { text: gt`Blocked`, className: "text-danger-foreground" }
       : summary.rowState === "needs_you"
-        ? { text: gt("Needs you"), className: "text-warning-foreground" }
+        ? { text: gt`Needs you`, className: "text-warning-foreground" }
         : summary.rowState === "running"
           ? {
-              text: gt("{count} running", { count: summary.runningWorkers }),
+              text: gt`${{ count: summary.runningWorkers }} running`,
               className: "text-primary-text",
             }
-          : { text: gt("Idle"), className: "text-foreground-muted" };
+          : { text: gt`Idle`, className: "text-foreground-muted" };
   return (
     <View className="mt-1 gap-1.5" style={{ paddingLeft: props.inset }}>
       <View className="flex-row items-center gap-3">
         <Count
           icon="list.number"
-          text={gt("{count, plural, one {# item} other {# items}}", { count: summary.openItems })}
+          text={gt`${plural({ count: summary.openItems }, { one: part`${{ count: summary.openItems }} item`, other: part`${{ count: summary.openItems }} items` })}`}
         />
         <Count
           icon="questionmark.bubble"
-          text={gt("{count, plural, one {# ask} other {# asks}}", { count: summary.openAsks })}
+          text={gt`${plural({ count: summary.openAsks }, { one: part`${{ count: summary.openAsks }} ask`, other: part`${{ count: summary.openAsks }} asks` })}`}
         />
         <Count
           icon="robot"
-          text={gt("{count, plural, one {# worker} other {# workers}}", { count: summary.workers })}
+          text={gt`${plural({ count: summary.workers }, { one: part`${{ count: summary.workers }} worker`, other: part`${{ count: summary.workers }} workers` })}`}
         />
         <Text className={cn("ml-auto text-xs font-t3-medium", status.className)}>
           {status.text}
@@ -108,7 +108,7 @@ export function PmRowCounts(props: {
           <Pressable
             key={entry.shell.id}
             accessibilityRole="button"
-            accessibilityLabel={gt("Open worker {title}", { title: entry.shell.title })}
+            accessibilityLabel={gt`Open worker ${{ title: entry.shell.title }}`}
             className="flex-row items-center gap-2 py-1"
             onPress={() => props.onSelectThread(entry.shell)}
           >
@@ -118,15 +118,13 @@ export function PmRowCounts(props: {
             {notMoving.has(entry.shell.id) ? (
               <PmNotMovingChip />
             ) : threadRuntimeIsActive(entry.shell.runtime) ? (
-              <Text className="text-xs text-primary-text">{gt("Working")}</Text>
+              <Text className="text-xs text-primary-text">{gt`Working`}</Text>
             ) : null}
           </Pressable>
         ),
       )}
       {preview.more > 0 ? (
-        <Text className="text-xs text-foreground-muted">
-          {gt("{count} more", { count: preview.more })}
-        </Text>
+        <Text className="text-xs text-foreground-muted">{gt`${{ count: preview.more }} more`}</Text>
       ) : null}
     </View>
   );
@@ -168,23 +166,20 @@ function PmRemoteWorkerRow(props: {
   // Unreachable is said by the red computer name alone, so a narrow row keeps the title.
   const status =
     computer.lost !== null
-      ? gt("Lost", { $context: "worker status: its computer's link is gone" })
+      ? gt({ context: "worker status: its computer's link is gone" })`Lost`
       : unreachable
         ? null
         : worker.state === "running"
-          ? gt("Working")
+          ? gt`Working`
           : worker.state === "waiting"
-            ? gt("Waiting", { $context: "worker status: waits for an answer" })
+            ? gt({ context: "worker status: waits for an answer" })`Waiting`
             : null;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Open worker {title} on {computer}", {
-        title: worker.title,
-        computer: computer.label,
-      })}
+      accessibilityLabel={gt`Open worker ${{ title: worker.title }} on ${{ computer: computer.label }}`}
       accessibilityHint={
-        unreachable ? gt("Unreachable on {computer}", { computer: computer.label }) : undefined
+        unreachable ? gt`Unreachable on ${{ computer: computer.label }}` : undefined
       }
       className="flex-row items-center gap-2 py-1"
       onPress={open}
@@ -251,14 +246,14 @@ export function usePmRowMenu(thread: RowThread) {
       ? [
           {
             id: "pm-revert",
-            title: gt("Turn back into a normal thread"),
+            title: gt`Turn back into a normal thread`,
             image: "arrow.uturn.backward",
             attributes: { disabled: summary.runningWorkers > 0 },
           },
         ]
       : index.workerOf.has(key)
         ? []
-        : [{ id: "pm-make", title: gt("Make this a PM"), image: "briefcase" }];
+        : [{ id: "pm-make", title: gt`Make this a PM`, image: "briefcase" }];
   const actions: MenuAction[] = index.enabled.has(thread.environmentId)
     ? [
         ...(summary === null
@@ -266,13 +261,13 @@ export function usePmRowMenu(thread: RowThread) {
           : [
               {
                 id: "pm-mission",
-                title: summary.mission.trim() || gt("No mission yet"),
+                title: summary.mission.trim() || gt`No mission yet`,
                 image: "target",
                 attributes: { disabled: true },
               },
             ]),
         ...role,
-        { id: "pm-new", title: gt("New PM in this project"), image: "briefcase" },
+        { id: "pm-new", title: gt`New PM in this project`, image: "briefcase" },
       ]
     : [];
   const handle = (event: string) => {

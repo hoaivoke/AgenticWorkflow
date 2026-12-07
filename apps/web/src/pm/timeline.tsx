@@ -40,12 +40,12 @@ export function PmReportCard(props: {
   const report = pmReportOf(props.item);
   if (report === null || !enabled) return props.fallback;
   const pill: Record<PmReportPill, string> = {
-    finished: gt("Finished", { $context: "worker report kind" }),
-    waiting: gt("Waiting for an answer", { $context: "worker report kind" }),
-    quiet: gt("Quiet for 8 min", { $context: "worker report kind" }),
-    stopped: gt("Stopped mid-turn", { $context: "worker report kind" }),
-    idle: gt("Idle while owing work", { $context: "worker report kind" }),
-    restarted: gt("Restarted", { $context: "worker report kind" }),
+    finished: gt({ context: "worker report kind" })`Finished`,
+    waiting: gt({ context: "worker report kind" })`Waiting for an answer`,
+    quiet: gt({ context: "worker report kind" })`Quiet for 8 min`,
+    stopped: gt({ context: "worker report kind" })`Stopped mid-turn`,
+    idle: gt({ context: "worker report kind" })`Idle while owing work`,
+    restarted: gt({ context: "worker report kind" })`Restarted`,
   };
   return (
     <div data-pm-report="" className="my-1 rounded-lg border border-border/70 bg-card/60 text-sm">
@@ -61,7 +61,7 @@ export function PmReportCard(props: {
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0" />
         )}
         <span className="min-w-0 flex-1 truncate">
-          {gt('Report from "{worker}"', { worker: report.worker })}
+          {gt`Report from "${{ worker: report.worker }}"`}
         </span>
         <span
           className={cn(
@@ -96,14 +96,14 @@ export function PmAnswersCard(props: { readonly text: string; readonly fallback:
         <FileTextIcon aria-hidden className="size-3.5 text-warning-foreground" />
         <span className="min-w-0 flex-1 truncate font-medium">
           {answers.seen
-            ? gt("Archived · {title}", { title: answers.title })
-            : gt("Answers · {title}", { title: answers.title })}
+            ? gt`Archived · ${{ title: answers.title }}`
+            : gt`Answers · ${{ title: answers.title }}`}
         </span>
       </div>
       <div className="flex flex-col gap-1 px-3 py-2 text-xs">
         {answers.seen ? (
           <span className="text-foreground/85">
-            {answers.reply ?? gt("The project manager was told.")}
+            {answers.reply ?? gt`The project manager was told.`}
           </span>
         ) : (
           answers.entries.map((entry) => (

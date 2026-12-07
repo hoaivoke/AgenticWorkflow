@@ -24670,12 +24670,12 @@
   "e7099a2abf7a2773": "tts text to speech synteza mowy czytanie na głos czytaj mów głos odtwarzanie Grok OpenRouter ElevenLabs",
   "52e0f47671903963": "Odświeżanie…",
   "4811262c294ce7d5": "Odśwież modele",
-  "c4af46f777fac597": "Nie udało się odświeżyć modeli dostawcy",
-  "5e08dfd036e922f9": "Odświeżanie modeli nie powiodło się.",
-  "30bed35ad9cb30f4": "Uruchom jako Swarm: koordynator, który uruchamia agentów-wykonawców",
-  "d68245491364fb3d": "Uruchom ten wątek z jednym agentem, nie jako Swarm",
-  "864286615ca27f64": "Głębokie rozumowanie, planowanie z wielu perspektyw i rygorystyczne sprawdzanie",
-  "acbdfc0592be82f0": "Interaktywny wywiad, który ustala wymagania i decyzje projektowe",
-  "591333aa49ca6812": "Zapisz poprawkę, konfigurację lub sposób pracy jako trwały skill",
-  "fd248bce747e95fb": "Pipeline'y"
+  "c456f3c0d86515be": "Nie udało się odświeżyć modeli dostawcy",
+  "da1b4fb0940ecbba": "Odświeżanie modeli nie powiodło się.",
+  "62efb90b79b1fd6d": "Uruchom jako Swarm: koordynator, który uruchamia agentów-wykonawców",
+  "61920ec3974ce200": "Uruchom ten wątek z jednym agentem, nie jako Swarm",
+  "c61ce5e02b279d2a": "Głębokie rozumowanie, planowanie z wielu perspektyw i rygorystyczne sprawdzanie",
+  "bd4bdf441342d0b8": "Interaktywny wywiad, który ustala wymagania i decyzje projektowe",
+  "745531d67c0f83f0": "Zapisz poprawkę, konfigurację lub sposób pracy jako trwały skill",
+  "30cfb4875e1e5b7a": "Pipeline'y"
 }

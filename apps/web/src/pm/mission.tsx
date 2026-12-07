@@ -77,7 +77,7 @@ function MissionDialogBody(props: {
       props.threadRef,
       props,
       { mission, instructions },
-      gt("Could not save the mission"),
+      gt`Could not save the mission`,
     );
     setSaving(false);
     if (saved) clearMissionEdit();
@@ -86,34 +86,34 @@ function MissionDialogBody(props: {
     <Dialog open onOpenChange={(next) => (next ? undefined : clearMissionEdit())}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{gt("Edit mission")}</DialogTitle>
+          <DialogTitle>{gt`Edit mission`}</DialogTitle>
           <DialogDescription>
-            {gt("The PM gets each change as a message, so its next turn knows.")}
+            {gt`The PM gets each change as a message, so its next turn knows.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>
           <div className="flex flex-col gap-3">
-            <Label htmlFor="pm-mission">{gt("Mission")}</Label>
+            <Label htmlFor="pm-mission">{gt`Mission`}</Label>
             <Textarea
               id="pm-mission"
               value={mission}
               onChange={(event) => setMission(event.target.value)}
             />
-            <Label htmlFor="pm-instructions">{gt("Standing instructions")}</Label>
+            <Label htmlFor="pm-instructions">{gt`Standing instructions`}</Label>
             <Textarea
               id="pm-instructions"
               value={instructions}
-              placeholder={gt("One per line.")}
+              placeholder={gt`One per line.`}
               onChange={(event) => setInstructions(event.target.value)}
             />
           </div>
         </DialogPanel>
         <DialogFooter>
           <Button variant="outline" onClick={() => clearMissionEdit()}>
-            {gt("Cancel")}
+            {gt`Cancel`}
           </Button>
           <Button disabled={saving} onClick={() => void save()}>
-            {gt("Save")}
+            {gt`Save`}
           </Button>
         </DialogFooter>
       </DialogPopup>

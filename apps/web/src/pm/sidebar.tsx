@@ -8,7 +8,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
 import { useNavigate, useRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   BriefcaseIcon,
   ChevronDownIcon,
@@ -54,7 +54,7 @@ function PmBadge(props: { readonly className?: string }) {
         props.className,
       )}
     >
-      {gt("PM", { $context: "badge for a project manager thread" })}
+      {gt({ context: "badge for a project manager thread" })`PM`}
     </span>
   );
 }
@@ -66,15 +66,15 @@ function PmCounts(props: { readonly summary: PmSummary }) {
     <span className="flex min-w-0 items-center gap-2 truncate text-2xs text-muted-foreground">
       <span className="inline-flex items-center gap-1">
         <ListChecksIcon aria-hidden className="size-3" />
-        {gt("{count, plural, one {# item} other {# items}}", { count: summary.openItems })}
+        {gt`${plural({ count: summary.openItems }, { one: part`${{ count: summary.openItems }} item`, other: part`${{ count: summary.openItems }} items` })}`}
       </span>
       <span className="inline-flex items-center gap-1">
         <MessageCircleQuestionIcon aria-hidden className="size-3" />
-        {gt("{count, plural, one {# ask} other {# asks}}", { count: summary.openAsks })}
+        {gt`${plural({ count: summary.openAsks }, { one: part`${{ count: summary.openAsks }} ask`, other: part`${{ count: summary.openAsks }} asks` })}`}
       </span>
       <span className="inline-flex items-center gap-1">
         <UsersRoundIcon aria-hidden className="size-3" />
-        {gt("{count, plural, one {# worker} other {# workers}}", { count: summary.workers })}
+        {gt`${plural({ count: summary.workers }, { one: part`${{ count: summary.workers }} worker`, other: part`${{ count: summary.workers }} workers` })}`}
       </span>
     </span>
   );
@@ -99,22 +99,19 @@ export function usePmRow(thread: SidebarThread, status: string) {
     ? null
     : summary.rowState === "blocked"
       ? {
-          label: gt("Blocked", { $context: "PM status" }),
+          label: gt({ context: "PM status" })`Blocked`,
           icon: "failed",
           className: "text-error-foreground",
         }
       : summary.rowState === "needs_you"
         ? {
-            label: gt("Needs you", { $context: "PM status" }),
+            label: gt({ context: "PM status" })`Needs you`,
             icon: "input",
             className: "text-warning-foreground",
           }
         : summary.rowState === "running"
           ? {
-              label: gt("{count} running", {
-                count: summary.runningWorkers,
-                $context: "PM status",
-              }),
+              label: gt({ context: "PM status" })`${{ count: summary.runningWorkers }} running`,
               icon: "working",
               className: "text-info-foreground",
             }
@@ -146,15 +143,7 @@ export function PmHoverRows(props: { readonly thread: SidebarThread }) {
       <div className="flex min-w-0 items-center gap-2">
         <ListChecksIcon aria-hidden className="size-3 shrink-0 text-muted-foreground" />
         <div className="min-w-0 truncate text-foreground/75">
-          {gt(
-            "{items, plural, one {# open work item} other {# open work items}} · {asks, plural, one {# ask} other {# asks}} · {workers, plural, one {# worker} other {# workers}} ({running} running)",
-            {
-              items: summary.openItems,
-              asks: summary.openAsks,
-              workers: summary.workers,
-              running: summary.runningWorkers,
-            },
-          )}
+          {gt`${plural({ items: summary.openItems }, { one: part`${{ items: summary.openItems }} open work item`, other: part`${{ items: summary.openItems }} open work items` })} · ${plural({ asks: summary.openAsks }, { one: part`${{ asks: summary.openAsks }} ask`, other: part`${{ asks: summary.openAsks }} asks` })} · ${plural({ workers: summary.workers }, { one: part`${{ workers: summary.workers }} worker`, other: part`${{ workers: summary.workers }} workers` })} (${{ running: summary.runningWorkers }} running)`}
         </div>
       </div>
     </>
@@ -167,17 +156,17 @@ function workerStatus(
 ): { readonly label: string; readonly className: string } {
   if (shell.hasPendingApprovals)
     return {
-      label: gt("Approval", { $context: "thread status: needs approval" }),
+      label: gt({ context: "thread status: needs approval" })`Approval`,
       className: "text-warning-foreground",
     };
   if (shell.hasPendingUserInput)
     return {
-      label: gt("Input", { $context: "thread status: needs user input" }),
+      label: gt({ context: "thread status: needs user input" })`Input`,
       className: "text-indigo-600 dark:text-indigo-300",
     };
   if (threadRuntimeIsActive(shell.runtime))
     return {
-      label: gt("Working", { $context: "thread status" }),
+      label: gt({ context: "thread status" })`Working`,
       className: "text-info-foreground",
     };
   return {
@@ -285,9 +274,7 @@ function PmWorkerList(props: { readonly pm: SidebarThread }) {
           <ChevronDownIcon aria-hidden className="size-3" />
         )}
         <UsersRoundIcon aria-hidden className="size-3 text-primary/80" />
-        {gt("{count, plural, one {# worker} other {# workers}}", {
-          count: workers.length + remote.length,
-        })}
+        {gt`${plural({ count: workers.length + remote.length }, { one: part`${{ count: workers.length + remote.length }} worker`, other: part`${{ count: workers.length + remote.length }} workers` })}`}
         {folded ? (
           <PmDotStack
             dots={pmDotStack([
@@ -366,26 +353,26 @@ function PmRemoteWorkerRow(props: {
   );
   const unreachable = worker.computer.lost === null && worker.computer.unreachableSince !== null;
   const off = worker.computer.lost !== null || unreachable;
-  const unreachableLabel = gt("Unreachable", {
-    $context: "worker status: its computer does not answer",
-  });
+  const unreachableLabel = gt({
+    context: "worker status: its computer does not answer",
+  })`Unreachable`;
   // Unreachable is said by the red computer name alone, so a narrow sidebar keeps the title.
   const status =
     worker.computer.lost !== null
       ? {
-          label: gt("Lost", { $context: "worker status: its computer's link is gone" }),
+          label: gt({ context: "worker status: its computer's link is gone" })`Lost`,
           className: "text-destructive-foreground",
         }
       : unreachable
         ? null
         : worker.state === "running"
           ? {
-              label: gt("Working", { $context: "thread status" }),
+              label: gt({ context: "thread status" })`Working`,
               className: "text-info-foreground",
             }
           : worker.state === "waiting"
             ? {
-                label: gt("Waiting", { $context: "worker status: waits for an answer" }),
+                label: gt({ context: "worker status: waits for an answer" })`Waiting`,
                 className: "text-warning-foreground",
               }
             : null;
@@ -449,7 +436,7 @@ export function PmNewButton(props: {
             data-sidebar-action-for={props.rowId}
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt("New PM in {project}", { project: props.group.displayName })}
+            aria-label={gt`New PM in ${{ project: props.group.displayName }}`}
             onClick={() =>
               void createPmAndOpen({
                 environmentId: project.environmentId,
@@ -463,7 +450,7 @@ export function PmNewButton(props: {
         <BriefcaseIcon />
       </TooltipTrigger>
       <TooltipPopup side="top">
-        {gt("New PM in {project}", { project: props.group.displayName })}
+        {gt`New PM in ${{ project: props.group.displayName }}`}
       </TooltipPopup>
     </Tooltip>
   );

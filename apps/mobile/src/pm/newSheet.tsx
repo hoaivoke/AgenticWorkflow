@@ -24,7 +24,7 @@ export function PmNewSheet() {
   );
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("New PM")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`New PM`} onClose={() => navigation.goBack()} />
       <ScreenContent>
         <ScrollView
           className="flex-1"
@@ -33,7 +33,7 @@ export function PmNewSheet() {
         >
           {projects.length === 0 ? (
             <Text className="pt-6 text-center text-sm text-foreground-muted">
-              {gt("No project here has project managers turned on.")}
+              {gt`No project here has project managers turned on.`}
             </Text>
           ) : (
             projects.map((project) => (

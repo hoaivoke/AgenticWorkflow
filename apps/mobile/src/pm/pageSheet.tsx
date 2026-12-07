@@ -37,7 +37,7 @@ export function PmPageSheet({ route }: StaticScreenProps<Target>) {
     void runPm(
       pmCommands.pageGet,
       { environmentId, input: { pageId } },
-      gt("Could not open the page"),
+      gt`Could not open the page`,
     ).then((loaded) => {
       if (cancelled) return;
       if (loaded === null) setFailed(true);
@@ -55,24 +55,24 @@ export function PmPageSheet({ route }: StaticScreenProps<Target>) {
     const sent = await runPm(
       pmCommands.pageAnswer,
       { environmentId, input: { pageId, answers: submit.answers as never } },
-      gt("Could not send your answers"),
+      gt`Could not send your answers`,
     );
     view.current?.injectJavaScript(
       pmPageResultScript(
         submit.requestId,
         sent !== null,
-        sent === null ? gt("Your answers were not sent.") : undefined,
+        sent === null ? gt`Your answers were not sent.` : undefined,
       ),
     );
   };
 
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={page?.title ?? gt("Live page")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={page?.title ?? gt`Live page`} onClose={() => navigation.goBack()} />
       {page === null ? (
         failed ? (
           <Text className="p-6 text-center text-sm text-foreground-muted">
-            {gt("This page could not be loaded.")}
+            {gt`This page could not be loaded.`}
           </Text>
         ) : null
       ) : (

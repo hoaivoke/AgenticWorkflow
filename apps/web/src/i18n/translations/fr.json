@@ -23140,12 +23140,12 @@
   "e7099a2abf7a2773": "tts synthèse vocale parler lecture à voix haute voix lecture Grok OpenRouter ElevenLabs",
   "52e0f47671903963": "Refreshing…",
   "4811262c294ce7d5": "Refresh models",
-  "c4af46f777fac597": "Could not refresh provider models",
-  "5e08dfd036e922f9": "The model refresh failed.",
-  "30bed35ad9cb30f4": "Exécuter en Swarm : un coordinateur qui lance des agents travailleurs",
-  "d68245491364fb3d": "Exécuter ce fil avec un agent unique, pas en Swarm",
-  "864286615ca27f64": "Raisonnement approfondi, planification sous plusieurs angles et vérifications rigoureuses",
-  "acbdfc0592be82f0": "Entretien interactif pour clarifier les exigences et les choix de conception",
-  "591333aa49ca6812": "Enregistrer une correction, une configuration ou un flux comme skill persistant",
-  "fd248bce747e95fb": "Pipelines"
+  "c456f3c0d86515be": "Could not refresh provider models",
+  "da1b4fb0940ecbba": "The model refresh failed.",
+  "62efb90b79b1fd6d": "Exécuter en Swarm : un coordinateur qui lance des agents travailleurs",
+  "61920ec3974ce200": "Exécuter ce fil avec un agent unique, pas en Swarm",
+  "c61ce5e02b279d2a": "Raisonnement approfondi, planification sous plusieurs angles et vérifications rigoureuses",
+  "bd4bdf441342d0b8": "Entretien interactif pour clarifier les exigences et les choix de conception",
+  "745531d67c0f83f0": "Enregistrer une correction, une configuration ou un flux comme skill persistant",
+  "30cfb4875e1e5b7a": "Pipelines"
 }

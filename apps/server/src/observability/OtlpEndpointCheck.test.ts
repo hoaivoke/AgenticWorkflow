@@ -86,6 +86,7 @@ describe("OtlpEndpointCheck", () => {
       200,
       { otlpTracesUrl: "https://collector.example.com/v1/traces" },
       undefined,
+      {},
       true,
     );
     return Effect.gen(function* () {

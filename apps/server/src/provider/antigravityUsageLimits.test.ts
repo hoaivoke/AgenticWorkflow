@@ -8,6 +8,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -20,6 +21,24 @@ import {
   parseAntigravityCliUsage,
   readWindowsCliCredential,
 } from "./antigravityUsageLimits.ts";
+
+const agyHandle = (pid: number, stdout: Stream.Stream<Uint8Array>, code: number) => {
+  const exitCode = Effect.succeed(ChildProcessSpawner.ExitCode(code));
+  return ChildProcessSpawner.makeHandle({
+    pid: ChildProcessSpawner.ProcessId(pid),
+    exitCode,
+    exitStatus: Effect.map(exitCode, (value) => ({ _tag: "Exited", code: value })),
+    isRunning: Effect.succeed(false),
+    kill: () => Effect.void,
+    unref: Effect.succeed(Effect.void),
+    stdin: Sink.drain,
+    stdout,
+    stderr: Stream.empty,
+    all: Stream.empty,
+    getInputFd: () => Sink.drain,
+    getOutputFd: () => Stream.empty,
+  });
+};
 
 const summary = {
   groups: [
@@ -860,11 +879,7 @@ describe("antigravity CLI usage probe", () => {
       const spawner = ChildProcessSpawner.make(() =>
         Effect.sync(() => {
           spawns += 1;
-          return ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(101),
-            stdout: Stream.make(new TextEncoder().encode(sampleOutput)),
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
-          });
+          return agyHandle(101, Stream.make(new TextEncoder().encode(sampleOutput)), 0);
         }),
       );
       const usage = yield* makeAntigravityCliUsageProbe({
@@ -916,13 +931,7 @@ describe("antigravity CLI usage probe", () => {
   it.effect("returns probeFailed when agy exits non-zero", () =>
     Effect.gen(function* () {
       const spawner = ChildProcessSpawner.make(() =>
-        Effect.succeed(
-          ChildProcessSpawner.makeHandle({
-            pid: ChildProcessSpawner.ProcessId(102),
-            stdout: Stream.empty,
-            exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(1)),
-          }),
-        ),
+        Effect.succeed(agyHandle(102, Stream.empty, 1)),
       );
       const usage = yield* makeAntigravityCliUsageProbe({
         authMethod: "oauth-personal",

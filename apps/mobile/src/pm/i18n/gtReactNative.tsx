@@ -2,17 +2,17 @@
 // them), so every string they show says PM3code where upstream's says T3 Code. PM files import the real one.
 import { pmAppName } from "@t3tools/pm/identity";
 import {
-  createRenderPipeline,
   Currency,
   DateTime,
-  gtFallback as realGtFallback,
+  mFallback as realMFallback,
   Num,
   RelativeTime,
   T as RealT,
   useGT as useUpstreamGT,
   useMessages as useUpstreamMessages,
   Var,
-  type RenderPreparedT,
+  type GT,
+  type GTOptions,
 } from "gt-react-native";
 import { cloneElement, isValidElement, type ComponentProps, type ReactNode } from "react";
 
@@ -37,48 +37,42 @@ export function pmAppNameChildren(node: ReactNode): ReactNode {
     : cloneElement(node, undefined, rewritten);
 }
 
-// GT's own pipeline, with the public variable components standing in for its internal twins.
-const { renderPreparedT } = createRenderPipeline({
-  Currency,
-  GtInternalCurrency: Currency,
-  DateTime,
-  GtInternalDateTime: DateTime,
-  Num,
-  GtInternalNum: Num,
-  RelativeTime,
-  GtInternalRelativeTime: RelativeTime,
-  Var,
-  GtInternalVar: Var,
-});
 // Rewrites what T renders, so the source keeps its translation key in every language.
-const renderPmPreparedT: RenderPreparedT = (params) => pmAppNameChildren(renderPreparedT(params));
-
 export function T(props: ComponentProps<typeof RealT>) {
-  return <RealT {...props} _renderPreparedT={renderPmPreparedT} />;
+  return pmAppNameChildren(RealT(props));
 }
 T._gtt = RealT._gtt;
 
+const isTemplate = (value: unknown): value is TemplateStringsArray =>
+  Array.isArray(value) && "raw" in value;
+
 // Hooks the React Compiler memoizes, so callers keep a stable function as upstream's do.
-export function useGT(
-  messages?: Parameters<typeof useUpstreamGT>[0],
-): ReturnType<typeof useUpstreamGT> {
-  const gt = useUpstreamGT(messages);
-  return (message, options) => pmAppName(gt(message, options));
+// Builds can rewrite gt`...` to gt({ $_hash })`...` or gt({ $_hash, $_tree }, values), so every
+// shape passes through and only the text it returns changes.
+export function useGT(): GT {
+  const gt = useUpstreamGT() as unknown as (...args: unknown[]) => unknown;
+  const finish = (text: unknown) => (typeof text === "string" ? pmAppName(text) : text);
+  return ((first: TemplateStringsArray | GTOptions, ...rest: unknown[]) => {
+    const result = gt(first, ...rest);
+    if (isTemplate(first) || typeof result !== "function") return finish(result);
+    return (strings: TemplateStringsArray, ...holes: unknown[]) =>
+      finish((result as (...args: unknown[]) => unknown)(strings, ...holes));
+  }) as GT;
 }
 
-export function useMessages(
-  messages?: Parameters<typeof useUpstreamMessages>[0],
-): ReturnType<typeof useUpstreamMessages> {
-  const resolve = useUpstreamMessages(messages);
+export function useMessages(): ReturnType<typeof useUpstreamMessages> {
+  const resolve = useUpstreamMessages();
   const pmResolve = (
     message: Parameters<typeof resolve>[0],
-    options?: Parameters<typeof resolve>[1],
+    values?: Parameters<typeof resolve>[1],
   ) => {
-    const resolved = resolve(message, options);
+    const resolved = resolve(message, values);
     return typeof resolved === "string" ? pmAppName(resolved) : resolved;
   };
   return pmResolve as typeof resolve;
 }
 
-export const gtFallback: typeof realGtFallback = (message, options) =>
-  pmAppName(realGtFallback(message, options));
+export const mFallback = ((message, values) => {
+  const text = realMFallback(message, values);
+  return typeof text === "string" ? pmAppName(text) : text;
+}) as typeof realMFallback;

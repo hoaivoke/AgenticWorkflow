@@ -13,7 +13,7 @@ import {
   type PmInboxRow,
 } from "@t3tools/pm/client";
 import { useAtomValue } from "@effect/atom-react";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import { type KeyboardEvent, type ReactNode, useState } from "react";
 
 import { toastManager } from "../components/ui/toast";
@@ -182,10 +182,10 @@ function InboxSurface(props: {
   const archiveAll = canOperate ? inbox.archiveAll : null;
   const moreParts = [
     hidden.pings > 0
-      ? gt("{count, plural, one {# more ping} other {# more pings}}", { count: hidden.pings })
+      ? gt`${plural({ count: hidden.pings }, { one: part`${{ count: hidden.pings }} more ping`, other: part`${{ count: hidden.pings }} more pings` })}`
       : null,
-    hidden.blocked > 0 ? gt("{count} more blocked", { count: hidden.blocked }) : null,
-    hidden.done > 0 ? gt("{count} more done", { count: hidden.done }) : null,
+    hidden.blocked > 0 ? gt`${{ count: hidden.blocked }} more blocked` : null,
+    hidden.done > 0 ? gt`${{ count: hidden.done }} more done` : null,
   ].filter((part): part is string => part !== null);
 
   return (
@@ -194,7 +194,7 @@ function InboxSurface(props: {
       data-pm-inbox-rows={inbox.rows.length > 0 ? inbox.rows.length : undefined}
       // Focus here must not expand the phone composer: it would shift the Inbox mid-tap.
       data-chat-composer-collapsed-controls="true"
-      aria-label={gt("Inbox")}
+      aria-label={gt`Inbox`}
       tabIndex={-1}
       onKeyDown={onKeyDown}
       onFocus={(event) => {
@@ -244,7 +244,7 @@ function InboxSurface(props: {
                   onClick={() => setShowAll(!showAll)}
                   className="truncate ps-5.75 text-start text-muted-foreground hover:text-foreground"
                 >
-                  {showAll ? gt("Show fewer") : moreParts.join(" · ")}
+                  {showAll ? gt`Show fewer` : moreParts.join(" · ")}
                 </button>
               ) : null}
               {inbox.rows.length > limit ? <span className="min-w-2 flex-1" /> : null}
@@ -261,7 +261,7 @@ function InboxSurface(props: {
             <div className="mt-[3px] flex min-w-0 items-center gap-2 rounded-lg border border-foreground/8 bg-foreground/4 px-2 py-1.25">
               <InboxIcon name="archive" className="size-[13px] shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate text-foreground">
-                {gt("Archived {count}", { count: undo.count })}
+                {gt`Archived ${{ count: undo.count }}`}
               </span>
               <button
                 type="button"
@@ -271,11 +271,11 @@ function InboxSurface(props: {
                 }}
                 className="shrink-0 rounded-md border border-foreground/12 bg-foreground/6 px-2 py-0.5 font-medium text-foreground hover:bg-foreground/12"
               >
-                {gt("Undo")}
+                {gt`Undo`}
               </button>
               <button
                 type="button"
-                aria-label={gt("Dismiss")}
+                aria-label={gt`Dismiss`}
                 onClick={() => setUndo(null)}
                 className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-foreground/8 hover:text-foreground"
               >
@@ -288,7 +288,7 @@ function InboxSurface(props: {
               foldKey={`dock-snoozed:${key}`}
               icon="moon"
               iconClassName="pm-card-muted"
-              label={gt("Snoozed")}
+              label={gt`Snoozed`}
               count={inbox.snoozed.length}
             >
               {inbox.snoozed.map((row) => (
@@ -301,23 +301,23 @@ function InboxSurface(props: {
               foldKey={`dock-recent:${key}`}
               icon="circleCheck"
               iconClassName={GREEN}
-              label={gt("Recent", {
-                $context: "Inbox drawer of finished work and answered questions",
-              })}
+              label={gt({
+                context: "Inbox drawer of finished work and answered questions",
+              })`Recent`}
               count={inbox.recent.length}
               action={
                 canOperate ? (
                   <Tooltip>
                     <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
                       <QuietButton
-                        label={gt("Archive all, {count}", { count: inbox.recent.length })}
+                        label={gt`Archive all, ${{ count: inbox.recent.length }}`}
                         onClick={() => void archiveRecent(target, inbox.recent).then(onUndo)}
                         size="drawer"
                       >
-                        {gt("Archive all")}
+                        {gt`Archive all`}
                       </QuietButton>
                     </TooltipTrigger>
-                    <TooltipPopup side="top">{gt("Archive all recent items")}</TooltipPopup>
+                    <TooltipPopup side="top">{gt`Archive all recent items`}</TooltipPopup>
                   </Tooltip>
                 ) : null
               }
@@ -376,10 +376,10 @@ function InboxHeader(props: {
             }
           >
             <InboxIcon name="inbox" className="size-3.5 text-foreground/85" />
-            {gt("Inbox")}
+            {gt`Inbox`}
           </TooltipTrigger>
           <TooltipPopup side="top">
-            {gt("Session Inbox")}
+            {gt`Session Inbox`}
             {shortcut ? <span className="ms-2 text-muted-foreground">{shortcut}</span> : null}
           </TooltipPopup>
         </Tooltip>
@@ -388,11 +388,10 @@ function InboxHeader(props: {
             icon="circleDot"
             className={PINK}
             count={counts.pings}
-            word={gt("{count, plural, one {ping} other {pings}}", {
-              count: counts.pings,
-              $context: "Inbox count word after its number",
-            })}
-            tooltip={gt("Open Pings in Work")}
+            word={gt({
+              context: "Inbox count word after its number",
+            })`${plural({ count: counts.pings }, { one: "ping", other: "pings" })}`}
+            tooltip={gt`Open Pings in Work`}
             onClick={() => openWorkGroup(props.target, "needs_you")}
           />
         ) : null}
@@ -401,8 +400,8 @@ function InboxHeader(props: {
             icon="circleMinusFilled"
             className={RED}
             count={counts.blocked}
-            word={gt("blocked", { $context: "Inbox count word after its number" })}
-            tooltip={gt("Open Blocked in Work")}
+            word={gt({ context: "Inbox count word after its number" })`blocked`}
+            tooltip={gt`Open Blocked in Work`}
             onClick={() => openWorkGroup(props.target, "blocked")}
           />
         ) : null}
@@ -411,13 +410,13 @@ function InboxHeader(props: {
             icon="circleHalf"
             className={AMBER}
             count={counts.inProgress}
-            word={gt("in progress", { $context: "Inbox count word after its number" })}
-            tooltip={gt("Open In progress in Work")}
+            word={gt({ context: "Inbox count word after its number" })`in progress`}
+            tooltip={gt`Open In progress in Work`}
             onClick={() => openWorkGroup(props.target, "in_progress")}
           />
         ) : null}
         {nothing ? (
-          <span className="truncate text-muted-foreground">{gt("Nothing in progress")}</span>
+          <span className="truncate text-muted-foreground">{gt`Nothing in progress`}</span>
         ) : null}
       </div>
       <span className="min-w-2 flex-1" />
@@ -425,7 +424,7 @@ function InboxHeader(props: {
         <button
           type="button"
           aria-expanded={!props.folded}
-          aria-label={props.folded ? gt("Show the Inbox") : gt("Fold the Inbox")}
+          aria-label={props.folded ? gt`Show the Inbox` : gt`Fold the Inbox`}
           onClick={(event) => {
             event.stopPropagation();
             props.onFold();
@@ -488,8 +487,12 @@ function ArchiveAll(props: {
   const pages = props.archiveAll.pageIds.length;
   const todos = props.archiveAll.askNos.length;
   const summary = [
-    pages > 0 ? gt("{count, plural, one {# page} other {# pages}}", { count: pages }) : null,
-    todos > 0 ? gt("{count, plural, one {# to-do} other {# to-dos}}", { count: todos }) : null,
+    pages > 0
+      ? gt`${plural({ count: pages }, { one: part`${{ count: pages }} page`, other: part`${{ count: pages }} pages` })}`
+      : null,
+    todos > 0
+      ? gt`${plural({ count: todos }, { one: part`${{ count: todos }} to-do`, other: part`${{ count: todos }} to-dos` })}`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -506,15 +509,15 @@ function ArchiveAll(props: {
       <Tooltip>
         <TooltipTrigger render={<span className="inline-flex shrink-0" />}>
           <QuietButton
-            label={gt("Archive all, {count}", { count: pages + todos })}
+            label={gt`Archive all, ${{ count: pages + todos }}`}
             onClick={props.onArchive}
             size="footer"
           >
-            {gt("Archive all")}
+            {gt`Archive all`}
             <CountBadge count={pages + todos} />
           </QuietButton>
         </TooltipTrigger>
-        <TooltipPopup side="top">{gt("Archive all pages and plain to-dos")}</TooltipPopup>
+        <TooltipPopup side="top">{gt`Archive all pages and plain to-dos`}</TooltipPopup>
       </Tooltip>
     </>
   );
@@ -577,7 +580,7 @@ function HandledRow(props: { readonly row: PmInboxHandled; readonly now: number 
         if (row.messageId === null || !showMessageInChat(row.messageId))
           toastManager.add({
             type: "info",
-            title: gt("That turn isn't loaded in this chat any more."),
+            title: gt`That turn isn't loaded in this chat any more.`,
           });
       }}
       className="flex w-full min-w-0 cursor-default items-center gap-2.5 rounded-lg px-2 py-1.25 text-start opacity-72 hover:bg-foreground/4"

@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { part, plural, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
   CalendarClockIcon,
@@ -93,7 +93,7 @@ function PmManagerSection(props: {
         props.threadRef,
         props.detail,
         { mission, instructions },
-        gt("Could not save the mission"),
+        gt`Could not save the mission`,
       )
     )
       setEditing(false);
@@ -104,13 +104,13 @@ function PmManagerSection(props: {
   return (
     <ThreadDetailsSection
       headingId="pm-manager"
-      title={gt("Project manager")}
+      title={gt`Project manager`}
       actions={
         editing ? null : (
           <Button
             size="icon-xs"
             variant="ghost-muted"
-            aria-label={gt("Edit mission and instructions")}
+            aria-label={gt`Edit mission and instructions`}
             onClick={startEditing}
           >
             <PencilIcon />
@@ -122,7 +122,7 @@ function PmManagerSection(props: {
         {editing ? (
           <>
             <label className="text-muted-foreground text-xs" htmlFor="pm-detail-mission">
-              {gt("Mission")}
+              {gt`Mission`}
             </label>
             <Textarea
               id="pm-detail-mission"
@@ -130,42 +130,37 @@ function PmManagerSection(props: {
               onChange={(event) => setMission(event.target.value)}
             />
             <label className="text-muted-foreground text-xs" htmlFor="pm-detail-instructions">
-              {gt("Standing instructions")}
+              {gt`Standing instructions`}
             </label>
             <Textarea
               id="pm-detail-instructions"
               value={instructions}
-              placeholder={gt("One per line.")}
+              placeholder={gt`One per line.`}
               onChange={(event) => setInstructions(event.target.value)}
             />
             <div className="flex justify-end gap-2">
               <Button size="compact" variant="outline" onClick={() => setEditing(false)}>
-                {gt("Cancel")}
+                {gt`Cancel`}
               </Button>
               <Button size="compact" onClick={() => void save()}>
-                {gt("Save")}
+                {gt`Save`}
               </Button>
             </div>
           </>
         ) : (
           <>
             <div>
-              <div className="text-muted-foreground text-xs">{gt("Mission")}</div>
+              <div className="text-muted-foreground text-xs">{gt`Mission`}</div>
               {props.detail.mission.length > 0 ? (
                 <div className="text-foreground/90">{props.detail.mission}</div>
               ) : (
                 <div className="text-muted-foreground">
-                  {gt("No mission yet. The PM sets it once it knows the brief.")}
+                  {gt`No mission yet. The PM sets it once it knows the brief.`}
                 </div>
               )}
             </div>
             <div className="text-muted-foreground text-xs">
-              {gt(
-                "{count, plural, =0 {No standing instructions} one {# standing instruction} other {# standing instructions}}",
-                {
-                  count: instructionLines.length,
-                },
-              )}
+              {gt`${plural({ count: instructionLines.length }, { "=0": "No standing instructions", one: part`${{ count: instructionLines.length }} standing instruction`, other: part`${{ count: instructionLines.length }} standing instructions` })}`}
             </div>
             {instructionLines.length > 0 ? (
               <ul className="list-disc ps-5 text-foreground/80 text-xs">
@@ -192,10 +187,9 @@ function useResumeLabel() {
   const gt = useGT();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
   return (resetAt: string) =>
-    gt("Resumes after {time}", {
-      time: formatShortTimestamp(resetAt, timestampFormat),
-      $context: "a worker paused at a usage limit carries on after this time",
-    });
+    gt({
+      context: "a worker paused at a usage limit carries on after this time",
+    })`Resumes after ${{ time: formatShortTimestamp(resetAt, timestampFormat) }}`;
 }
 
 // Ghostex's group icons (circle-dot, circle-minus, pause, circle-half, circle-check, circle-dashed,
@@ -217,14 +211,14 @@ const STATUS_LOOK: Record<
 function usePmStatusLabels() {
   const gt = useGT();
   return {
-    needs_you: gt("Needs you", { $context: "PM work item group" }),
-    blocked: gt("Blocked", { $context: "PM work item group" }),
-    in_progress: gt("In progress", { $context: "PM work item group" }),
-    not_worked_on: gt("Not being worked on", { $context: "PM work item group" }),
-    waiting: gt("Waiting", { $context: "PM work item group" }),
-    later: gt("Later", { $context: "PM work item group" }),
-    done: gt("Done", { $context: "PM work item group" }),
-    dropped: gt("Dropped", { $context: "PM work item group" }),
+    needs_you: gt({ context: "PM work item group" })`Needs you`,
+    blocked: gt({ context: "PM work item group" })`Blocked`,
+    in_progress: gt({ context: "PM work item group" })`In progress`,
+    not_worked_on: gt({ context: "PM work item group" })`Not being worked on`,
+    waiting: gt({ context: "PM work item group" })`Waiting`,
+    later: gt({ context: "PM work item group" })`Later`,
+    done: gt({ context: "PM work item group" })`Done`,
+    dropped: gt({ context: "PM work item group" })`Dropped`,
   } as const;
 }
 
@@ -242,16 +236,12 @@ function PmWorkItemsSection(props: {
   return (
     <ThreadDetailsSection
       headingId="pm-work-items"
-      title={gt("Work items")}
-      actions={
-        <span className="text-muted-foreground text-xs">{gt("{count} open", { count: open })}</span>
-      }
+      title={gt`Work items`}
+      actions={<span className="text-muted-foreground text-xs">{gt`${{ count: open }} open`}</span>}
     >
       <div className="flex flex-col px-1" data-pm-work-items="">
         {groups.length === 0 ? (
-          <div className="px-1.5 py-1 text-muted-foreground text-xs">
-            {gt("No work items yet.")}
-          </div>
+          <div className="px-1.5 py-1 text-muted-foreground text-xs">{gt`No work items yet.`}</div>
         ) : (
           groups.map((group) => (
             <PmItemGroupView
@@ -339,9 +329,8 @@ function PmItemCard(props: {
   const waitWords = (wait: (typeof openWaits)[number]) => {
     const target = pmWaitTarget(wait, props.detail.items);
     if (target.kind === "text") return target.text;
-    if (target.kind === "answer")
-      return gt("your answer", { $context: "what a work item waits on" });
-    return target.title ?? gt("another item", { $context: "what a work item waits on" });
+    if (target.kind === "answer") return gt({ context: "what a work item waits on" })`your answer`;
+    return target.title ?? gt({ context: "what a work item waits on" })`another item`;
   };
   // As in Ghostex, a row under Waiting says what it waits on, without repeating "Waiting on".
   const waitsLine =
@@ -376,11 +365,11 @@ function PmItemCard(props: {
             </span>
           )}
           {steps.length > 0 ? (
-            <span>{gt("{done} of {total} steps", { done: doneSteps, total: steps.length })}</span>
+            <span>{gt`${{ done: doneSteps }} of ${{ total: steps.length }} steps`}</span>
           ) : null}
           {asks.length > 0 ? (
             <span className="text-warning-foreground">
-              {gt("{count, plural, one {# for you} other {# for you}}", { count: asks.length })}
+              {gt`${plural({ count: asks.length }, { one: part`${{ count: asks.length }} for you`, other: part`${{ count: asks.length }} for you` })}`}
             </span>
           ) : null}
           {links.map((link) => (
@@ -392,7 +381,7 @@ function PmItemCard(props: {
               className="underline-offset-2 hover:underline"
             >
               {link.title ??
-                (link.kind === "pr" ? gt("PR") : link.kind === "issue" ? gt("Issue") : gt("Link"))}
+                (link.kind === "pr" ? gt`PR` : link.kind === "issue" ? gt`Issue` : gt`Link`)}
             </a>
           ))}
         </div>
@@ -412,7 +401,7 @@ function PmItemCard(props: {
           {waitsLine === null
             ? openWaits.map((wait) => (
                 <div key={wait.number} className="text-muted-foreground">
-                  {gt("Waiting on {target}", { target: waitWords(wait) })}
+                  {gt`Waiting on ${{ target: waitWords(wait) }}`}
                 </div>
               ))
             : null}
@@ -451,14 +440,14 @@ function PmWorkersSection(props: {
     worker.limitResetAt
       ? resumeLabel(worker.limitResetAt)
       : worker.state === "running"
-        ? gt("Working", { $context: "thread status" })
+        ? gt({ context: "thread status" })`Working`
         : worker.state === "waiting"
-          ? gt("Waiting for your answer")
-          : gt("Idle", { $context: "thread status" });
+          ? gt`Waiting for your answer`
+          : gt({ context: "thread status" })`Idle`;
   return (
     <ThreadDetailsSection
       headingId="pm-workers"
-      title={gt("Workers")}
+      title={gt`Workers`}
       actions={<span className="text-muted-foreground text-xs">{workers.length}</span>}
     >
       <div className="flex flex-col px-1">
@@ -525,11 +514,11 @@ function PmWorkerDetailRow(props: {
         <span className="block truncate text-muted-foreground text-xs">
           {[
             worker.itemNo === null ? null : `W${worker.itemNo}`,
-            computer === null ? null : gt("On {computer}", { computer: computer.label }),
+            computer === null ? null : gt`On ${{ computer: computer.label }}`,
             off
               ? computer?.lost !== null
-                ? gt("Lost", { $context: "worker status: its computer's link is gone" })
-                : gt("Unreachable", { $context: "worker status: its computer does not answer" })
+                ? gt({ context: "worker status: its computer's link is gone" })`Lost`
+                : gt({ context: "worker status: its computer does not answer" })`Unreachable`
               : props.stateLabel,
             worker.lastReportLine,
           ]
@@ -560,7 +549,7 @@ function PmMemorySection(props: {
     const saved = await runPmCommand(
       pmCommands.remember,
       { environmentId, input: { pm: threadId, text } },
-      gt("Could not save the memory note"),
+      gt`Could not save the memory note`,
     );
     if (saved !== null) {
       setDraft("");
@@ -573,19 +562,19 @@ function PmMemorySection(props: {
     const saved = await runPmCommand(
       pmCommands.editMemory,
       { environmentId, input: { pm: threadId, number, text } },
-      gt("Could not save the memory note"),
+      gt`Could not save the memory note`,
     );
     if (saved !== null) setEditing(null);
   };
   return (
     <ThreadDetailsSection
       headingId="pm-memory"
-      title={gt("Memory")}
+      title={gt`Memory`}
       actions={
         <Button
           size="icon-xs"
           variant="ghost-muted"
-          aria-label={gt("Add a memory note")}
+          aria-label={gt`Add a memory note`}
           onClick={() => setAdding(true)}
         >
           <PlusIcon />
@@ -594,7 +583,7 @@ function PmMemorySection(props: {
     >
       <div className="flex flex-col gap-1 px-2.5 text-xs">
         {props.detail.memory.length === 0 && !adding ? (
-          <div className="text-muted-foreground">{gt("No memory notes yet.")}</div>
+          <div className="text-muted-foreground">{gt`No memory notes yet.`}</div>
         ) : null}
         {props.detail.memory.map((note) =>
           editing === note.number ? (
@@ -609,7 +598,7 @@ function PmMemorySection(props: {
               <Input
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                aria-label={gt("Memory note")}
+                aria-label={gt`Memory note`}
               />
             </form>
           ) : (
@@ -620,7 +609,7 @@ function PmMemorySection(props: {
                 <Button
                   size="icon-micro"
                   variant="ghost-muted"
-                  aria-label={gt("Edit memory note {number}", { number: note.number })}
+                  aria-label={gt`Edit memory note ${{ number: note.number }}`}
                   onClick={() => {
                     setDraft(note.text);
                     setEditing(note.number);
@@ -631,12 +620,12 @@ function PmMemorySection(props: {
                 <Button
                   size="icon-micro"
                   variant="ghost-destructive"
-                  aria-label={gt("Delete memory note {number}", { number: note.number })}
+                  aria-label={gt`Delete memory note ${{ number: note.number }}`}
                   onClick={() =>
                     void runPmCommand(
                       pmCommands.forget,
                       { environmentId, input: { pm: threadId, number: note.number } },
-                      gt("Could not delete the memory note"),
+                      gt`Could not delete the memory note`,
                     )
                   }
                 >
@@ -656,9 +645,9 @@ function PmMemorySection(props: {
             <Input
               autoFocus
               value={draft}
-              placeholder={gt("A one-line note the PM keeps")}
+              placeholder={gt`A one-line note the PM keeps`}
               onChange={(event) => setDraft(event.target.value)}
-              aria-label={gt("New memory note")}
+              aria-label={gt`New memory note`}
             />
           </form>
         ) : null}

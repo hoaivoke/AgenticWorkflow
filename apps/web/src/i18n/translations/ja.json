@@ -22019,12 +22019,12 @@
   "e7099a2abf7a2773": "tts 音声合成 読み上げ 音声 再生 Grok OpenRouter ElevenLabs",
   "52e0f47671903963": "Refreshing…",
   "4811262c294ce7d5": "Refresh models",
-  "c4af46f777fac597": "Could not refresh provider models",
-  "5e08dfd036e922f9": "The model refresh failed.",
-  "30bed35ad9cb30f4": "Swarmとして実行: ワーカーエージェントを起動するコーディネーター",
-  "d68245491364fb3d": "このスレッドをSwarmではなく1つのエージェントで実行",
-  "864286615ca27f64": "深い推論、多角的な計画、厳密なチェック",
-  "acbdfc0592be82f0": "要件と設計上の選択を固めるための対話形式のインタビュー",
-  "591333aa49ca6812": "修正、セットアップ、ワークフローを永続的なスキルとして保存",
-  "fd248bce747e95fb": "パイプライン"
+  "c456f3c0d86515be": "Could not refresh provider models",
+  "da1b4fb0940ecbba": "The model refresh failed.",
+  "62efb90b79b1fd6d": "Swarmとして実行: ワーカーエージェントを起動するコーディネーター",
+  "61920ec3974ce200": "このスレッドをSwarmではなく1つのエージェントで実行",
+  "c61ce5e02b279d2a": "深い推論、多角的な計画、厳密なチェック",
+  "bd4bdf441342d0b8": "要件と設計上の選択を固めるための対話形式のインタビュー",
+  "745531d67c0f83f0": "修正、セットアップ、ワークフローを永続的なスキルとして保存",
+  "30cfb4875e1e5b7a": "パイプライン"
 }

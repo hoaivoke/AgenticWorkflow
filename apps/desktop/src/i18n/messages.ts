@@ -14,8 +14,10 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 export { onLocaleChange } from "gt-i18n";
 
 // t3code-pm: PM3code where upstream's copy says T3 Code
-export const m = (...args: Parameters<typeof gtMessage>): string =>
-  pmBundleAppName(gtMessage(...args));
+export const m = ((message, values) => {
+  const text = gtMessage(message, values);
+  return typeof text === "string" ? pmBundleAppName(text) : text;
+}) as typeof gtMessage;
 
 const DEFAULT_LOCALE = "en";
 

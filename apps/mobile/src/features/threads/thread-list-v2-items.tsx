@@ -1938,7 +1938,11 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
         }
       />
       {/* t3code-pm: */}
-      <PmRowCounts thread={thread} inset={titleTextInset} onSelectThread={onSelectThread} />
+      <PmRowCounts
+        thread={thread}
+        inset={threadRowTitleTextInset(rowItemContent, rowLayout)}
+        onSelectThread={onSelectThread}
+      />
     </>
   );
 
@@ -2537,6 +2541,20 @@ const isTextItem = (token: SidebarRowToken) =>
 const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;
 
 /** The lines of a thread card, laid out as `layout` says. */
+// Lines under the title start where the title text does.
+function threadRowTitleTextInset(content: ThreadRowItemContent, layout: SidebarRowLayout): number {
+  const titleLine =
+    VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
+  return layout[titleLine]
+    .slice(
+      0,
+      layout[titleLine].findIndex((token) => token.id === "title"),
+    )
+    .some((token) => token.id === "projectIcon" && content.project)
+    ? content.metrics.projectIconSize + 8
+    : 0;
+}
+
 export function ThreadRowLines(props: {
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
@@ -2586,15 +2604,7 @@ export function ThreadRowLines(props: {
   );
   const trailing = slotTime ? itemNode(slotTime, titleLine === "top") : timeShown ? null : status;
   const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
-  // Lines under the title start where the title text does.
-  const titleTextInset = layout[titleLine]
-    .slice(
-      0,
-      layout[titleLine].findIndex((token) => token.id === "title"),
-    )
-    .some((token) => token.id === "projectIcon" && content.project)
-    ? metrics.projectIconSize + 8
-    : 0;
+  const titleTextInset = threadRowTitleTextInset(content, layout);
   const renderItems = (tokens: ReadonlyArray<SidebarRowToken>, onTitleLine: boolean) =>
     tokens.map((token) => {
       const node = itemNode(token, onTitleLine);

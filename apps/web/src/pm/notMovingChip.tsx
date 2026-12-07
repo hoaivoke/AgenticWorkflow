@@ -12,10 +12,10 @@ export function PmNotMovingChip() {
           <span className="inline-flex shrink-0 items-center rounded-full border border-destructive/35 bg-destructive/10 px-1.5 text-2xs text-destructive leading-4" />
         }
       >
-        {gt("Not moving")}
+        {gt`Not moving`}
       </TooltipTrigger>
       <TooltipPopup side="top">
-        {gt("No progress for a while, even after Agent Space nudged it")}
+        {gt`No progress for a while, even after Agent Space nudged it`}
       </TooltipPopup>
     </Tooltip>
   );

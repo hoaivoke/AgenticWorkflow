@@ -38,7 +38,7 @@ export function PmSheet({ route }: StaticScreenProps<Target>) {
   const [tab, setTab] = useState<PmSheetTab>("work");
   return (
     <View collapsable={false} className="flex-1 bg-sheet">
-      <SheetHeader title={gt("Project manager")} onClose={() => navigation.goBack()} />
+      <SheetHeader title={gt`Project manager`} onClose={() => navigation.goBack()} />
       <ScreenContent>
         <View className="px-5 pb-3">
           <SegmentedControl
@@ -47,10 +47,10 @@ export function PmSheet({ route }: StaticScreenProps<Target>) {
             selected={tab}
             onSelect={setTab}
             options={[
-              { value: "work", label: gt("Work") },
-              { value: "workers", label: gt("Workers") },
-              { value: "goal", label: gt("Goal") },
-              { value: "memory", label: gt("Memory") },
+              { value: "work", label: gt`Work` },
+              { value: "workers", label: gt`Workers` },
+              { value: "goal", label: gt`Goal` },
+              { value: "memory", label: gt`Memory` },
             ]}
           />
         </View>
@@ -90,20 +90,20 @@ function WorkTab(props: { readonly detail: PmThreadDetail }) {
   const gt = useGT();
   const [folds, setFolds] = useState<ReadonlyMap<PmShownItemStatus, boolean>>(new Map());
   const labels: Record<PmShownItemStatus, string> = {
-    needs_you: gt("Needs you", { $context: "PM work item group" }),
-    blocked: gt("Blocked", { $context: "PM work item group" }),
-    in_progress: gt("In progress", { $context: "PM work item group" }),
-    not_worked_on: gt("Not being worked on", { $context: "PM work item group" }),
-    waiting: gt("Waiting", { $context: "PM work item group" }),
-    later: gt("Later", { $context: "PM work item group" }),
-    done: gt("Done", { $context: "PM work item group" }),
-    dropped: gt("Dropped", { $context: "PM work item group" }),
+    needs_you: gt({ context: "PM work item group" })`Needs you`,
+    blocked: gt({ context: "PM work item group" })`Blocked`,
+    in_progress: gt({ context: "PM work item group" })`In progress`,
+    not_worked_on: gt({ context: "PM work item group" })`Not being worked on`,
+    waiting: gt({ context: "PM work item group" })`Waiting`,
+    later: gt({ context: "PM work item group" })`Later`,
+    done: gt({ context: "PM work item group" })`Done`,
+    dropped: gt({ context: "PM work item group" })`Dropped`,
   };
   const groups = pmItemGroups(props.detail.items);
   if (groups.length === 0)
     return (
       <Text className="pt-6 text-center text-sm text-foreground-muted">
-        {gt("No work items yet.")}
+        {gt`No work items yet.`}
       </Text>
     );
   return groups.map((group) => {
@@ -146,10 +146,7 @@ function ItemCard(props: { readonly item: PmItem }) {
       ) : null}
       {steps.length > 0 ? (
         <Text className="text-xs text-foreground-muted">
-          {gt("{done} of {total} steps", {
-            done: steps.filter((step) => step.done).length,
-            total: steps.length,
-          })}
+          {gt`${{ done: steps.filter((step) => step.done).length }} of ${{ total: steps.length }} steps`}
         </Text>
       ) : null}
     </View>
@@ -166,9 +163,7 @@ function WorkersTab(props: { readonly target: Target; readonly detail: PmThreadD
   );
   if (props.detail.workers.length === 0)
     return (
-      <Text className="pt-6 text-center text-sm text-foreground-muted">
-        {gt("No workers yet.")}
-      </Text>
+      <Text className="pt-6 text-center text-sm text-foreground-muted">{gt`No workers yet.`}</Text>
     );
   return props.detail.workers.map((worker) => (
     <Pressable
@@ -200,17 +195,18 @@ function WorkersTab(props: { readonly target: Target; readonly detail: PmThreadD
           worker.itemNo === null ? null : `W${worker.itemNo}`,
           worker.computer
             ? worker.computer.unreachableSince !== null
-              ? gt("Unreachable on {computer}", { computer: worker.computer.label })
-              : gt("On {computer}", { computer: worker.computer.label })
+              ? gt`Unreachable on ${{ computer: worker.computer.label }}`
+              : gt`On ${{ computer: worker.computer.label }}`
             : null,
           worker.limitResetAt
-            ? gt("Resumes after {time}", {
+            ? gt({
+                context: "a worker paused at a usage limit carries on after this time",
+              })`Resumes after ${{
                 time: new Date(worker.limitResetAt).toLocaleTimeString([], {
                   hour: "numeric",
                   minute: "2-digit",
                 }),
-                $context: "a worker paused at a usage limit carries on after this time",
-              })
+              }}`
             : null,
           worker.lastReportLine ?? worker.state,
         ]
@@ -228,26 +224,26 @@ function GoalTab(props: { readonly target: Target; readonly detail: PmThreadDeta
   return (
     <>
       <EditableText
-        label={gt("Mission")}
-        empty={gt("No mission yet. The PM sets it once it knows the brief.")}
+        label={gt`Mission`}
+        empty={gt`No mission yet. The PM sets it once it knows the brief.`}
         value={props.detail.mission}
         onSave={(mission) =>
           runPm(
             pmCommands.setMission,
             { environmentId, input: { ...input, mission } },
-            gt("Could not save the mission"),
+            gt`Could not save the mission`,
           )
         }
       />
       <EditableText
-        label={gt("Standing instructions")}
-        empty={gt("None yet.")}
+        label={gt`Standing instructions`}
+        empty={gt`None yet.`}
         value={props.detail.instructions}
         onSave={(instructions) =>
           runPm(
             pmCommands.setInstructions,
             { environmentId, input: { ...input, instructions } },
-            gt("Could not save the instructions"),
+            gt`Could not save the instructions`,
           )
         }
       />
@@ -275,9 +271,7 @@ function EditableText(props: {
             if ((await props.onSave(draft.trim())) !== null) setDraft(null);
           }}
         >
-          <Text className="text-sm text-primary-text">
-            {draft === null ? gt("Edit") : gt("Save")}
-          </Text>
+          <Text className="text-sm text-primary-text">{draft === null ? gt`Edit` : gt`Save`}</Text>
         </Pressable>
       </View>
       {draft === null ? (
@@ -314,14 +308,14 @@ function MemoryTab(props: { readonly target: Target; readonly detail: PmThreadDe
     const saved = await runPm(
       pmCommands.remember,
       { environmentId, input: { pm, text: note as never } },
-      gt("Could not save the memory note"),
+      gt`Could not save the memory note`,
     );
     if (saved !== null) setText("");
   };
   return (
     <>
       {props.detail.memory.length === 0 ? (
-        <Text className="text-sm text-foreground-muted">{gt("Nothing remembered yet.")}</Text>
+        <Text className="text-sm text-foreground-muted">{gt`Nothing remembered yet.`}</Text>
       ) : (
         props.detail.memory.map((note) => (
           <View
@@ -331,12 +325,12 @@ function MemoryTab(props: { readonly target: Target; readonly detail: PmThreadDe
             <Text className="flex-1 text-sm text-foreground">{note.text}</Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={gt("Delete memory note {number}", { number: note.number })}
+              accessibilityLabel={gt`Delete memory note ${{ number: note.number }}`}
               onPress={() =>
                 void runPm(
                   pmCommands.forget,
                   { environmentId, input: { pm, number: note.number } },
-                  gt("Could not delete the memory note"),
+                  gt`Could not delete the memory note`,
                 )
               }
             >
@@ -347,8 +341,8 @@ function MemoryTab(props: { readonly target: Target; readonly detail: PmThreadDe
       )}
       <View className="flex-row items-center gap-2">
         <TextInput
-          accessibilityLabel={gt("New memory note")}
-          placeholder={gt("Remember something")}
+          accessibilityLabel={gt`New memory note`}
+          placeholder={gt`Remember something`}
           value={text}
           onChangeText={setText}
           onSubmitEditing={() => void add()}
@@ -356,7 +350,7 @@ function MemoryTab(props: { readonly target: Target; readonly detail: PmThreadDe
         />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Add memory note")}
+          accessibilityLabel={gt`Add memory note`}
           className="px-2 py-2"
           onPress={() => void add()}
         >

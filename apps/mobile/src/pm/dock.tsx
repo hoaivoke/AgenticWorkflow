@@ -36,7 +36,7 @@ import IconStack from "@tabler/icons-react-native/IconStack";
 import IconStarFilled from "@tabler/icons-react-native/IconStarFilled";
 import IconX from "@tabler/icons-react-native/IconX";
 import * as Clipboard from "expo-clipboard";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { type ReactNode, useRef, useState } from "react";
 import {
   ActionSheetIOS,
@@ -179,10 +179,10 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
   const hidden = pmInboxHidden(inbox.rows.slice(PM_INBOX_PHONE_LIMIT));
   const moreParts = [
     hidden.pings > 0
-      ? gt("{count, plural, one {# more ping} other {# more pings}}", { count: hidden.pings })
+      ? gt`${plural({ count: hidden.pings }, { one: part`${{ count: hidden.pings }} more ping`, other: part`${{ count: hidden.pings }} more pings` })}`
       : null,
-    hidden.blocked > 0 ? gt("{count} more blocked", { count: hidden.blocked }) : null,
-    hidden.done > 0 ? gt("{count} more done", { count: hidden.done }) : null,
+    hidden.blocked > 0 ? gt`${{ count: hidden.blocked }} more blocked` : null,
+    hidden.done > 0 ? gt`${{ count: hidden.done }} more done` : null,
   ].filter((part): part is string => part !== null);
   const openWork = () => navigation.navigate("PmSheet", props.target);
   const { counts } = inbox;
@@ -210,11 +210,11 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
       >
         <View className={cn("flex-row items-center gap-[5px]", (!quiet || !content) && "mr-1.5")}>
           <IconInbox size={14} color={typeof foreground === "string" ? foreground : mutedColor} />
-          <Text className="text-[13px] font-t3-semibold text-foreground">{gt("Inbox")}</Text>
+          <Text className="text-[13px] font-t3-semibold text-foreground">{gt`Inbox`}</Text>
         </View>
         {quiet && !content ? (
           <Text className="text-[13px] text-foreground-muted" numberOfLines={1}>
-            {gt("Nothing in progress")}
+            {gt`Nothing in progress`}
           </Text>
         ) : null}
         {counts.pings > 0 ? (
@@ -222,10 +222,9 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
             icon={IconCircleDot}
             color={PINK}
             count={counts.pings}
-            word={gt("{count, plural, one {ping} other {pings}}", {
-              count: counts.pings,
-              $context: "Inbox count word after its number",
-            })}
+            word={gt({
+              context: "Inbox count word after its number",
+            })`${plural({ count: counts.pings }, { one: "ping", other: "pings" })}`}
             onPress={openWork}
           />
         ) : null}
@@ -234,7 +233,7 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
             icon={IconCircleMinus}
             color={RED}
             count={counts.blocked}
-            word={gt("blocked", { $context: "Inbox count word after its number" })}
+            word={gt({ context: "Inbox count word after its number" })`blocked`}
             onPress={openWork}
           />
         ) : null}
@@ -243,14 +242,14 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
             icon={IconCircleHalf2}
             color={AMBER}
             count={counts.inProgress}
-            word={gt("in progress", { $context: "Inbox count word after its number" })}
+            word={gt({ context: "Inbox count word after its number" })`in progress`}
             onPress={openWork}
           />
         ) : null}
         <View className="flex-1" />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={gt("Work items")}
+          accessibilityLabel={gt`Work items`}
           className="h-[26px] w-[28px] items-center justify-center rounded-md"
           onPress={openWork}
         >
@@ -288,7 +287,7 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
                   onPress={() => setShowAll(!showAll)}
                 >
                   <Text className="text-sm text-foreground-muted" numberOfLines={1}>
-                    {showAll ? gt("Show fewer") : moreParts.join(" · ")}
+                    {showAll ? gt`Show fewer` : moreParts.join(" · ")}
                   </Text>
                 </Pressable>
               ) : null}
@@ -305,7 +304,7 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
             <View className="mt-1 flex-row items-center gap-2 rounded-lg border border-border bg-subtle px-2 py-1.5">
               <IconArchive size={13} color={mutedColor} />
               <Text className="flex-1 text-[13.5px] text-foreground" numberOfLines={1}>
-                {gt("Archived {count}", { count: undo.count })}
+                {gt`Archived ${{ count: undo.count }}`}
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -316,11 +315,11 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
                   void undo.undo();
                 }}
               >
-                <Text className="text-[13px] font-t3-semibold text-foreground">{gt("Undo")}</Text>
+                <Text className="text-[13px] font-t3-semibold text-foreground">{gt`Undo`}</Text>
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={gt("Dismiss")}
+                accessibilityLabel={gt`Dismiss`}
                 hitSlop={8}
                 className="size-[22px] items-center justify-center rounded-[5px]"
                 onPress={() => setUndo(null)}
@@ -334,7 +333,7 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
               icon={IconMoon}
               color={mutedColor}
               muted={mutedColor}
-              label={gt("Snoozed")}
+              label={gt`Snoozed`}
               count={inbox.snoozed.length}
             >
               {inbox.snoozed.map((row) => (
@@ -347,18 +346,18 @@ function Dock(props: { readonly target: InboxTarget; readonly draftKey: string |
               icon={IconCircleCheck}
               color={GREEN}
               muted={mutedColor}
-              label={gt("Recent", {
-                $context: "Inbox drawer of finished work and answered questions",
-              })}
+              label={gt({
+                context: "Inbox drawer of finished work and answered questions",
+              })`Recent`}
               count={inbox.recent.length}
               action={
                 <QuietButton
-                  label={gt("Archive all, {count}", { count: inbox.recent.length })}
+                  label={gt`Archive all, ${{ count: inbox.recent.length }}`}
                   onPress={() =>
                     void archiveRecent(props.target, inbox.recent, setHandled).then(onUndo)
                   }
                 >
-                  {gt("Archive all")}
+                  {gt`Archive all`}
                 </QuietButton>
               }
             >
@@ -480,8 +479,12 @@ function ArchiveAll(props: {
   const pages = props.inbox.archiveAll?.pageIds.length ?? 0;
   const todos = props.inbox.archiveAll?.askNos.length ?? 0;
   const summary = [
-    pages > 0 ? gt("{count, plural, one {# page} other {# pages}}", { count: pages }) : null,
-    todos > 0 ? gt("{count, plural, one {# to-do} other {# to-dos}}", { count: todos }) : null,
+    pages > 0
+      ? gt`${plural({ count: pages }, { one: part`${{ count: pages }} page`, other: part`${{ count: pages }} pages` })}`
+      : null,
+    todos > 0
+      ? gt`${plural({ count: todos }, { one: part`${{ count: todos }} to-do`, other: part`${{ count: todos }} to-dos` })}`
+      : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -490,11 +493,8 @@ function ArchiveAll(props: {
       <Text className="flex-1 text-[12.5px] text-foreground-muted" numberOfLines={1}>
         {props.summary ? summary : ""}
       </Text>
-      <QuietButton
-        label={gt("Archive all, {count}", { count: pages + todos })}
-        onPress={props.onPress}
-      >
-        <Text className="text-[13px] text-foreground">{gt("Archive all")}</Text>
+      <QuietButton label={gt`Archive all, ${{ count: pages + todos }}`} onPress={props.onPress}>
+        <Text className="text-[13px] text-foreground">{gt`Archive all`}</Text>
         <CountBadge count={pages + todos} />
       </QuietButton>
     </>
@@ -544,15 +544,15 @@ function ageLabel(gt: ReturnType<typeof useGT>, at: string, now: number): string
   const age = pmInboxAge(at, now);
   switch (age.unit) {
     case "now":
-      return gt("now", { $context: "Inbox row age" });
+      return gt({ context: "Inbox row age" })`now`;
     case "m":
-      return gt("{count}m", { count: age.value, $context: "Inbox row age in minutes" });
+      return gt({ context: "Inbox row age in minutes" })`${{ count: age.value }}m`;
     case "h":
-      return gt("{count}h", { count: age.value, $context: "Inbox row age in hours" });
+      return gt({ context: "Inbox row age in hours" })`${{ count: age.value }}h`;
     case "yesterday":
-      return gt("yesterday", { $context: "Inbox row age" });
+      return gt({ context: "Inbox row age" })`yesterday`;
     case "d":
-      return gt("{count}d", { count: age.value, $context: "Inbox row age in days" });
+      return gt({ context: "Inbox row age in days" })`${{ count: age.value }}d`;
   }
 }
 
@@ -602,13 +602,15 @@ function openSnoozeSheet(
   title: string,
 ) {
   const label = (hours: number) =>
-    gt("{count, plural, one {# hour} other {# hours}}", { count: hours, $context: "Snooze for" });
-  const heading = gt('Snooze "{title}"', { title });
+    gt({
+      context: "Snooze for",
+    })`${plural({ count: hours }, { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` })}`;
+  const heading = gt`Snooze "${{ title }}"`;
   if (Platform.OS === "ios") {
     ActionSheetIOS.showActionSheetWithOptions(
       {
         title: heading,
-        options: [...PM_SNOOZE_HOURS.map(label), gt("Cancel")],
+        options: [...PM_SNOOZE_HOURS.map(label), gt`Cancel`],
         cancelButtonIndex: PM_SNOOZE_HOURS.length,
       },
       (index) => {
@@ -728,8 +730,8 @@ function InboxRow(props: {
         ? row.page.title
         : row.kind === "pages"
           ? row.lastTurn
-            ? gt("{count} pages from last turn", { count: row.pages.length })
-            : gt("{count} pages from an earlier turn", { count: row.pages.length })
+            ? gt`${{ count: row.pages.length }} pages from last turn`
+            : gt`${{ count: row.pages.length }} pages from an earlier turn`
           : row.item.title;
   const openAsk = (askNo: number) =>
     navigation.navigate("PmAsk", { ...context.target, askNo, draftKey: context.draftKey });
@@ -762,14 +764,14 @@ function InboxRow(props: {
 
   const menuActions = [
     ...(row.snoozedUntil !== null
-      ? [{ id: "unsnooze", title: gt("Unsnooze"), image: "moon.zzz" }]
+      ? [{ id: "unsnooze", title: gt`Unsnooze`, image: "moon.zzz" }]
       : []),
-    ...(asks ? [{ id: "answered", title: gt("Mark answered"), image: "checkmark.circle" }] : []),
+    ...(asks ? [{ id: "answered", title: gt`Mark answered`, image: "checkmark.circle" }] : []),
     ...(archiveRow
       ? [
           {
             id: "archive",
-            title: asks ? gt("Dismiss") : gt("Archive"),
+            title: asks ? gt`Dismiss` : gt`Archive`,
             image: asks ? "xmark" : "checkmark",
           },
         ]
@@ -778,24 +780,23 @@ function InboxRow(props: {
       ? [
           {
             id: "snooze",
-            title: gt("Snooze"),
+            title: gt`Snooze`,
             image: "moon",
             subactions: PM_SNOOZE_HOURS.map((hours) => ({
               id: `snooze:${hours}`,
-              title: gt("{count, plural, one {# hour} other {# hours}}", {
-                count: hours,
-                $context: "Snooze for",
-              }),
+              title: gt({
+                context: "Snooze for",
+              })`${plural({ count: hours }, { one: part`${{ count: hours }} hour`, other: part`${{ count: hours }} hours` })}`,
               image: "moon",
             })),
           },
         ]
       : []),
     ...(pmInboxMarkdown(row)
-      ? [{ id: "markdown", title: gt("Copy as Markdown"), image: "doc.on.doc" }]
+      ? [{ id: "markdown", title: gt`Copy as Markdown`, image: "doc.on.doc" }]
       : []),
     ...(row.kind === "ask" && context.draftKey !== null
-      ? [{ id: "mention", title: gt("Mention in chat box"), image: "quote.opening" }]
+      ? [{ id: "mention", title: gt`Mention in chat box`, image: "quote.opening" }]
       : []),
   ];
   const onMenu = (event: string) => {
@@ -818,7 +819,7 @@ function InboxRow(props: {
   } else if (row.kind === "pages") {
     buttons.push(
       <QuietButton key="expand" onPress={() => setExpanded(!expanded)}>
-        {expanded ? gt("Collapse") : gt("Expand")}
+        {expanded ? gt`Collapse` : gt`Expand`}
       </QuietButton>,
     );
   } else {
@@ -827,13 +828,13 @@ function InboxRow(props: {
         <IconPress
           key="archive"
           icon={IconCheck}
-          label={gt("Archive")}
+          label={gt`Archive`}
           color={context.muted}
           onPress={archiveRow}
         />,
       );
     if (row.kind === "ask") {
-      const answers = row.todo ? [gt("Done", { $context: "answer to a to-do" })] : row.ask.answers;
+      const answers = row.todo ? [gt({ context: "answer to a to-do" })`Done`] : row.ask.answers;
       // Ghostex keeps the answers on the row and a quiet Details beside them; answers too wide
       // for the phone wait behind Details, in the ask's sheet.
       const fits = answers.length <= 2 && answers.join("").length <= (row.details ? 10 : 18);
@@ -861,7 +862,7 @@ function InboxRow(props: {
             className="h-[28px] items-center justify-center rounded-lg border border-border bg-subtle px-[11px]"
             onPress={() => openAsk(row.ask.askNo)}
           >
-            <Text className="text-sm text-foreground-muted">{gt("Details")}</Text>
+            <Text className="text-sm text-foreground-muted">{gt`Details`}</Text>
           </Pressable>,
         );
     }
@@ -870,7 +871,7 @@ function InboxRow(props: {
         <IconPress
           key="open"
           icon={IconExternalLink}
-          label={gt("Open page")}
+          label={gt`Open page`}
           color={context.muted}
           onPress={() => openPage(row.page.pageId, row.page.openedAt)}
         />,
@@ -880,7 +881,7 @@ function InboxRow(props: {
         <IconPress
           key="reply"
           icon={IconArrowBackUp}
-          label={gt("Reply")}
+          label={gt`Reply`}
           color={context.muted}
           onPress={reply}
         />,
@@ -890,10 +891,9 @@ function InboxRow(props: {
   const [MarkIcon, markColor] = MARKS[row.mark];
   const age =
     row.snoozedUntil !== null
-      ? gt("back in {age}", {
-          age: ageLabel(gt, new Date(context.now).toISOString(), Date.parse(row.snoozedUntil)),
-          $context: "When a snoozed Inbox row comes back",
-        })
+      ? gt({
+          context: "When a snoozed Inbox row comes back",
+        })`back in ${{ age: ageLabel(gt, new Date(context.now).toISOString(), Date.parse(row.snoozedUntil)) }}`
       : ageLabel(gt, row.at, context.now);
 
   return (
@@ -903,12 +903,12 @@ function InboxRow(props: {
           swipeLeft
             ? {
                 icon: asks ? IconX : IconCheck,
-                label: asks ? gt("Dismiss") : gt("Archive"),
+                label: asks ? gt`Dismiss` : gt`Archive`,
                 run: swipeLeft,
               }
             : null
         }
-        right={swipeRight ? { label: gt("Snooze"), run: swipeRight } : null}
+        right={swipeRight ? { label: gt`Snooze`, run: swipeRight } : null}
         dark={context.dark}
       >
         <Menu
@@ -944,13 +944,13 @@ function InboxRow(props: {
                 {props.nested ? null : row.kind === "finished" && archiveRow ? (
                   <IconPress
                     icon={IconCheck}
-                    label={gt("Archive")}
+                    label={gt`Archive`}
                     color={context.muted}
                     onPress={archiveRow}
                   />
                 ) : (
                   <Menu
-                    accessibilityLabel={gt("More actions")}
+                    accessibilityLabel={gt`More actions`}
                     actions={menuActions}
                     onPressAction={({ nativeEvent }) => onMenu(nativeEvent.event)}
                   >

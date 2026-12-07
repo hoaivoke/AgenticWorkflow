@@ -85,11 +85,11 @@ export function ComposerModeMenu(props: {
 
   const label =
     effective === null
-      ? gt("Mode")
+      ? gt`Mode`
       : effective.kind === "single"
-        ? gt("Single")
+        ? gt`Single`
         : effective.pipeline === null
-          ? gt("Swarm")
+          ? gt`Swarm`
           : effective.pipeline;
   const TriggerIcon =
     effective?.kind === "single"
@@ -141,7 +141,7 @@ export function ComposerModeMenu(props: {
             size="xs"
             disabled={props.disabled}
             onPointerDown={(event) => event.preventDefault()}
-            aria-label={gt("Mode: {mode}", { mode: label })}
+            aria-label={gt`Mode: ${{ mode: label }}`}
             className="max-w-36"
           >
             <TriggerIcon className="size-3.5 shrink-0" aria-hidden />
@@ -156,17 +156,15 @@ export function ComposerModeMenu(props: {
               key: "swarm",
               choice: { kind: "swarm", pipeline: null },
               icon: UsersIcon,
-              title: gt("Swarm"),
-              description: gt(
-                "A coordinator does small work itself and starts worker agents when the task splits.",
-              ),
+              title: gt`Swarm`,
+              description: gt`A coordinator does small work itself and starts worker agents when the task splits.`,
             })}
             {row({
               key: "single",
               choice: { kind: "single" },
               icon: UserIcon,
-              title: gt("Single agent"),
-              description: gt("One agent does the work, with no workers."),
+              title: gt`Single agent`,
+              description: gt`One agent does the work, with no workers.`,
             })}
           </div>
           {pipelines.length > 0 ? (

@@ -41,7 +41,7 @@ export function T3ImportSection(props: {
     const saved = await runPmCommand(
       pmCommands.t3SetSync,
       { environmentId, input: { enabled } },
-      gt("Could not save the setting"),
+      gt`Could not save the setting`,
     );
     if (saved !== null) query.refresh();
   };
@@ -52,7 +52,7 @@ export function T3ImportSection(props: {
     const done = await runPmCommand(
       pmCommands.t3Import,
       { environmentId, input: { mode } },
-      mode === "replace" ? gt("Could not replace the threads") : gt("Could not import the threads"),
+      mode === "replace" ? gt`Could not replace the threads` : gt`Could not import the threads`,
     );
     setRunning(null);
     if (done !== null) setResult(done);
@@ -65,38 +65,24 @@ export function T3ImportSection(props: {
     last === null
       ? null
       : last.skipped !== null
-        ? gt("Last launch: T3 Code was not found, nothing was read.")
-        : gt("Last launch: {projects} projects added, {settings} settings updated.", {
-            projects: last.projectsAdded,
-            settings: last.settingsChanged,
-          });
+        ? gt`Last launch: T3 Code was not found, nothing was read.`
+        : gt`Last launch: ${{ projects: last.projectsAdded }} projects added, ${{ settings: last.settingsChanged }} settings updated.`;
   const sourceLine =
     status == null
       ? null
       : source === null
-        ? gt("T3 Code was not found on this computer.")
-        : gt(
-            "T3 Code ({home}): {threads} threads in {projects} projects. Agent Space: {pmThreads} threads, {imported} of them imported.",
-            {
-              home: source.home,
-              threads: source.threads,
-              projects: source.projects,
-              pmThreads: status.pmThreads,
-              imported: status.importedThreads,
-            },
-          );
+        ? gt`T3 Code was not found on this computer.`
+        : gt`T3 Code (${{ home: source.home }}): ${{ threads: source.threads }} threads in ${{ projects: source.projects }} projects. Agent Space: ${{ pmThreads: status.pmThreads }} threads, ${{ imported: status.importedThreads }} of them imported.`;
   const blocked = !canWrite || running !== null || source === null || source.newer;
 
   return (
-    <SettingsSection id="pm-t3-import" title={gt("Import from T3 Code")}>
+    <SettingsSection id="pm-t3-import" title={gt`Import from T3 Code`}>
       <SettingsRow
         {...searchableSetting("pm-t3-import")}
-        title={gt("Follow T3 Code on each launch")}
+        title={gt`Follow T3 Code on each launch`}
         description={
           <>
-            {gt(
-              "Each launch adds T3 Code's new projects and copies the settings you have not changed here. It reads a copy, so T3 Code's own files are never changed.",
-            )}
+            {gt`Each launch adds T3 Code's new projects and copies the settings you have not changed here. It reads a copy, so T3 Code's own files are never changed.`}
             {lastLine === null ? null : (
               <span className="mt-1 block text-muted-foreground">{lastLine}</span>
             )}
@@ -107,23 +93,19 @@ export function T3ImportSection(props: {
             checked={status?.syncEnabled ?? false}
             disabled={status == null || !canWrite}
             onCheckedChange={(checked) => void setSync(Boolean(checked))}
-            aria-label={gt("Follow T3 Code on each launch")}
+            aria-label={gt`Follow T3 Code on each launch`}
           />
         }
       />
       <SettingsRow
-        title={gt("Threads")}
+        title={gt`Threads`}
         description={
           <>
-            {gt(
-              "Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.",
-            )}
+            {gt`Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.`}
             {sourceLine === null ? null : <span className="mt-1 block">{sourceLine}</span>}
             {source?.newer === true ? (
               <span className="mt-1 block text-destructive-foreground">
-                {gt(
-                  "T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.",
-                )}
+                {gt`T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.`}
               </span>
             ) : null}
           </>
@@ -137,7 +119,7 @@ export function T3ImportSection(props: {
               onClick={() => void run("import")}
             >
               <ImportIcon />
-              {running === "import" ? gt("Importing…") : gt("Import threads")}
+              {running === "import" ? gt`Importing…` : gt`Import threads`}
             </Button>
             <Button
               size="compact"
@@ -146,38 +128,33 @@ export function T3ImportSection(props: {
               onClick={() => setConfirmReplace(true)}
             >
               <ArrowLeftRightIcon />
-              {running === "replace" ? gt("Replacing…") : gt("Replace threads…")}
+              {running === "replace" ? gt`Replacing…` : gt`Replace threads…`}
             </Button>
           </div>
         }
       />
       {result === null ? null : (
-        <SettingsRow title={gt("Last import")} description={<ImportResultText result={result} />} />
+        <SettingsRow title={gt`Last import`} description={<ImportResultText result={result} />} />
       )}
       <Dialog open={confirmReplace} onOpenChange={setConfirmReplace}>
         <DialogPopup className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{gt("Replace Agent Space's threads?")}</DialogTitle>
+            <DialogTitle>{gt`Replace Agent Space's threads?`}</DialogTitle>
             <DialogDescription>
-              {gt(
-                "Agent Space's {pmThreads} threads, with their PMs, items and asks, are removed, and T3 Code's {threads} threads are copied in. Projects and settings stay.",
-                { pmThreads: status?.pmThreads ?? 0, threads: source?.threads ?? 0 },
-              )}
+              {gt`Agent Space's ${{ pmThreads: status?.pmThreads ?? 0 }} threads, with their PMs, items and asks, are removed, and T3 Code's ${{ threads: source?.threads ?? 0 }} threads are copied in. Projects and settings stay.`}
             </DialogDescription>
           </DialogHeader>
           <DialogPanel>
             <p className="text-sm">
-              {gt(
-                "A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.",
-              )}
+              {gt`A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.`}
             </p>
           </DialogPanel>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirmReplace(false)}>
-              {gt("Cancel")}
+              {gt`Cancel`}
             </Button>
             <Button variant="destructive" onClick={() => void run("replace")}>
-              {gt("Back up and replace")}
+              {gt`Back up and replace`}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -196,37 +173,16 @@ function ImportResultText({ result }: { readonly result: PmT3ImportResult }) {
   return (
     <span className="flex flex-col gap-1">
       <span>
-        {gt(
-          "Before: {pmBefore} threads here, {t3} in T3 Code. After: {pmAfter} threads here. Imported {imported}, removed {removed}, skipped {skipped}.",
-          {
-            pmBefore: result.before.pmThreads,
-            t3: result.before.t3Threads,
-            pmAfter: result.after.pmThreads,
-            imported: result.imported,
-            removed: result.removed,
-            skipped,
-          },
-        )}
+        {gt`Before: ${{ pmBefore: result.before.pmThreads }} threads here, ${{ t3: result.before.t3Threads }} in T3 Code. After: ${{ pmAfter: result.after.pmThreads }} threads here. Imported ${{ imported: result.imported }}, removed ${{ removed: result.removed }}, skipped ${{ skipped }}.`}
       </span>
       {skipped > 0 ? (
         <span className="text-muted-foreground">
-          {gt(
-            "Skipped: {running} running in T3 Code, {already} imported before, {noProject} without a project, {conflicts} that failed.",
-            {
-              running: result.skippedRunning,
-              already: result.skippedAlreadyImported,
-              noProject: result.skippedNoProject,
-              conflicts: result.skippedConflicts,
-            },
-          )}
+          {gt`Skipped: ${{ running: result.skippedRunning }} running in T3 Code, ${{ already: result.skippedAlreadyImported }} imported before, ${{ noProject: result.skippedNoProject }} without a project, ${{ conflicts: result.skippedConflicts }} that failed.`}
         </span>
       ) : null}
       {result.backupPath === null ? null : (
         <span>
-          {gt(
-            "Backup: {path}. To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space.",
-            { path: result.backupPath },
-          )}
+          {gt`Backup: ${{ path: result.backupPath }}. To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space.`}
         </span>
       )}
     </span>

@@ -329,7 +329,7 @@ export function PipelinesStudioPage() {
         _key: nextDraftKey("stage"),
         id: `stage-${nextIndex}`,
         role: defaultRole,
-        goal: gt("Describe what this stage accomplishes."),
+        goal: gt`Describe what this stage accomplishes.`,
       };
       setSelectedStageIndex(draft.stages.length);
       return { ...draft, stages: [...draft.stages, newStage] };
@@ -353,7 +353,7 @@ export function PipelinesStudioPage() {
     if (!trimmedName || !trimmedDescription) {
       toastManager.add({
         type: "error",
-        title: gt("Pipeline name and description are required"),
+        title: gt`Pipeline name and description are required`,
       });
       return;
     }
@@ -374,7 +374,7 @@ export function PipelinesStudioPage() {
       stages: currentPipelineDraft.stages.map((stage) => ({
         id: stage.id.trim() || "stage",
         ...(stage.role?.trim() ? { role: stage.role.trim() } : {}),
-        goal: stage.goal.trim() || gt("Complete this stage."),
+        goal: stage.goal.trim() || gt`Complete this stage.`,
         ...(stage.reads && stage.reads.length > 0 ? { reads: stage.reads } : {}),
         ...(stage.produces && stage.produces.length > 0 ? { produces: stage.produces } : {}),
         ...(stage.workspace ? { workspace: stage.workspace } : {}),
@@ -402,7 +402,7 @@ export function PipelinesStudioPage() {
             : {}),
         },
       },
-      gt("Could not save pipeline"),
+      gt`Could not save pipeline`,
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
@@ -410,12 +410,12 @@ export function PipelinesStudioPage() {
       setPipelineDraft(null);
       snapshotQuery.refresh();
       setStatusMessage(
-        gt("Saved {name} to .pipelines/pipelines/{name}.yaml", { name: trimmedName }),
+        gt`Saved ${{ name: trimmedName }} to .pipelines/pipelines/${{ name: trimmedName }}.yaml`,
       );
       toastManager.add({
         type: "success",
-        title: gt("Pipeline saved"),
-        description: gt("Written to .pipelines/pipelines/{name}.yaml", { name: trimmedName }),
+        title: gt`Pipeline saved`,
+        description: gt`Written to .pipelines/pipelines/${{ name: trimmedName }}.yaml`,
       });
     }
   };
@@ -431,14 +431,14 @@ export function PipelinesStudioPage() {
         environmentId: activeEnvironmentId,
         input: { projectId: activeProjectId, name },
       },
-      gt("Could not remove pipeline override"),
+      gt`Could not remove pipeline override`,
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
       setPipelineDraft(null);
       setSelectedPipelineName(null);
       snapshotQuery.refresh();
-      setStatusMessage(gt("Removed project override for {name}", { name }));
+      setStatusMessage(gt`Removed project override for ${{ name }}`);
     }
   };
 
@@ -491,7 +491,7 @@ export function PipelinesStudioPage() {
     if (!trimmedName || !trimmedDescription) {
       toastManager.add({
         type: "error",
-        title: gt("Role name and description are required"),
+        title: gt`Role name and description are required`,
       });
       return;
     }
@@ -532,7 +532,7 @@ export function PipelinesStudioPage() {
           ...(currentRoleDraft.previousName ? { previousName: currentRoleDraft.previousName } : {}),
         },
       },
-      gt("Could not save role"),
+      gt`Could not save role`,
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
@@ -540,12 +540,12 @@ export function PipelinesStudioPage() {
       setRoleDraft(null);
       snapshotQuery.refresh();
       setStatusMessage(
-        gt("Saved role {name} to .pipelines/roles/{name}.yaml", { name: trimmedName }),
+        gt`Saved role ${{ name: trimmedName }} to .pipelines/roles/${{ name: trimmedName }}.yaml`,
       );
       toastManager.add({
         type: "success",
-        title: gt("Role harness saved"),
-        description: gt("Written to .pipelines/roles/{name}.yaml", { name: trimmedName }),
+        title: gt`Role harness saved`,
+        description: gt`Written to .pipelines/roles/${{ name: trimmedName }}.yaml`,
       });
     }
   };
@@ -561,14 +561,14 @@ export function PipelinesStudioPage() {
         environmentId: activeEnvironmentId,
         input: { projectId: activeProjectId, name },
       },
-      gt("Could not remove role override"),
+      gt`Could not remove role override`,
     ).catch(() => null);
     setSaving(false);
     if (updated !== null) {
       setRoleDraft(null);
       setSelectedRoleName(null);
       snapshotQuery.refresh();
-      setStatusMessage(gt("Removed project override for role {name}", { name }));
+      setStatusMessage(gt`Removed project override for role ${{ name }}`);
     }
   };
 
@@ -688,7 +688,7 @@ export function PipelinesStudioPage() {
                     size="sm"
                     onClick={() => snapshotQuery.refresh()}
                     disabled={!activeProject}
-                    aria-label={gt("Refresh pipelines and skills")}
+                    aria-label={gt`Refresh pipelines and skills`}
                   >
                     <RefreshCwIcon className="size-3.5" aria-hidden />
                   </Button>
@@ -750,7 +750,7 @@ export function PipelinesStudioPage() {
 
             <div
               role="tablist"
-              aria-label={gt("Pipelines studio sections")}
+              aria-label={gt`Pipelines studio sections`}
               className="flex flex-wrap items-center gap-1 border-b border-border pb-2"
             >
               <Button
@@ -849,7 +849,7 @@ export function PipelinesStudioPage() {
                               {entry.pipeline.name}
                             </span>
                             <Badge variant={entry.isOverridden ? "info" : "outline"} size="sm">
-                              {entry.isOverridden ? gt("Project") : gt("Built-in")}
+                              {entry.isOverridden ? gt`Project` : gt`Built-in`}
                             </Badge>
                           </div>
                           <p className="line-clamp-2 text-xs text-muted-foreground">
@@ -889,7 +889,7 @@ export function PipelinesStudioPage() {
                         </div>
 
                         <ol
-                          aria-label={gt("Pipeline stage workflow")}
+                          aria-label={gt`Pipeline stage workflow`}
                           className="flex flex-wrap items-stretch gap-2.5"
                         >
                           {currentPipelineDraft.stages.map((stage, index) => {
@@ -915,7 +915,7 @@ export function PipelinesStudioPage() {
                                       {index + 1}. {stage.id}
                                     </span>
                                     <Badge variant="secondary" size="sm">
-                                      {stage.role ?? gt("gatekeeper")}
+                                      {stage.role ?? gt`gatekeeper`}
                                     </Badge>
                                   </div>
                                   <p className="line-clamp-2 text-2xs text-muted-foreground">
@@ -989,15 +989,13 @@ export function PipelinesStudioPage() {
                               className="text-sm font-semibold text-foreground"
                             >
                               {currentPipelineDraft.isNew
-                                ? gt("New custom pipeline")
-                                : gt("Edit pipeline: {name}", { name: currentPipelineDraft.name })}
+                                ? gt`New custom pipeline`
+                                : gt`Edit pipeline: ${{ name: currentPipelineDraft.name }}`}
                             </h2>
                             <p className="text-xs text-muted-foreground">
                               {currentPipelineMeta?.source
-                                ? gt("Source: {source}", { source: currentPipelineMeta.source })
-                                : gt("Saves to .pipelines/pipelines/{name}.yaml", {
-                                    name: currentPipelineDraft.name || "custom",
-                                  })}
+                                ? gt`Source: ${{ source: currentPipelineMeta.source }}`
+                                : gt`Saves to .pipelines/pipelines/${{ name: currentPipelineDraft.name || "custom" }}.yaml`}
                             </p>
                           </div>
                           <div className="flex items-center gap-2">
@@ -1011,13 +1009,13 @@ export function PipelinesStudioPage() {
                               >
                                 <Trash2Icon className="size-3.5" aria-hidden />
                                 {currentPipelineMeta.isBuiltIn
-                                  ? gt("Reset to built-in")
-                                  : gt("Delete pipeline")}
+                                  ? gt`Reset to built-in`
+                                  : gt`Delete pipeline`}
                               </Button>
                             ) : null}
                             <Button type="submit" size="sm" disabled={saving}>
                               <SaveIcon className="size-3.5" aria-hidden />
-                              {saving ? gt("Saving...") : gt("Save pipeline")}
+                              {saving ? gt`Saving...` : gt`Save pipeline`}
                             </Button>
                           </div>
                         </div>
@@ -1061,7 +1059,7 @@ export function PipelinesStudioPage() {
                                   when: event.target.value,
                                 }))
                               }
-                              placeholder={gt("e.g. Multi-file feature or architecture refactor")}
+                              placeholder={gt`e.g. Multi-file feature or architecture refactor`}
                             />
                           </div>
                           <div className="space-y-1 sm:col-span-2">
@@ -1142,7 +1140,7 @@ export function PipelinesStudioPage() {
                                   variant="ghost"
                                   size="xs"
                                   disabled={clampedStageIndex === 0}
-                                  aria-label={gt("Move stage left")}
+                                  aria-label={gt`Move stage left`}
                                   onClick={() =>
                                     moveStage(clampedStageIndex, clampedStageIndex - 1)
                                   }
@@ -1156,7 +1154,7 @@ export function PipelinesStudioPage() {
                                   disabled={
                                     clampedStageIndex >= currentPipelineDraft.stages.length - 1
                                   }
-                                  aria-label={gt("Move stage right")}
+                                  aria-label={gt`Move stage right`}
                                   onClick={() =>
                                     moveStage(clampedStageIndex, clampedStageIndex + 1)
                                   }
@@ -1213,7 +1211,7 @@ export function PipelinesStudioPage() {
                                   }
                                   className={SELECT_CLASS}
                                 >
-                                  <option value="">{gt("Gatekeeper (run commands only)")}</option>
+                                  <option value="">{gt`Gatekeeper (run commands only)`}</option>
                                   {(snapshot?.roles ?? []).map((entry) => (
                                     <option key={entry.role.name} value={entry.role.name}>
                                       {entry.role.name} ({entry.role.tier})
@@ -1239,8 +1237,8 @@ export function PipelinesStudioPage() {
                                   }
                                   className={SELECT_CLASS}
                                 >
-                                  <option value="shared">{gt("Shared workspace")}</option>
-                                  <option value="worktree">{gt("Isolated git worktree")}</option>
+                                  <option value="shared">{gt`Shared workspace`}</option>
+                                  <option value="worktree">{gt`Isolated git worktree`}</option>
                                 </select>
                               </div>
                             </div>
@@ -1303,7 +1301,7 @@ export function PipelinesStudioPage() {
                                   }
                                   className={SELECT_CLASS}
                                 >
-                                  <option value="">{gt("Any provider")}</option>
+                                  <option value="">{gt`Any provider`}</option>
                                   {currentPipelineDraft.stages
                                     .filter((_, idx) => idx !== clampedStageIndex)
                                     .map((other) => (
@@ -1331,7 +1329,7 @@ export function PipelinesStudioPage() {
                                   }
                                   className={SELECT_CLASS}
                                 >
-                                  <option value="">{gt("None")}</option>
+                                  <option value="">{gt`None`}</option>
                                   {currentPipelineDraft.stages.map((other) => (
                                     <option key={other.id} value={other.id}>
                                       {other.id}
@@ -1358,7 +1356,7 @@ export function PipelinesStudioPage() {
                                       reads: list.length > 0 ? list : undefined,
                                     });
                                   }}
-                                  placeholder={gt("spec.md, plan.md")}
+                                  placeholder={gt`spec.md, plan.md`}
                                 />
                               </div>
 
@@ -1378,7 +1376,7 @@ export function PipelinesStudioPage() {
                                       produces: list.length > 0 ? list : undefined,
                                     });
                                   }}
-                                  placeholder={gt("review.md")}
+                                  placeholder={gt`review.md`}
                                 />
                               </div>
                             </div>
@@ -1400,7 +1398,8 @@ export function PipelinesStudioPage() {
                                     run: commands.length > 0 ? commands : undefined,
                                   });
                                 }}
-                                placeholder={gt("pnpm lint\npnpm test")}
+                                placeholder={gt`pnpm lint
+pnpm test`}
                                 className={cn(TEXTAREA_CLASS, "font-mono text-xs")}
                               />
                             </div>
@@ -1486,7 +1485,7 @@ export function PipelinesStudioPage() {
                             <span>
                               {entry.resolvedModel
                                 ? `${entry.resolvedModel.provider}/${entry.resolvedModel.model}`
-                                : gt("Auto")}
+                                : gt`Auto`}
                             </span>
                             {(entry.role.skills?.length ?? 0) > 0 ? (
                               <Badge variant="secondary" size="sm">
@@ -1516,17 +1515,14 @@ export function PipelinesStudioPage() {
                             className="text-sm font-semibold text-foreground"
                           >
                             {currentRoleDraft.isNew
-                              ? gt("New custom role harness")
-                              : gt("Role harness: {name}", { name: currentRoleDraft.name })}
+                              ? gt`New custom role harness`
+                              : gt`Role harness: ${{ name: currentRoleDraft.name }}`}
                           </h2>
                           <p className="text-xs text-muted-foreground">
                             {currentRoleMeta?.resolvedModel
-                              ? gt("Currently resolves to {provider}/{model}", {
-                                  provider: currentRoleMeta.resolvedModel.provider,
-                                  model: currentRoleMeta.resolvedModel.model,
-                                })
+                              ? gt`Currently resolves to ${{ provider: currentRoleMeta.resolvedModel.provider }}/${{ model: currentRoleMeta.resolvedModel.model }}`
                               : (currentRoleMeta?.resolvedNote ??
-                                gt("Saved roles work across Claude, Codex, and Antigravity."))}
+                                gt`Saved roles work across Claude, Codex, and Antigravity.`)}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -1539,14 +1535,12 @@ export function PipelinesStudioPage() {
                               onClick={() => void handleDeleteRole()}
                             >
                               <Trash2Icon className="size-3.5" aria-hidden />
-                              {currentRoleMeta.isBuiltIn
-                                ? gt("Reset to built-in")
-                                : gt("Delete role")}
+                              {currentRoleMeta.isBuiltIn ? gt`Reset to built-in` : gt`Delete role`}
                             </Button>
                           ) : null}
                           <Button type="submit" size="sm" disabled={saving}>
                             <SaveIcon className="size-3.5" aria-hidden />
-                            {saving ? gt("Saving...") : gt("Save role")}
+                            {saving ? gt`Saving...` : gt`Save role`}
                           </Button>
                         </div>
                       </div>
@@ -1591,9 +1585,9 @@ export function PipelinesStudioPage() {
                             className={SELECT_CLASS}
                           >
                             <option value="write">
-                              {gt("Write (can edit files and run tools)")}
+                              {gt`Write (can edit files and run tools)`}
                             </option>
-                            <option value="read-only">{gt("Read-only (review & analysis)")}</option>
+                            <option value="read-only">{gt`Read-only (review & analysis)`}</option>
                           </select>
                         </div>
 
@@ -1635,9 +1629,9 @@ export function PipelinesStudioPage() {
                             }
                             className={SELECT_CLASS}
                           >
-                            <option value="small">{gt("Small (fast, low cost)")}</option>
-                            <option value="mid">{gt("Mid (balanced coding)")}</option>
-                            <option value="frontier">{gt("Frontier (deep reasoning)")}</option>
+                            <option value="small">{gt`Small (fast, low cost)`}</option>
+                            <option value="mid">{gt`Mid (balanced coding)`}</option>
+                            <option value="frontier">{gt`Frontier (deep reasoning)`}</option>
                           </select>
                         </div>
 
@@ -1659,10 +1653,10 @@ export function PipelinesStudioPage() {
                             }
                             className={SELECT_CLASS}
                           >
-                            <option value="">{gt("Default (up to frontier)")}</option>
-                            <option value="small">{gt("Small")}</option>
-                            <option value="mid">{gt("Mid")}</option>
-                            <option value="frontier">{gt("Frontier")}</option>
+                            <option value="">{gt`Default (up to frontier)`}</option>
+                            <option value="small">{gt`Small`}</option>
+                            <option value="mid">{gt`Mid`}</option>
+                            <option value="frontier">{gt`Frontier`}</option>
                           </select>
                         </div>
                       </div>
@@ -1706,7 +1700,7 @@ export function PipelinesStudioPage() {
                           }
                           className={SELECT_CLASS}
                         >
-                          <option value="">{gt("Model default")}</option>
+                          <option value="">{gt`Model default`}</option>
                           {EFFORT_LEVELS.map((choice) => (
                             <option key={choice} value={choice}>
                               {choice}
@@ -1753,9 +1747,7 @@ export function PipelinesStudioPage() {
                                   className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr_120px_auto]"
                                 >
                                   <select
-                                    aria-label={gt("Provider for model candidate {index}", {
-                                      index: index + 1,
-                                    })}
+                                    aria-label={gt`Provider for model candidate ${{ index: index + 1 }}`}
                                     value={candidate.provider}
                                     onChange={(event) => {
                                       const nextProvider = event.target.value;
@@ -1784,7 +1776,7 @@ export function PipelinesStudioPage() {
                                     {(snapshot?.providers ?? []).map((provider) => (
                                       <option key={provider.instanceId} value={provider.driver}>
                                         {provider.displayName ?? provider.driver}
-                                        {provider.enabled ? "" : ` (${gt("signed out")})`}
+                                        {provider.enabled ? "" : ` (${gt`signed out`})`}
                                       </option>
                                     ))}
                                     {!(snapshot?.providers ?? []).some(
@@ -1800,9 +1792,7 @@ export function PipelinesStudioPage() {
 
                                   {providerModels.length > 0 ? (
                                     <select
-                                      aria-label={gt("Model for candidate {index}", {
-                                        index: index + 1,
-                                      })}
+                                      aria-label={gt`Model for candidate ${{ index: index + 1 }}`}
                                       value={candidate.model}
                                       onChange={(event) =>
                                         updateRoleDraft((draft) => ({
@@ -1829,9 +1819,7 @@ export function PipelinesStudioPage() {
                                     </select>
                                   ) : (
                                     <Input
-                                      aria-label={gt("Model slug for candidate {index}", {
-                                        index: index + 1,
-                                      })}
+                                      aria-label={gt`Model slug for candidate ${{ index: index + 1 }}`}
                                       value={candidate.model}
                                       onChange={(event) =>
                                         updateRoleDraft((draft) => ({
@@ -1847,9 +1835,7 @@ export function PipelinesStudioPage() {
                                   )}
 
                                   <select
-                                    aria-label={gt("Effort for candidate {index}", {
-                                      index: index + 1,
-                                    })}
+                                    aria-label={gt`Effort for candidate ${{ index: index + 1 }}`}
                                     value={candidate.effort ?? ""}
                                     onChange={(event) =>
                                       updateRoleDraft((draft) => ({
@@ -1866,7 +1852,7 @@ export function PipelinesStudioPage() {
                                     }
                                     className={SELECT_CLASS}
                                   >
-                                    <option value="">{gt("Default effort")}</option>
+                                    <option value="">{gt`Default effort`}</option>
                                     {EFFORT_LEVELS.map((choice) => (
                                       <option key={choice} value={choice}>
                                         {choice}
@@ -1878,7 +1864,7 @@ export function PipelinesStudioPage() {
                                     type="button"
                                     variant="ghost"
                                     size="icon-sm"
-                                    aria-label={gt("Remove model candidate")}
+                                    aria-label={gt`Remove model candidate`}
                                     onClick={() =>
                                       updateRoleDraft((draft) => ({
                                         ...draft,
@@ -1921,7 +1907,7 @@ export function PipelinesStudioPage() {
 
                         <div className="flex gap-2">
                           <Input
-                            aria-label={gt("Attach custom skill name or markdown path")}
+                            aria-label={gt`Attach custom skill name or markdown path`}
                             value={customSkillInput}
                             onChange={(event) => setCustomSkillInput(event.target.value)}
                             onKeyDown={(event) => {
@@ -1930,7 +1916,7 @@ export function PipelinesStudioPage() {
                                 addCustomSkill();
                               }
                             }}
-                            placeholder={gt("Add skill name or path (e.g. modern-web-guidance)")}
+                            placeholder={gt`Add skill name or path (e.g. modern-web-guidance)`}
                             autoCorrect="off"
                             autoCapitalize="none"
                             spellCheck={false}
@@ -1990,7 +1976,8 @@ export function PipelinesStudioPage() {
                                 contextFilesText: event.target.value,
                               }))
                             }
-                            placeholder={gt("AGENTS.md\ndocs/architecture.md")}
+                            placeholder={gt`AGENTS.md
+docs/architecture.md`}
                             className={cn(TEXTAREA_CLASS, "font-mono text-xs")}
                           />
                         </div>
@@ -2012,9 +1999,7 @@ export function PipelinesStudioPage() {
                                 outputContract: event.target.value,
                               }))
                             }
-                            placeholder={gt(
-                              "e.g. End with PASS or FAIL and list verification commands.",
-                            )}
+                            placeholder={gt`e.g. End with PASS or FAIL and list verification commands.`}
                             className={TEXTAREA_CLASS}
                           />
                         </div>
@@ -2036,7 +2021,7 @@ export function PipelinesStudioPage() {
                               toolkitsText: event.target.value,
                             }))
                           }
-                          placeholder={gt("git, browser, tests")}
+                          placeholder={gt`git, browser, tests`}
                         />
                       </div>
 
@@ -2057,9 +2042,7 @@ export function PipelinesStudioPage() {
                               instructions: event.target.value,
                             }))
                           }
-                          placeholder={gt(
-                            "Standing rules and playbook injected whenever this role runs...",
-                          )}
+                          placeholder={gt`Standing rules and playbook injected whenever this role runs...`}
                           className={TEXTAREA_CLASS}
                         />
                       </div>
@@ -2082,22 +2065,22 @@ export function PipelinesStudioPage() {
                         type="search"
                         value={skillFilter}
                         onChange={(event) => setSkillFilter(event.target.value)}
-                        placeholder={gt("Filter skills by name, role, category, or path...")}
+                        placeholder={gt`Filter skills by name, role, category, or path...`}
                         className={INPUT_CLASS}
                       />
                     </div>
                     {hasSkillCatalog ? (
                       <div
                         role="group"
-                        aria-label={gt("Filter by model family")}
+                        aria-label={gt`Filter by model family`}
                         className="flex flex-wrap items-center gap-1"
                       >
                         {(
                           [
-                            { id: "all", label: gt("All") },
-                            { id: "claude", label: gt("Claude") },
-                            { id: "codex", label: gt("Codex") },
-                            { id: "gemini", label: gt("Gemini") },
+                            { id: "all", label: gt`All` },
+                            { id: "claude", label: gt`Claude` },
+                            { id: "codex", label: gt`Codex` },
+                            { id: "gemini", label: gt`Gemini` },
                           ] as const
                         ).map((family) => (
                           <Button
@@ -2143,9 +2126,9 @@ export function PipelinesStudioPage() {
                           readonly id: PmModelFamily;
                           readonly label: string;
                         }> = [
-                          { id: "claude", label: gt("Claude") },
-                          { id: "codex", label: gt("Codex") },
-                          { id: "gemini", label: gt("Gemini") },
+                          { id: "claude", label: gt`Claude` },
+                          { id: "codex", label: gt`Codex` },
+                          { id: "gemini", label: gt`Gemini` },
                         ];
                         const visibleGuidance = guidanceFamilies.filter(
                           (f) =>

@@ -19,6 +19,7 @@ import {
   makeUnavailableUsageLimits,
   makeUsageLimits,
 } from "@t3tools/provider-core/server/usageLimits";
+import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
 
 export function antigravityUserAgent(platform: NodeJS.Platform, architecture: NodeJS.Architecture) {
   return `antigravity/hub/2.24.0 (aidev_client; os_type=${platform}; arch=${architecture}; cl=963137146)`;
@@ -590,7 +591,7 @@ export const makeAntigravityCliUsageProbe = Effect.fn("makeAntigravityCliUsagePr
     readonly authMethod: AntigravitySettings["authMethod"];
     readonly resolveCommand: Effect.Effect<
       { readonly executablePath: string; readonly env: Record<string, string | undefined> },
-      unknown
+      AntigravityInstallationError
     >;
     readonly ttlMs?: number;
   }) {

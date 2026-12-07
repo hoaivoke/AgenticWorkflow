@@ -117,7 +117,7 @@ function PageWindow(props: { readonly threadRef: ThreadRef; readonly pageId: str
     <div
       data-pm-page-window=""
       role="dialog"
-      aria-label={page?.title ?? gt("Live page")}
+      aria-label={page?.title ?? gt`Live page`}
       className="absolute inset-x-6 top-4 bottom-28 z-30 flex resize flex-col overflow-hidden rounded-2xl border border-border/70 shadow-2xl dark:border-white/10"
       style={{
         transform: `translate(${offset.x}px, ${offset.y}px)`,
@@ -131,40 +131,30 @@ function PageWindow(props: { readonly threadRef: ThreadRef; readonly pageId: str
         onPointerDown={startDrag}
       >
         <Menu>
-          <MenuTrigger render={<Button size="icon-xs" variant="glass" aria-label={gt("More")} />}>
+          <MenuTrigger render={<Button size="icon-xs" variant="glass" aria-label={gt`More`} />}>
             <MoreHorizontalIcon />
           </MenuTrigger>
           <MenuPopup side="bottom" align="end">
             <MenuItem onClick={exportPage}>
               <DownloadIcon />
-              {gt("Export page")}
+              {gt`Export page`}
             </MenuItem>
             <MenuItem onClick={openInBrowser}>
               <ExternalLinkIcon />
-              {gt("Open in browser")}
+              {gt`Open in browser`}
             </MenuItem>
           </MenuPopup>
         </Menu>
-        <Button
-          size="icon-xs"
-          variant="glass"
-          aria-label={gt("Hide")}
-          onClick={() => closePmPage()}
-        >
+        <Button size="icon-xs" variant="glass" aria-label={gt`Hide`} onClick={() => closePmPage()}>
           <EyeOffIcon />
         </Button>
-        <Button
-          size="icon-xs"
-          variant="glass"
-          aria-label={gt("Close")}
-          onClick={() => closePmPage()}
-        >
+        <Button size="icon-xs" variant="glass" aria-label={gt`Close`} onClick={() => closePmPage()}>
           <XIcon />
         </Button>
       </div>
       {page === null ? (
         <div className="flex flex-1 items-center justify-center text-muted-foreground text-sm">
-          {gt("Loading the page…")}
+          {gt`Loading the page…`}
         </div>
       ) : (
         <iframe

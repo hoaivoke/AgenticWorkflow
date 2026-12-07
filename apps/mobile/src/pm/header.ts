@@ -16,7 +16,7 @@ export function usePmHeaderActions(): AppBarAction[] {
   if (summary === null || environmentId === null || threadId === null) return [];
   return [
     {
-      accessibilityLabel: gt("Project manager"),
+      accessibilityLabel: gt`Project manager`,
       icon: "list.number",
       separateBackground: false,
       onPress: () => navigation.navigate("PmSheet", { environmentId, threadId }),

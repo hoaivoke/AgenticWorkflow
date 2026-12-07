@@ -105,10 +105,7 @@ export function GeminiOrchestratorPrompt(props: { readonly threadRef: ThreadRef 
       <div className="flex min-w-0 items-center gap-1.5 text-foreground/90">
         <BotIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
         <span className="truncate">
-          {gt("Use {orchestrator} instead of {current} for this orchestrator?", {
-            orchestrator: upgrade.name,
-            current: currentModelName,
-          })}
+          {gt`Use ${{ orchestrator: upgrade.name }} instead of ${{ current: currentModelName }} for this orchestrator?`}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
@@ -119,10 +116,10 @@ export function GeminiOrchestratorPrompt(props: { readonly threadRef: ThreadRef 
           disabled={switching}
           onClick={() => void handleSwitch()}
         >
-          {gt("Switch to {orchestrator}", { orchestrator: upgrade.name })}
+          {gt`Switch to ${{ orchestrator: upgrade.name }}`}
         </Button>
         <Button type="button" size="xs" variant="ghost" onClick={handleDismiss}>
-          {gt("Keep")}
+          {gt`Keep`}
         </Button>
       </div>
     </div>
