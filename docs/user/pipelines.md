@@ -15,7 +15,7 @@ Pick a pipeline from the mode button next to the paperclip, or start a message w
 `/swarm --pipeline <name>`. The coordinator binds the pipeline, posts its stages on the swarm board,
 and starts each stage's workers with that stage's role. The board in the thread's details panel
 lists the stages in order, with each stage's workers and whether they are running, waiting, stopped
-or done. **Pipelines Studio** has **Run in Swarm** for the pipeline you are looking at.
+or done. The **Pipelines** page has **Run** for the pipeline you are looking at.
 
 A Swarm coordinator uses the `swarm` tool:
 
@@ -134,8 +134,10 @@ under the project root. Add `.pipelines/runs/` to `.gitignore`.
 
 Put files in a `.pipelines` folder at the project root. Each file replaces the built-in of the same
 name; everything else stays built-in. A file that does not parse or does not match is ignored, and
-the role and pipeline lists name it, so a typo never stops a swarm or a PM. Pipelines Studio edits
-the same files.
+the role and pipeline lists name it, so a typo never stops a swarm or a PM. The **Pipelines** page
+edits the same files. It covers stage names, roles, goals, order and the common stage options, and a
+role's model size, file access, instructions and skills. Anything else (artifacts, check commands,
+parallel workers, pinned models) is set in the YAML files, and saving from the page keeps it.
 
 `.pipelines/tiers.yaml` replaces whole tiers. Here only Claude is used for the mid tier, a second
 Claude account first:
