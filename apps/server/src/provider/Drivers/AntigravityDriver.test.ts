@@ -173,7 +173,10 @@ const makeHarness = Effect.fn("makeAntigravityDriverHarness")(function* (
           ? []
           : [`export T3_ACP_INITIAL_MODE=${shellQuote(options.initialMode)}`]),
         `export T3_ACP_AGENT_VERSION=${shellQuote(options.agentVersion ?? "1.5.12")}`,
-        `if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "/usage" ]; then exit 0; fi`,
+        // t3code-pm: the fork reads limits with `agy -p /usage`.
+        usageStdout === undefined
+          ? `if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "/usage" ]; then exit 0; fi`
+          : `if [ "\${1:-}" = "-p" ] && [ "\${2:-}" = "/usage" ]; then printf '%s\\n' ${shellQuote(usageStdout)}; exit 0; fi`,
         `exec ${shellQuote(nodePath)} ${shellQuote(mockAgentPath)} "$@"`,
         "",
       ].join("\n"),
@@ -1382,7 +1385,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       });
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.needsUsageAccess).toBe(true);
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args[0] === "-p")).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1398,7 +1401,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       const snapshot = yield* usageLimitsMatching(h);
       expect(snapshot.usageLimits?.unavailable?.reason).toBe("unsupported");
       expect(snapshot.usageLimits?.needsUsageAccess).toBeUndefined();
-      expect(h.launches.filter((launch) => launch.args[0] === "usage")).toEqual([]);
+      expect(h.launches.filter((launch) => launch.args[0] === "-p")).toEqual([]);
       yield* h.assertClosed;
     }),
   );
@@ -1410,26 +1413,16 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
         usageAccess: Effect.sync(() => allowed),
         signedIn: true,
         usageVersion: "1.5.22",
-        usageStdout: JSON.stringify({
-          status: "SUCCESS",
-          command: {
-            name: "usage",
-            data: {
-              groups: [
-                {
-                  name: "Gemini Models",
-                  buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.5 }],
-                },
-              ],
-            },
-          },
-        }),
+        usageStdout: [
+          "Quota:",
+          "Gemini Models          Weekly Limit Remaining     50%       2026-12-08 15:41 EST",
+        ].join("\n"),
       });
       const usageArgs = () =>
-        h.launches.filter((launch) => launch.args[0] === "usage").map((launch) => launch.args);
+        h.launches.filter((launch) => launch.args[0] === "-p").map((launch) => launch.args);
       const before = yield* usageLimitsMatching(h);
       expect(before.usageLimits?.windows.map((window) => window.id)).toEqual(["gemini-weekly"]);
-      expect(usageArgs()).toEqual([["usage", "--json"]]);
+      expect(usageArgs()).toEqual([["-p", "/usage"]]);
 
       allowed = false;
       // A failed health check cannot publish limits, so it must not be what clears them.
@@ -1438,7 +1431,7 @@ it.layer(layerTest)("AntigravityDriver", (it) => {
       yield* h.instance.snapshot.refreshUsage!({ fresh: true });
       const after = yield* usageLimitsMatching(h, (limits) => limits.needsUsageAccess === true);
       expect(after.usageLimits?.windows).toEqual([]);
-      expect(usageArgs()).toEqual([["usage", "--json"]]);
+      expect(usageArgs()).toEqual([["-p", "/usage"]]);
       yield* h.assertClosed;
     }),
   );
