@@ -163,6 +163,8 @@ vi.mock("../AdaptiveWorkspaceLayout", () => ({
   }),
 }));
 vi.mock("@react-navigation/native", () => ({ useIsFocused: () => true }));
+// t3code-pm: the home button's long-press opens the PM picker.
+vi.mock("../../../pm/header", () => ({ usePmOpenNewSheet: () => () => undefined }));
 vi.mock("../adaptive-workspace-context", () => ({
   useAdaptiveWorkspaceLayout: () => ({ openWorkspaceTab: mocks.openWorkspaceTab }),
 }));
