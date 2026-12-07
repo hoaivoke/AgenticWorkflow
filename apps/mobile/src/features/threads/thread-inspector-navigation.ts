@@ -3,7 +3,7 @@ import { createContext, use } from "react";
 
 import { resolveMobileSideThreadPresentation } from "@t3tools/client-runtime/side-thread";
 
-import { useWorkspacePaneState } from "../layout/AdaptiveWorkspaceLayout";
+import { useWorkspacePaneState } from "../layout/adaptive-workspace-context"; // t3code-pm: keeps pm/row out of an import cycle
 
 export type ThreadInspectorMode = "route" | "git" | "files" | "preview";
 
