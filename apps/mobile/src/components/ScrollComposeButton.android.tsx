@@ -82,7 +82,7 @@ export function ScrollComposeButton(props: {
                     fontWeight: "500",
                   }}
                 >
-                  {gt("New thread")}
+                  {gt`New thread`}
                 </Text>
               </ExtendedFloatingActionButton.Text>
             </ExtendedFloatingActionButton>
@@ -94,7 +94,7 @@ export function ScrollComposeButton(props: {
         onPress={props.onPress}
         onLongPress={props.onLongPress} // t3code-pm:
         accessibilityRole="button"
-        accessibilityLabel={gt("New thread")}
+        accessibilityLabel={gt`New thread`}
         android_ripple={{ foreground: true }}
         style={{
           position: "absolute",

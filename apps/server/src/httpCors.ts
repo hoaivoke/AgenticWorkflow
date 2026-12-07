@@ -8,8 +8,11 @@ export const browserApiCorsAllowedHeaders = [
   "traceparent",
   "content-type",
   "dpop",
+  "if-none-match",
+  "if-modified-since",
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
+export const browserApiCorsExposedHeaders = ["etag"] as const;
 
 export const DESKTOP_RENDERER_ORIGINS = PM_TRUSTED_DESKTOP_ORIGINS; // t3code-pm:
 

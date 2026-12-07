@@ -26,7 +26,7 @@ const decodeCapabilities = Schema.decodeUnknownSync(
 );
 export type KdeCapturePaths = { readonly bundle: string; readonly dataHome: string };
 
-export function kdeCapturePaths(paths: KdeCapturePaths) {
+function kdeCapturePaths(paths: KdeCapturePaths) {
   return {
     executable: NodePath.join(
       paths.dataHome,
