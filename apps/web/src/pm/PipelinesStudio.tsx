@@ -1,7 +1,7 @@
 import type { PmPipelineEntry, PmPipelineRoleEntry } from "@t3tools/contracts";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { msg, T, useGT } from "gt-react";
-import { PlusIcon, TriangleAlertIcon } from "lucide-react";
+import { PlusIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { WorkspacePageContainer } from "../components/WorkspacePageContainer";
@@ -23,6 +23,7 @@ import { useProjects } from "../state/entities";
 import { runPmCommand } from "./actions";
 import { PipelineEditor } from "./PipelineEditor";
 import {
+  autoMatchedCatalogSkills,
   draftToPipeline,
   draftToRole,
   pipelineToDraft,
@@ -149,6 +150,7 @@ export function PipelinesStudioPage() {
   const snapshot = snapshotQuery.data ?? null;
 
   const [tab, setTab] = useState<Tab>("pipelines");
+  const [roleFilter, setRoleFilter] = useState("");
   const [saving, setSaving] = useState(false);
   const [launching, setLaunching] = useState(false);
 
@@ -285,18 +287,30 @@ export function PipelinesStudioPage() {
     />
   );
 
+  const roleNeedle = roleFilter.trim().toLowerCase();
   const listItems =
     tab === "pipelines"
       ? (snapshot?.pipelines ?? []).map((entry) => ({
           name: entry.pipeline.name,
           detail: entry.pipeline.description,
           isProject: entry.isOverridden,
+          skillCount: 0,
         }))
-      : (snapshot?.roles ?? []).map((entry) => ({
-          name: entry.role.name,
-          detail: entry.role.description,
-          isProject: entry.isOverridden,
-        }));
+      : (snapshot?.roles ?? [])
+          .filter(
+            (entry) =>
+              !roleNeedle ||
+              entry.role.name.toLowerCase().includes(roleNeedle) ||
+              entry.role.description.toLowerCase().includes(roleNeedle),
+          )
+          .map((entry) => ({
+            name: entry.role.name,
+            detail: entry.role.description,
+            isProject: entry.isOverridden,
+            skillCount:
+              (entry.role.skills?.length ?? 0) +
+              autoMatchedCatalogSkills(snapshot, entry.role.name, entry.role.skills ?? []).length,
+          }));
   const projectItems = projects.map((candidate) => ({
     value: keyOf(candidate),
     label: candidate.title,
@@ -375,12 +389,29 @@ export function PipelinesStudioPage() {
                 aria-label={tab === "pipelines" ? gt`Pipelines` : gt`Roles`}
                 className="flex flex-col gap-0.5"
               >
+                {tab === "roles" ? (
+                  <div className="relative mb-1.5">
+                    <SearchIcon
+                      className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                      aria-hidden
+                    />
+                    <input
+                      type="search"
+                      aria-label={gt`Filter roles`}
+                      value={roleFilter}
+                      onChange={(event) => setRoleFilter(event.target.value)}
+                      placeholder={gt`Filter roles…`}
+                      className="w-full rounded-md border border-input bg-background py-1 pr-2.5 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                    />
+                  </div>
+                ) : null}
                 {active.isNew ? (
                   <ListItem
                     name={active.current?.name ?? ""}
                     selected
                     dirty
                     isProject
+                    skillCount={0}
                     onSelect={() => undefined}
                   />
                 ) : null}
@@ -391,6 +422,7 @@ export function PipelinesStudioPage() {
                     selected={active.key === item.name}
                     dirty={active.hasDraft(item.name)}
                     isProject={item.isProject}
+                    skillCount={item.skillCount}
                     onSelect={() => active.select(item.name)}
                   />
                 ))}
@@ -454,6 +486,7 @@ function ListItem(props: {
   readonly selected: boolean;
   readonly dirty: boolean;
   readonly isProject: boolean;
+  readonly skillCount: number;
   readonly onSelect: () => void;
 }) {
   const gt = useGT();
@@ -479,6 +512,10 @@ function ListItem(props: {
       ) : props.isProject ? (
         <span className="shrink-0 text-2xs text-muted-foreground/70">
           <T>project</T>
+        </span>
+      ) : props.skillCount > 0 ? (
+        <span className="shrink-0 text-2xs tabular-nums text-muted-foreground/70">
+          {props.skillCount}
         </span>
       ) : null}
     </button>

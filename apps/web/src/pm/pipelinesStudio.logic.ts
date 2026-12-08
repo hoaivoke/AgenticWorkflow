@@ -144,3 +144,18 @@ export function resolvedModelLabel(
   const { model, effort } = entry.resolvedModel;
   return effort ? `${model} · ${effort}` : model;
 }
+
+export type SkillCatalogEntry = NonNullable<PmWorkspacePipelinesSnapshot["skillCatalog"]>[number];
+
+export function autoMatchedCatalogSkills(
+  snapshot: PmWorkspacePipelinesSnapshot | null,
+  roleName: string | undefined,
+  explicitSkills: ReadonlyArray<string>,
+): ReadonlyArray<SkillCatalogEntry> {
+  const trimmedRole = roleName?.trim();
+  if (!trimmedRole) return [];
+  const explicit = new Set(explicitSkills.map((skill) => skill.trim().toLowerCase()));
+  return (snapshot?.skillCatalog ?? []).filter(
+    (skill) => skill.roles.includes(trimmedRole) && !explicit.has(skill.name.trim().toLowerCase()),
+  );
+}

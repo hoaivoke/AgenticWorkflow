@@ -90,6 +90,8 @@
   "ade9e61c4ba82bd0": "Project",
   "30cfb4875e1e5b7a": "Pipelines",
   "5fe9c8f3a4175a57": "Roles",
+  "3e58c165a3c0b33e": "Filter roles",
+  "277044eb76fb8d89": "Filter roles…",
   "81223ebd975295d0": "New pipeline",
   "0bd667c01987def9": "New role",
   "b2b0196ed100a298": "Unsaved changes",
@@ -118,6 +120,7 @@
   "56b74515b80d312a": "Search skills",
   "d4b3fe97dd0501a8": "Instructions",
   "4ebad3a0708124a9": "Skills",
+  "4e39daee9627d2e4": "auto",
   "cfe7b62c77e0b6b8": [
     "Also set in this role's YAML file: ",
     {

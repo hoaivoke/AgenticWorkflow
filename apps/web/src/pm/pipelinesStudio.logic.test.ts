@@ -1,7 +1,8 @@
-import type { PmPipelineDefinition } from "@t3tools/contracts";
+import type { PmPipelineDefinition, PmWorkspacePipelinesSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  autoMatchedCatalogSkills,
   draftToPipeline,
   pipelineToDraft,
   removeStage,
@@ -40,5 +41,41 @@ describe("pipeline drafts", () => {
       { id: "check", goal: "Run checks", run: ["pnpm test"] },
       { id: "review", role: "reviewer", goal: "Review" },
     ]);
+  });
+
+  it("finds auto-matched catalog skills for a role without duplicating explicit ones", () => {
+    const snapshot = {
+      skillCatalog: [
+        {
+          name: "architecture-planning",
+          title: "Architecture & Task Decomposition",
+          description: "Plan cleanly.",
+          category: "architecture",
+          roles: ["architect", "product"],
+          families: ["claude", "codex", "gemini"],
+          instructions: "Plan first.",
+          source: "built-in",
+          hasDiskSkill: false,
+        },
+        {
+          name: "tdd-verification",
+          title: "TDD & Behavioral Verification",
+          description: "Test first.",
+          category: "testing",
+          roles: ["builder"],
+          families: ["claude", "codex", "gemini"],
+          instructions: "Run tests.",
+          source: "built-in",
+          hasDiskSkill: false,
+        },
+      ],
+    } as unknown as PmWorkspacePipelinesSnapshot;
+
+    expect(autoMatchedCatalogSkills(snapshot, "architect", []).map((s) => s.name)).toEqual([
+      "architecture-planning",
+    ]);
+    expect(
+      autoMatchedCatalogSkills(snapshot, "architect", ["architecture-planning"]).map((s) => s.name),
+    ).toEqual([]);
   });
 });

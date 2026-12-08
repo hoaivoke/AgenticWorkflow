@@ -8,7 +8,12 @@ import { Menu, MenuItem, MenuPopup, MenuSearchInput, MenuTrigger } from "../comp
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
-import { resolvedModelLabel, type RoleDraft } from "./pipelinesStudio.logic";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
+import {
+  autoMatchedCatalogSkills,
+  resolvedModelLabel,
+  type RoleDraft,
+} from "./pipelinesStudio.logic";
 import { EditorTitle, FieldLabel } from "./studioParts";
 
 const TIERS: ReadonlyArray<PmPipelineTier> = ["small", "mid", "frontier"];
@@ -29,6 +34,8 @@ export function RoleEditor(props: {
     frontier: gt`Frontier`,
   };
   const skills = draft.skills ?? [];
+  const autoMatched = autoMatchedCatalogSkills(props.snapshot, draft.name, skills);
+  const allSkillNames = [...skills, ...autoMatched.map((skill) => skill.name)];
   const fileOnly = [
     draft.candidates?.length ? gt`pinned models` : null,
     draft.maxTier ? gt`max tier` : null,
@@ -105,6 +112,24 @@ export function RoleEditor(props: {
           <T>Skills</T>
         </FieldLabel>
         <div className="flex flex-wrap items-center gap-1.5">
+          {autoMatched.map((skill) => (
+            <Tooltip key={skill.name}>
+              <TooltipTrigger
+                render={
+                  <span className="inline-flex cursor-default items-center gap-1 rounded-md border border-border/80 bg-secondary/40 px-2 py-0.5 text-xs text-foreground">
+                    {skill.name}
+                    <span className="text-3xs text-muted-foreground">
+                      <T>auto</T>
+                    </span>
+                  </span>
+                }
+              />
+              <TooltipPopup className="max-w-xs">
+                <p className="font-medium">{skill.title}</p>
+                <p className="text-muted-foreground">{skill.description}</p>
+              </TooltipPopup>
+            </Tooltip>
+          ))}
           {skills.map((skill) => (
             <span
               key={skill}
@@ -128,7 +153,7 @@ export function RoleEditor(props: {
           ))}
           <SkillPicker
             snapshot={props.snapshot}
-            attached={skills}
+            attached={allSkillNames}
             onAdd={(skill) =>
               onChange((current) => ({ ...current, skills: [...(current.skills ?? []), skill] }))
             }
