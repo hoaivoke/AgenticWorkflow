@@ -27,6 +27,7 @@ import {
   renderRoleBrief,
   renderRoles,
   resolveRole,
+  WORKER_RESOURCES,
 } from "@t3tools/pipelines";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -177,6 +178,8 @@ function renderSwarmWorkerEnvelope(input: {
     "- Refer to earlier board messages by `#seq` (`#4`) instead of copying reports verbatim.",
     "- Call `swarm_wait` right before ending your turn whenever you are waiting on another agent so you park at zero token cost.",
     "- Never run git push or delete shared branches unless explicitly asked.",
+    "",
+    WORKER_RESOURCES,
     "",
     "## Assignment",
     input.brief.trim(),
@@ -1371,7 +1374,7 @@ const make = Effect.gen(function* () {
               swarmId: swarm.swarmId,
               channel: "main",
               sender: "monitor",
-              text: `@${member.name} [stall] No activity for 8+ minutes; report progress, hand off, or call swarm_wait.`,
+              text: `@${member.name} [stall] No activity for 8+ minutes. If a long command is still running, let it finish and carry on; if you are waiting on another agent, call swarm_wait.`,
               mentions: [member.name],
               at,
             })

@@ -1,5 +1,6 @@
 import type { OrchestrationV2ThreadShell, PmReportKind } from "@t3tools/contracts";
 import { PM_PLAYBOOK } from "@t3tools/pm";
+import { WORKER_RESOURCES } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 
 export const PM_NEW_TITLE = "New PM";
@@ -26,7 +27,7 @@ export const PM_CONVERT_MESSAGE = [
 ].join(" ");
 
 export const QUIET_NUDGE =
-  "T3: no new output from you for 8 minutes. Still working? Say what you're waiting on, or carry on.";
+  "T3: no new output from you for 8 minutes. If a long command is still running, let it finish and carry on; there is no time limit. If you are stuck, say on what.";
 export const IDLE_NUDGE =
   "T3: your turn ended before your task was done. Carry on with it, and end your turn with your report.";
 
@@ -71,6 +72,8 @@ export function workerBrief(input: {
       `You run on "${input.computer}", one of the user's other computers. The project manager runs on another computer and shares no files with you: anything it needs goes through git (push your branch when the brief allows it) or your report.`,
     );
   lines.push(
+    "",
+    WORKER_RESOURCES,
     "",
     "How to report:",
     "- Your final message is your report: what you did, where, how you verified it, and anything left or blocked. Agent Space passes it to the project manager.",

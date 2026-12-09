@@ -13,7 +13,9 @@ thread works as before.
 
 Pick a pipeline from the mode button next to the paperclip, or start a message with
 `/swarm --pipeline <name>`. The coordinator binds the pipeline, posts its stages on the swarm board,
-and starts each stage's workers with that stage's role. The board in the thread's details panel
+and starts each stage's workers with that stage's role. The stages are a default plan: the
+coordinator skips stages that would not change the outcome for your request and says which, but
+always runs the check and approval stages. The board in the thread's details panel
 lists the stages in order, with each stage's workers and whether they are running, waiting, stopped
 or done. The **Pipelines** page has **Run** for the pipeline you are looking at.
 

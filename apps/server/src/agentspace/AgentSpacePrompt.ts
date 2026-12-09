@@ -46,7 +46,7 @@ function renderCoordinatorBrief(input: {
     input.pipeline === undefined
       ? []
       : [
-          `- Run this with the "${input.pipeline}" pipeline: first call \`swarm\` with action "pipeline", pipeline "${input.pipeline}"${input.goal.length > 0 ? " and the goal below" : ""}, then run its stages in order.`,
+          `- Run this with the "${input.pipeline}" pipeline: first call \`swarm\` with action "pipeline", pipeline "${input.pipeline}"${input.goal.length > 0 ? " and the goal below" : ""}, then follow its plan, skipping stages that would not change the outcome.`,
         ];
   return [
     "[Agent Space: you are this thread's Swarm coordinator]",

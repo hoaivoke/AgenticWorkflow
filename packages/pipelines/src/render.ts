@@ -70,11 +70,14 @@ export function renderPipeline(
     ].join("\n");
   });
   const loopRule = `A failed card or onFail loop goes back to its stage with the failure attached. After ${pipeline.escalateAfter ?? 2} failed attempts, start the next attempt with escalate: 1 (one tier up)${pipeline.replanAfter === undefined ? "" : `; after ${pipeline.replanAfter} failed cycles, stop looping and ask the user whether to replan, cut scope, or stop. Never start another cycle on your own`}.`;
+  const trimRule =
+    "The stages are a default plan, not a script. Skip, merge or do yourself any stage that would not change the outcome for this request (a review of a one-line change, research with no open question), and tell the user which ones you skipped and why. Keep every gatekeeper and approval stage.";
   const rules =
     audience === "pm"
       ? [
           `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
-          "Start each stage's workers with pm_worker_start and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors and skips accounts at their usage limit. Put only the stage goal, artifact paths, and task card in the brief.",
+          trimRule,
+          "Start each stage's workers with pm_worker_start and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors and skips accounts at their usage limit. Put the stage goal, why it matters, artifact paths and the task card in the brief.",
           "If a worker pauses at a usage limit, do not halt the pipeline while another provider has usage: start a fresh worker with the same `role` and brief (plus any partial progress), then resolve the paused worker.",
           "For gatekeeper stages, call `pm_run_gates` or `pm_verify_app` yourself instead of starting a worker.",
           loopRule,
@@ -82,7 +85,8 @@ export function renderPipeline(
         ]
       : [
           `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
-          'Run the stages in order. For each stage, add its workers with `swarm` action "add" and `role` set to the stage\'s role; put only the stage goal, artifact paths, and task card in the brief. Writers in parallel get `workspace: "worktree"`.',
+          trimRule,
+          'For each stage you run, add its workers with `swarm` action "add" and `role` set to the stage\'s role; put the stage goal, why it matters, artifact paths and the task card in the brief. Writers in parallel get `workspace: "worktree"`.',
           'For gatekeeper stages, call `swarm` action "gates" (or `pm_verify_app` for an app) yourself instead of adding a worker.',
           "Usage limits are handled for you: a worker that hits one is moved to another account and resumed, and you are told only if none is left.",
           loopRule,
@@ -137,6 +141,10 @@ export function renderRoles(
     ...renderProblems(problems),
   ].join("\n");
 }
+
+/** What a worker can plan around: no clock or token cap, and usage limits are not its problem. */
+export const WORKER_RESOURCES =
+  "Time and usage: your task has no time or token limit. If your account hits a usage limit, the work moves to another account for you. Take the time the task needs to finish and verify it; do not stop early to save time or tokens. Stop early only for a decision or approval that only the user can give.";
 
 export const SCHEDULED_WORKER_HEADING = "Scheduled worker:";
 

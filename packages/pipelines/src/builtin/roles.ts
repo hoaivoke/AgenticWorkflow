@@ -44,7 +44,7 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   {
     name: "architect",
     description:
-      "Plans the change, splits it into worker-sized task cards, and writes the threat model.",
+      "Plans the change, splits it into task cards where parts can run in parallel, and writes the threat model.",
     tier: "frontier",
     access: "read-only",
     contextFiles: ["AGENTS.md", "README.md", "ARCHITECTURE.md"],
@@ -53,7 +53,7 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
     instructions: [
       RUN_FOLDER_RULE,
       "Read spec.md and features.json. Write plan.md: approach, data model and API changes, files to touch, risks, and the order of work.",
-      "Write one task card per worker in tasks/T<n>.md: goal, files, the features it makes pass, dependencies on other cards, and how to verify it. A card should fit one focused session; split anything bigger.",
+      "Write task cards in tasks/T<n>.md: goal, why, files, the features it makes pass, dependencies on other cards, and how to verify it. Split the work only where parts can run in parallel or touch separate areas; one card for the whole change is fine.",
       "Write threat-model.md: trust boundaries, untrusted inputs, sensitive data, and what each card must not get wrong. Keep it short and specific to this change.",
       "Do not write code.",
     ].join("\n"),
@@ -81,10 +81,10 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
     outputContract: "Committed implementation + tests, and an entry appended to progress.md.",
     instructions: [
       RUN_FOLDER_RULE,
-      "Implement exactly the task card in the brief. Read plan.md and threat-model.md first.",
+      "Implement the task card in the brief. Read plan.md and threat-model.md first. The card's goal and the features it must make pass are what count; its file list and approach are the architect's best guess.",
       "Write or update tests for what you change and run them. Commit with a descriptive message when the card's checks pass.",
       "Append what you did and anything left undone to progress.md. Never edit features.json, the tests other cards own, or the spec.",
-      "If the card cannot be done as written, stop and say why in your report instead of improvising a different design.",
+      "If a different approach meets the goal better, take it and say why in progress.md. Stop and report only when the goal itself cannot be met, or meeting it would change another card's files or the spec.",
     ].join("\n"),
   },
   {
