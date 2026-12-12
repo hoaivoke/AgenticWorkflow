@@ -583,7 +583,11 @@ function useSidebarThreads(input: {
   const projectFolders =
     folderGroups === null
       ? null
-      : groupSidebarThreadsByProject(folderGroups, folderThreads, keepEmpty).map((folder) => {
+      : groupSidebarThreadsByProject(
+          folderGroups,
+          [...folderThreads, ...settledThreads],
+          keepEmpty,
+        ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
             projectExpandedById,
             sidebarFolderExpansionKeys(folder.group),
@@ -643,7 +647,7 @@ function useSidebarThreads(input: {
         : activeThreads),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
-    ...renderedSettledThreads,
+    ...(projectFolders !== null ? [] : renderedSettledThreads),
   ];
   const sectionByThreadKey = new Map<string, SidebarSection>();
   for (const [list, section] of [
@@ -3950,10 +3954,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     ];
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
-                        // Folders draw active rows in their own place below.
+                        // Folders draw active (and in project-folder mode, settled) rows in their own place below.
                         if (
-                          (projectFolders !== null || providerFolders !== null) &&
-                          item.section === "active"
+                          ((projectFolders !== null || providerFolders !== null) &&
+                            item.section === "active") ||
+                          (projectFolders !== null && item.section === "settled")
                         ) {
                           continue;
                         }
@@ -3977,7 +3982,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            const threadSection =
+                              sectionByThreadKey.get(threadShellKey(thread)) ?? "active";
+                            items.push(renderThreadRow(thread, threadSection, folderRow));
                             items.push(Pm.pmWorkerRows(thread)); // t3code-pm:
                           }
                           if (showMore || folder.canShowLess) {
@@ -4030,7 +4037,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             />,
                           );
                           for (const thread of folder.threads) {
-                            items.push(renderThreadRow(thread, "active", folderRow));
+                            const threadSection =
+                              sectionByThreadKey.get(threadShellKey(thread)) ?? "active";
+                            items.push(renderThreadRow(thread, threadSection, folderRow));
                             items.push(Pm.pmWorkerRows(thread)); // t3code-pm:
                           }
                           if (showMore || folder.canShowLess) {
@@ -4140,6 +4149,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "settled-header":
+                          if (projectFolders !== null) break;
                           items.push(
                             <SidebarSectionHeader
                               key="settled-shelf-header"
@@ -4159,6 +4169,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "settled-placeholder":
+                          if (projectFolders !== null) break;
                           items.push(
                             <SidebarSectionPlaceholder
                               key="settled-placeholder"
@@ -4180,7 +4191,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {projectFolders === null && settledShelfExpanded && hiddenSettledCount > 0 ? (
                     <li className="list-none">
                       <button
                         type="button"

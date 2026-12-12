@@ -5,6 +5,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
@@ -188,7 +189,7 @@ export function createPmClient<R, ER>(
         const coordKey = pmKey(environmentId, swarm.coordinatorThreadId);
         swarmWorkersByCoordinator.set(coordKey, swarm.workerThreadIds);
         for (const workerId of swarm.workerThreadIds) {
-          swarmWorkerKeys.push(pmKey(environmentId, workerId));
+          swarmWorkerKeys.push(threadKey({ environmentId, threadId: workerId }));
         }
       }
       if (!event.enabled) continue;
