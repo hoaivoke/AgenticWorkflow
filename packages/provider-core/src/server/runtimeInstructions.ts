@@ -1,6 +1,15 @@
+// @effect-diagnostics nodeBuiltinImport:off -- sync read of optional repo-local .t3/lessons.md during prompt assembly.
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+
 import type { AgentFeedbackMode } from "@t3tools/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
+
+export const REPO_LESSONS_RELATIVE_PATH = ".t3/lessons.md";
+
+const REPO_LESSONS_INSTRUCTIONS =
+  "Whenever the user corrects you on a repo-specific preference, convention, command, or mistake, record a concise 'Next time: ...' bullet in `.t3/lessons.md` at the repository root (create it if needed; update or deduplicate existing bullets instead of repeating).";
 
 /** None while agent feedback is off, so users who never opt in pay no context for it. */
 const AGENT_FEEDBACK_INSTRUCTIONS = {
@@ -35,16 +44,22 @@ export function buildRuntimeInstructions(runtime: {
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
   const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
   const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
-  const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
+  const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer. ${REPO_LESSONS_INSTRUCTIONS}</runtime_info>`;
   const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
   const workspace =
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
+  const repoLessons =
+    runtime.runtimePolicy === undefined ? "" : buildRepoLessonsContext(runtime.runtimePolicy.cwd);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
       : `${runtimeInfo}\n\n${PULL_REQUEST_LINKING_INSTRUCTIONS}`;
-  return [linked + feedback, ...(workspace === "" ? [] : [workspace])].join("\n\n");
+  return [
+    linked + feedback,
+    ...(workspace === "" ? [] : [workspace]),
+    ...(repoLessons === "" ? [] : [repoLessons]),
+  ].join("\n\n");
 }
 
 function toSingleLine(value: string): string {
@@ -104,4 +119,44 @@ export function buildWorkspaceInstructions(
   return [...head, ...shown, ...(hidden > 0 ? [`- Not listed: ${hidden} more`] : []), ...tail].join(
     "\n",
   );
+}
+
+const REPO_LESSONS_MAX_BYTES = 3_200;
+const REPO_LESSONS_READ_MAX_BYTES = 64 * 1024;
+
+/**
+ * Reads `.t3/lessons.md` from `cwd` when present and formats it for system/developer context.
+ * Returns an empty string if absent or unreadable so repos without lessons pay zero context.
+ */
+export function buildRepoLessonsContext(cwd: string | null | undefined): string {
+  if (!cwd) return "";
+  const filePath = NodePath.join(cwd, REPO_LESSONS_RELATIVE_PATH);
+  let raw: string;
+  try {
+    const stat = NodeFS.statSync(filePath);
+    if (!stat.isFile() || stat.size === 0 || stat.size > REPO_LESSONS_READ_MAX_BYTES) return "";
+    raw = NodeFS.readFileSync(filePath, "utf8").trim();
+  } catch {
+    return "";
+  }
+  if (raw.length === 0) return "";
+  const safe = raw.replaceAll("</repo_lessons>", "&lt;/repo_lessons&gt;");
+  const header = `<repo_lessons path="${REPO_LESSONS_RELATIVE_PATH}">\nFollow these repository-specific lessons from prior user corrections:`;
+  const footer = "</repo_lessons>";
+  const maxBodyBytes = REPO_LESSONS_MAX_BYTES - byteLength(`${header}\n\n${footer}`) - 32;
+  if (byteLength(safe) <= maxBodyBytes) {
+    return `${header}\n${safe}\n${footer}`;
+  }
+  const lines = safe.split(/\r?\n/);
+  const kept: Array<string> = [];
+  let used = 0;
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]!;
+    const cost = byteLength(line) + 1;
+    if (used + cost > maxBodyBytes) break;
+    kept.push(line);
+    used += cost;
+  }
+  kept.reverse();
+  return `${header}\n(Earlier lessons omitted; read ${REPO_LESSONS_RELATIVE_PATH} for full history.)\n${kept.join("\n")}\n${footer}`;
 }

@@ -182,7 +182,10 @@ import {
 } from "@t3tools/provider-core/server/subagentProjection";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
-import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRepoLessonsContext,
+  buildWorkspaceInstructions,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
 
 const CODEX_PROVIDER = ProviderDriverKind.make("codex");
@@ -1028,12 +1031,23 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
       workspaceInstructions === ""
         ? undefined
         : { t3_code_workspace: { kind: "application" as const, value: workspaceInstructions } };
+    const repoLessonsInstructions = buildRepoLessonsContext(input.runtimePolicy.cwd);
+    const repoLessonsContext =
+      repoLessonsInstructions === ""
+        ? undefined
+        : {
+            t3_code_repo_lessons: {
+              kind: "application" as const,
+              value: repoLessonsInstructions,
+            },
+          };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
+      repoLessonsContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...appContext };
+        : { ...t3Context, ...workspaceContext, ...repoLessonsContext, ...appContext };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

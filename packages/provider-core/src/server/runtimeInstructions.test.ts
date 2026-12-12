@@ -1,6 +1,12 @@
+// @effect-diagnostics nodeBuiltinImport:off -- temp directory fixture for testing sync .t3/lessons.md injection.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
 import { assert, describe, it } from "@effect/vitest";
 
 import {
+  buildRepoLessonsContext,
   buildRuntimeInstructions,
   PULL_REQUEST_LINKING_INSTRUCTIONS,
 } from "./runtimeInstructions.ts";
@@ -85,5 +91,28 @@ describe("buildRuntimeInstructions", () => {
     assert.isAbove(shown, 0);
     assert.include(block, `\n- Not listed: ${128 - shown} more\n</workspace_folders>`);
     assert.isBelow(new TextEncoder().encode(block).length, 4000);
+  });
+
+  it("injects .t3/lessons.md into runtime instructions when present in cwd", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-repo-lessons-"));
+    try {
+      const base = { runtimeMode: "full-access", interactionMode: "default" } as const;
+      assert.equal(buildRepoLessonsContext(dir), "");
+      NodeFS.mkdirSync(NodePath.join(dir, ".t3"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, ".t3", "lessons.md"),
+        "- Next time: run pnpm test:unit instead of vitest directly.\n",
+        "utf8",
+      );
+      const result = buildRuntimeInstructions({
+        harness: "Claude Code",
+        runtimePolicy: { ...base, cwd: dir },
+      });
+      assert.include(result, ".t3/lessons.md");
+      assert.include(result, "<repo_lessons");
+      assert.include(result, "Next time: run pnpm test:unit instead of vitest directly.");
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
