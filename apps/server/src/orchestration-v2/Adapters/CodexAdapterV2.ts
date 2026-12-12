@@ -184,6 +184,7 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
+  buildReleasePolicyInstructions,
   buildRepoLessonsContext,
   buildWorkspaceInstructions,
 } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -1087,13 +1088,30 @@ export const buildCodexTurnStartParams = Effect.fn("CodexAdapterV2.buildCodexTur
               value: repoLessonsInstructions,
             },
           };
+    const releasePolicyInstructions = buildReleasePolicyInstructions(input.runtimePolicy);
+    const releasePolicyContext =
+      releasePolicyInstructions === ""
+        ? undefined
+        : {
+            t3_code_release_policy: {
+              kind: "application" as const,
+              value: releasePolicyInstructions,
+            },
+          };
     const additionalContext =
       t3Context === undefined &&
       workspaceContext === undefined &&
       repoLessonsContext === undefined &&
+      releasePolicyContext === undefined &&
       Object.keys(appContext).length === 0
         ? undefined
-        : { ...t3Context, ...workspaceContext, ...repoLessonsContext, ...appContext };
+        : {
+            ...t3Context,
+            ...workspaceContext,
+            ...repoLessonsContext,
+            ...releasePolicyContext,
+            ...appContext,
+          };
     return yield* decodeCodexTurnStartParams({
       threadId: input.nativeThreadId,
       input: input.codexInput,

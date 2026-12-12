@@ -1403,6 +1403,15 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "auto-queue-release-on-code-update",
+    title: msg("Queue release on code updates"),
+    to: "/settings/source-control",
+    scope: "project-defaults",
+    searchTerms: [
+      msg("release build deploy push github actions workflow queue automatically every update"),
+    ],
+  },
+  {
     id: "pull-request-merge-method",
     title: msg("Default merge method"),
     to: "/settings/source-control",

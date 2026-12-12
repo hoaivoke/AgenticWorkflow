@@ -115,4 +115,19 @@ describe("buildRuntimeInstructions", () => {
       NodeFS.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("appends release policy instructions only when autoQueueReleaseOnCodeUpdate is enabled", () => {
+    const off = buildRuntimeInstructions({
+      harness: "Antigravity",
+      runtimePolicy: { cwd: "/work/app" },
+    });
+    assert.notInclude(off, "<release_policy>");
+
+    const on = buildRuntimeInstructions({
+      harness: "Antigravity",
+      runtimePolicy: { cwd: "/work/app", autoQueueReleaseOnCodeUpdate: true },
+    });
+    assert.include(on, "<release_policy>");
+    assert.include(on, "queue a new release build");
+  });
 });

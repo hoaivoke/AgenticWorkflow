@@ -110,6 +110,7 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
   const mixedWorkspace = useScopedSettingsMixed(["defaultThreadEnvMode"]);
   const mixedAutoPull = useScopedSettingsMixed(["defaultAutoPull"]);
   const mixedAgentCredits = useScopedSettingsMixed(["removeAgentCreditsOnMerge"]);
+  const mixedAutoQueueRelease = useScopedSettingsMixed(["autoQueueReleaseOnCodeUpdate"]);
   const mixedMergeMethod = useScopedSettingsMixed(["pullRequestMergeMethod"]);
   const modelSource = useScopedSettingSource(["defaultModelSelection"]);
   const isProjectScope = scope.kind === "project" || scope.kind === "checkout";
@@ -490,6 +491,36 @@ export function ProjectDefaultsSettings({ category }: { category: ProjectSetting
                 checked={mixedAgentCredits ? false : settings.removeAgentCreditsOnMerge}
                 onCheckedChange={(enabled) =>
                   updateSettings({ removeAgentCreditsOnMerge: enabled })
+                }
+              />
+            }
+          />
+          <SettingsRow
+            serverScoped
+            settingKeys={["autoQueueReleaseOnCodeUpdate"]}
+            mixed={mixedAutoQueueRelease}
+            {...searchableSetting("auto-queue-release-on-code-update")}
+            description={
+              isProjectScope
+                ? gt`Instruct agents (Claude, Codex, Antigravity, and other providers) to commit, push, and queue a release build after verifying code updates in this project.`
+                : gt`Instruct agents across all providers to commit, push, and queue a release build after verifying code updates. Projects can override this.`
+            }
+            resetAction={
+              settings.autoQueueReleaseOnCodeUpdate ? (
+                <SettingResetButton
+                  ariaLabel={gt`Reset automatic release queueing to default`}
+                  tooltip={gt`Do not queue releases automatically`}
+                  onClick={() => updateSettings({ autoQueueReleaseOnCodeUpdate: false })}
+                />
+              ) : null
+            }
+            control={
+              <Switch
+                aria-label={gt`Queue release on code updates`}
+                mixed={mixedAutoQueueRelease}
+                checked={mixedAutoQueueRelease ? false : settings.autoQueueReleaseOnCodeUpdate}
+                onCheckedChange={(enabled) =>
+                  updateSettings({ autoQueueReleaseOnCodeUpdate: enabled })
                 }
               />
             }

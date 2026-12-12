@@ -24,6 +24,17 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
 </pull_request_linking>`;
 
+export const AUTO_QUEUE_RELEASE_INSTRUCTIONS =
+  "<release_policy>\nAfter verifying code updates in this project, always commit and push (or trigger the project's release workflow) to queue a new release build, and share the resulting build or release URL. If you are running as a read-only coordinator, instruct the coding worker to commit, push, and queue the release after checks pass.\n</release_policy>";
+
+export function buildReleasePolicyInstructions(
+  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "autoQueueReleaseOnCodeUpdate"> | undefined,
+): string {
+  return runtimePolicy?.autoQueueReleaseOnCodeUpdate === true
+    ? AUTO_QUEUE_RELEASE_INSTRUCTIONS
+    : "";
+}
+
 /** Omit model and effort when the harness manages them dynamically. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
@@ -33,8 +44,10 @@ export function buildRuntimeInstructions(runtime: {
   readonly reasoningEffort?: string | undefined;
   /** False when the session's system prompt already carries the linking instructions. */
   readonly pullRequestLinking?: boolean;
-  /** Adds the folder list of a multi-folder thread. */
-  readonly runtimePolicy?: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace"> | undefined;
+  /** Adds the folder list of a multi-folder thread and optional project release policy. */
+  readonly runtimePolicy?:
+    | Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace" | "autoQueueReleaseOnCodeUpdate">
+    | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
   const model = toSingleLine(runtime.model ?? "");
@@ -51,6 +64,7 @@ export function buildRuntimeInstructions(runtime: {
     runtime.runtimePolicy === undefined ? "" : buildWorkspaceInstructions(runtime.runtimePolicy);
   const repoLessons =
     runtime.runtimePolicy === undefined ? "" : buildRepoLessonsContext(runtime.runtimePolicy.cwd);
+  const releasePolicy = buildReleasePolicyInstructions(runtime.runtimePolicy);
   const linked =
     runtime.pullRequestLinking === false
       ? runtimeInfo
@@ -59,6 +73,7 @@ export function buildRuntimeInstructions(runtime: {
     linked + feedback,
     ...(workspace === "" ? [] : [workspace]),
     ...(repoLessons === "" ? [] : [repoLessons]),
+    ...(releasePolicy === "" ? [] : [releasePolicy]),
   ].join("\n\n");
 }
 
