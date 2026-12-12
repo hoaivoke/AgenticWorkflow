@@ -1,12 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import type { EnvironmentId, ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
-import { providersWithLimits } from "@t3tools/shared/usageLimits";
+import { providersWithLimits, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { useClientSettings } from "../../hooks/useSettings";
 import { environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -21,7 +22,8 @@ interface ProviderLimitRow {
   readonly key: string;
   readonly label: string;
   readonly windowLabel: string;
-  readonly usedPercent: number;
+  readonly remainingPercent: number;
+  readonly displayPercent: number;
   readonly color: string;
 }
 
@@ -50,45 +52,65 @@ function effectiveWindowUsedPercent(
   return Math.max(0, Math.min(100, Math.round(window.usedPercent)));
 }
 
+function isAntigravityGeminiWindow(
+  window: Pick<ServerProviderUsageWindow, "id" | "label">,
+): boolean {
+  const separator = window.label.indexOf(" · ");
+  const labelGroup = separator > 0 ? window.label.slice(0, separator).trim().toLowerCase() : null;
+  const idPrefix = window.id.match(/^(.+)-[^-]+$/)?.[1]?.toLowerCase() ?? null;
+  return (
+    idPrefix === "gemini" ||
+    idPrefix?.startsWith("gemini-") === true ||
+    labelGroup?.startsWith("gemini") === true
+  );
+}
+
 function extractSidebarLimitRows(
   presentations: ReadonlyMap<unknown, PresentationLike>,
   now: number,
+  showUsed: boolean,
 ): ReadonlyArray<ProviderLimitRow> {
   const byKey = new Map<string, ProviderLimitRow>();
   for (const presentation of presentations.values()) {
     const providers = providersWithLimits(presentation.serverConfig?.providers ?? []);
     for (const provider of providers) {
-      const windows = provider.usageLimits?.windows ?? [];
-      if (windows.length === 0) continue;
-      // Pick the tightest (highest effective usedPercent) window so the sidebar stays compact.
+      const allWindows = provider.usageLimits?.windows ?? [];
+      if (allWindows.length === 0) continue;
+      // For Antigravity, prioritize Gemini quota buckets over third-party (Claude/GPT) buckets.
+      const geminiWindows =
+        provider.driver === "antigravity" ? allWindows.filter(isAntigravityGeminiWindow) : [];
+      const windows = geminiWindows.length > 0 ? geminiWindows : allWindows;
+      // Pick the tightest (lowest remaining / highest effective used) window so the sidebar stays compact.
       let tightest = windows[0]!;
-      let tightestPercent = effectiveWindowUsedPercent(tightest, now);
+      let tightestUsed = effectiveWindowUsedPercent(tightest, now);
       for (const candidate of windows) {
-        const candidatePercent = effectiveWindowUsedPercent(candidate, now);
+        const candidateUsed = effectiveWindowUsedPercent(candidate, now);
         if (
-          candidatePercent > tightestPercent ||
-          (candidatePercent === tightestPercent &&
+          candidateUsed > tightestUsed ||
+          (candidateUsed === tightestUsed &&
             tightest.kind !== "session" &&
             candidate.kind === "session")
         ) {
           tightest = candidate;
-          tightestPercent = candidatePercent;
+          tightestUsed = candidateUsed;
         }
       }
+      const remaining = 100 - tightestUsed;
       const key = `${provider.driver}:${provider.instanceId}`;
       const existing = byKey.get(key);
-      if (existing === undefined || tightestPercent > existing.usedPercent) {
+      if (existing === undefined || remaining < existing.remainingPercent) {
         byKey.set(key, {
           key,
           label: providerShortLabel(provider),
           windowLabel: tightest.label,
-          usedPercent: tightestPercent,
+          remainingPercent: remaining,
+          displayPercent: usageLimitDisplayPercent(remaining, showUsed),
           color: barColor(provider.driver),
         });
       }
     }
   }
-  return [...byKey.values()].sort((a, b) => b.usedPercent - a.usedPercent).slice(0, 3);
+  return [...byKey.values()].sort((a, b) => a.remainingPercent - b.remainingPercent).slice(0, 3);
 }
 
 function collectLimitResetSchedule(
@@ -124,6 +146,7 @@ function collectLimitResetSchedule(
 
 export function SidebarUsageLimits() {
   const presentations = useAtomValue(environmentPresentations.presentationsWithProvidersAtom);
+  const showUsed = useClientSettings((settings) => settings.usageLimitsShowUsed);
   const refreshProviders = useAtomCommand(serverEnvironment.refreshProviders, {
     reportFailure: false,
   });
@@ -133,7 +156,7 @@ export function SidebarUsageLimits() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const refreshedResetsRef = useRef(new Map<EnvironmentId, number>());
 
-  const rows = extractSidebarLimitRows(presentations, now);
+  const rows = extractSidebarLimitRows(presentations, now, showUsed);
   const { expiredByEnv, nextResetAt } = collectLimitResetSchedule(presentations, now);
 
   const connectedEnvironmentIds: EnvironmentId[] = [];
@@ -274,15 +297,15 @@ export function SidebarUsageLimits() {
                 ) : null}
               </span>
               <span className="shrink-0 tabular-nums text-muted-foreground">
-                {row.usedPercent}%
+                {row.displayPercent}%
               </span>
             </div>
             <div className="h-1 w-full overflow-hidden rounded-full bg-border/60">
               <div
                 className="h-full rounded-full transition-[width] duration-200"
                 style={{
-                  width: `${row.usedPercent}%`,
-                  backgroundColor: row.usedPercent >= 90 ? "var(--destructive)" : row.color,
+                  width: `${row.displayPercent}%`,
+                  backgroundColor: row.remainingPercent <= 10 ? "var(--destructive)" : row.color,
                 }}
               />
             </div>
