@@ -1,13 +1,15 @@
-// pipelines: keeps imported Claude Code conversations current while they continue outside the app.
+// pipelines: keeps external Claude Code, Codex, and Antigravity conversations synced into the app.
 import {
+  CommandId,
   EventId,
+  ProjectId,
   type AgentSessionImportSource,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2RunStatus,
-  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -20,10 +22,13 @@ import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecuto
 import * as TurnItemPositionStore from "../orchestration-v2/TurnItemPositionStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import * as AgentSessionImporter from "../project/AgentSessionImporter.ts";
+import * as AgentSessionScanner from "../project/AgentSessionScanner.ts";
 import {
   decodeImportedTranscriptPayload,
   parseAgentSessionTranscript,
 } from "../project/AgentSessionScanner.ts";
+import { parseAntigravityConversationDb } from "../project/AntigravityTranscriptReader.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import {
   messagesToAppend,
@@ -33,9 +38,10 @@ import {
 
 /**
  * Codex's parser drops a turn's response-copied user messages once the turn ends, so a
- * mid-turn read can disagree with a later one; only append-only transcripts are followed.
+ * mid-turn read can disagree with a later one; follow append-only and SQLite transcripts here,
+ * while Codex updates on discovery sweeps.
  */
-const FOLLOWED_SOURCES: ReadonlySet<string> = new Set(["claudeAgent"]);
+const FOLLOWED_SOURCES: ReadonlySet<string> = new Set(["claudeAgent", "antigravity"]);
 const MAX_FOLLOWED_BYTES = 256 * 1024 * 1024;
 /** New conversations are looked for every this many scheduler ticks (5 s each). */
 const DISCOVERY_EVERY_SWEEPS = 12;
@@ -60,6 +66,9 @@ const make = Effect.gen(function* () {
   const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
   const turnItemPositions = yield* TurnItemPositionStore.TurnItemPositionStoreV2;
   const importer = yield* AgentSessionImporter.AgentSessionImporter;
+  const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+  const projects = yield* ProjectService.ProjectService;
+  const random = yield* SecureRandom.SecureRandom;
 
   /** Last transcript size and mtime handled per thread; unchanged files cost one stat. */
   const handled = new Map<ThreadId, string>();
@@ -67,6 +76,8 @@ const make = Effect.gen(function* () {
   const repaired = new Set<ThreadId>();
   /** Threads deleted, no longer imported, or with transcripts gone or too large to follow. */
   const stopped = new Set<ThreadId>();
+  /** Workspace paths already checked for auto-project creation in this server lifetime. */
+  const autoCreatedPaths = new Set<string>();
   let sweeps = 0;
 
   const repairOrdering = Effect.fn("AgentSessionLiveSync.repairOrdering")(function* (
@@ -224,19 +235,31 @@ const make = Effect.gen(function* () {
       stopped.add(threadId);
       return 0;
     }
-    const contents = yield* fs.readFileString(source.filePath);
-    const parsed = parseAgentSessionTranscript({
-      source: source.provider,
-      providerInstanceId: source.providerInstanceId,
-      fallbackSessionId: source.providerSessionId,
-      lastActiveAtMs: mtimeMs ?? 0,
-      contents,
-      maxMessages: Number.POSITIVE_INFINITY,
-    });
+    const parsedMessages =
+      source.provider === "antigravity"
+        ? (() => {
+            const parsed = parseAntigravityConversationDb({
+              filePath: source.filePath,
+              providerInstanceId: source.providerInstanceId,
+              sessionId: source.providerSessionId,
+              lastActiveAtMs: mtimeMs ?? 0,
+            });
+            return parsed.thread !== null && parsed.thread !== "empty"
+              ? parsed.thread.messages
+              : null;
+          })()
+        : (parseAgentSessionTranscript({
+            source: source.provider,
+            providerInstanceId: source.providerInstanceId,
+            fallbackSessionId: source.providerSessionId,
+            lastActiveAtMs: mtimeMs ?? 0,
+            contents: yield* fs.readFileString(source.filePath),
+            maxMessages: Number.POSITIVE_INFINITY,
+          })?.messages ?? null);
     const appended =
-      parsed === null
+      parsedMessages === null
         ? 0
-        : yield* threadCommands.withLock(threadId, append(threadId, parsed.messages));
+        : yield* threadCommands.withLock(threadId, append(threadId, parsedMessages));
     // null: not read this time (a turn was running), so the same file is tried again.
     if (appended !== null) handled.set(threadId, key);
     return appended ?? 0;
@@ -270,14 +293,59 @@ const make = Effect.gen(function* () {
     }
     let discoveredProjects = 0;
     if (discover) {
-      // Only projects the user already imported from: importing is their opt-in.
+      const scanResult = yield* scanner.scan.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not scan external agent sessions", { cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+      if (scanResult !== null) {
+        for (const candidate of scanResult.candidates) {
+          if (
+            candidate.alreadyImported ||
+            candidate.threadCount === 0 ||
+            autoCreatedPaths.has(candidate.path)
+          ) {
+            continue;
+          }
+          autoCreatedPaths.add(candidate.path);
+          const existing = yield* projects
+            .getByWorkspaceRoot(candidate.path)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+          if (Option.isSome(existing)) continue;
+          const commandId = CommandId.make(`auto-sync-project:${yield* random.uuidV4()}`);
+          const projectId = ProjectId.make(yield* random.uuidV4());
+          yield* projects
+            .create({
+              commandId,
+              projectId,
+              title: candidate.title,
+              workspaceRoot: candidate.path,
+            })
+            .pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning("Could not auto-create project from agent history", {
+                  path: candidate.path,
+                  cause,
+                }),
+              ),
+            );
+        }
+      }
       const projectIds = new Set<ProjectId>();
+      const shells = yield* projects
+        .listShells()
+        .pipe(Effect.orElseSucceed(() => [] as ReadonlyArray<{ readonly id: ProjectId }>));
+      for (const shell of shells) {
+        projectIds.add(shell.id);
+      }
       for (const threadId of importedThreads) {
         const records = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
         if (Option.isSome(records)) projectIds.add(records.value.thread.projectId);
       }
       for (const projectId of projectIds) {
-        yield* importer.importRecentAgentThreads({ projectId }).pipe(
+        yield* importer.importRecentAgentThreads({ projectId }, { includeOlder: true }).pipe(
           Effect.tap(() => Effect.sync(() => (discoveredProjects += 1))),
           Effect.catchCause((cause) =>
             Effect.logWarning("Could not look for new conversations", { projectId, cause }),
@@ -296,7 +364,9 @@ export class AgentSessionLiveSync extends Context.Service<
   Effect.Success<typeof make>
 >()("t3/sessionSync/AgentSessionLiveSync") {}
 
-export const layerService = Layer.effect(AgentSessionLiveSync, make);
+export const layerService = Layer.effect(AgentSessionLiveSync, make).pipe(
+  Layer.provide(SecureRandom.layerWebCrypto),
+);
 
 /** Runs the sweep on the shared scheduler's tick. */
 export const layer = Layer.effectDiscard(

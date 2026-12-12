@@ -201,7 +201,7 @@
   "cc61c0e08d01bcfe": "All",
   "72275d6f9eec29c3": ["Screenshots (", ["count"], ")"],
   "80d2a1094592543d": "No board messages yet.",
-  "2377f44ebd3c3bc0": ["Escribe al coordinador, o @nombre a un trabajador (#", ["channel"], ")"],
+  "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
   "0ca7f4f8d2848259": "No se pudieron reemplazar los hilos",

@@ -478,11 +478,12 @@ export const layerProduction = Layer.mergeAll(
   layerProviderContinuationWorkerProvided,
   layerAgentSessionScannerProvided,
   layerAgentSessionImporterProvided,
-  // pipelines: follow imported Claude Code conversations that continue outside the app.
+  // pipelines: sync external Claude Code, Codex, and Antigravity conversations into the app.
   AgentSessionLiveSync.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
         layerAgentSessionImporterProvided,
+        layerAgentSessionScannerProvided,
         layerOrchestratorProvided,
         layerEventSink,
         TurnItemPositionStore.layer,

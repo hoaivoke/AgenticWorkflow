@@ -129,6 +129,27 @@ const setup = Effect.fn(function* (filePath: string) {
     ),
     orchestrator,
   );
+  const scannerLayer = Layer.mock(AgentSessionScanner.AgentSessionScanner)({
+    scan: Effect.succeed({
+      candidates: [],
+      scannedAt: createdAt,
+    }),
+    recentThreads: () => Stream.make(candidate),
+  });
+  const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
+    getById: () =>
+      Effect.succeedSome({
+        id: projectId,
+        title: "Project",
+        workspaceRoot: "/workspace/project",
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt,
+        updatedAt: createdAt,
+        deletedAt: null,
+      }),
+    listShells: () => Effect.succeed([]),
+  });
   const importer = AgentSessionImporter.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -139,30 +160,19 @@ const setup = Effect.fn(function* (filePath: string) {
           ProjectionMaintenance.ProjectionMaintenanceV2,
           yield* ProjectionMaintenance.ProjectionMaintenanceV2,
         ),
-        Layer.mock(AgentSessionScanner.AgentSessionScanner)({
-          recentThreads: () => Stream.make(candidate),
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: () =>
-            Effect.succeedSome({
-              id: projectId,
-              title: "Project",
-              workspaceRoot: "/workspace/project",
-              defaultModelSelection: null,
-              scripts: [],
-              createdAt,
-              updatedAt: createdAt,
-              deletedAt: null,
-            }),
-        }),
+        scannerLayer,
+        projectServiceLayer,
         Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)({}),
       ),
     ),
   );
   const context = yield* Layer.build(
-    Layer.mergeAll(importer, AgentSessionLiveSync.layerService.pipe(Layer.provide(importer))).pipe(
-      Layer.provide(shared),
-    ),
+    Layer.mergeAll(
+      importer,
+      AgentSessionLiveSync.layerService.pipe(
+        Layer.provide(Layer.mergeAll(importer, scannerLayer, projectServiceLayer)),
+      ),
+    ).pipe(Layer.provide(shared)),
   );
   const imported = yield* Context.get(
     context,

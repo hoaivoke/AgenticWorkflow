@@ -1584,11 +1584,26 @@ export default function ChatView(props: ChatViewProps) {
   const selectedProvider = selectedProviderEntry?.driverKind ?? requestedDriverKind;
   const activeProviderInstanceId = selectedProviderEntry?.instanceId ?? null;
   const activeProviderStatus = selectedProviderEntry?.snapshot ?? null;
+  const selectedUsageSelection =
+    supportsProviderSwitchingViaHandoff && composerModelSelectionApplies
+      ? composerSelectedModelSelection
+      : null;
+  const selectedUsageProviderEntry = selectedUsageSelection
+    ? (providerInstanceEntries.find(
+        (entry) =>
+          entry.instanceId === selectedUsageSelection.instanceId &&
+          entry.enabled &&
+          entry.isAvailable,
+      ) ?? null)
+    : null;
+  const usageProviderInstanceId =
+    selectedUsageProviderEntry?.instanceId ?? activeProviderInstanceId;
+  const usageProviderStatus = selectedUsageProviderEntry?.snapshot ?? activeProviderStatus;
   const activeUsageModel =
     [
       composerModelSelectionApplies ? composerSelectedModelSelection : null,
       activeThread?.modelSelection,
-    ].find((selection) => selection?.instanceId === activeProviderInstanceId)?.model ?? null;
+    ].find((selection) => selection?.instanceId === usageProviderInstanceId)?.model ?? null;
   const conversationProviderStatus =
     providerStatuses.find((status) => status.instanceId === activeRuntime?.providerInstanceId) ??
     activeProviderStatus;
@@ -1643,11 +1658,11 @@ export default function ChatView(props: ChatViewProps) {
   });
   // Answering an approval or question on any client resumes quota spending, so include it in the key.
   const usageLimitsKey =
-    activeProviderInstanceId === null || (isServerThread && activeThread === undefined)
+    usageProviderInstanceId === null || (isServerThread && activeThread === undefined)
       ? null
       : [
           routeThreadKey,
-          activeProviderInstanceId,
+          usageProviderInstanceId,
           activeThread?.latestRun?.runId ?? "",
           activePendingApproval?.requestId ?? activePendingUserInput?.requestId ?? "",
         ].join(":");
@@ -1660,9 +1675,9 @@ export default function ChatView(props: ChatViewProps) {
     environmentId,
     threadKey: routeThreadKey,
     panelKey: usageLimitsKey,
-    providerInstanceId: activeProviderInstanceId,
+    providerInstanceId: usageProviderInstanceId,
     model: activeUsageModel,
-    providerDriver: activeProviderStatus?.driver ?? null,
+    providerDriver: usageProviderStatus?.driver ?? null,
     providers: providerStatuses,
     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
   });
@@ -4503,7 +4518,7 @@ export default function ChatView(props: ChatViewProps) {
                   onUpdateProjectScript={updateProjectScriptStable}
                   onDeleteProjectScript={deleteProjectScriptStable}
                   usage={{
-                    providerInstanceId: activeProviderInstanceId,
+                    providerInstanceId: usageProviderInstanceId,
                     model: activeUsageModel,
                     providers: providerStatuses,
                     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,

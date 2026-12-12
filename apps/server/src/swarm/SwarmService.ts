@@ -470,6 +470,12 @@ const make = Effect.gen(function* () {
     }
     const headSeq = Math.max(0, ctx.swarm.nextSeq - 1);
     const waitSinceSeq = input.since ?? headSeq;
+    const callerShell = yield* threads
+      .getThreadShell(ThreadId.make(callerThreadId))
+      .pipe(Effect.orElseSucceed(() => null));
+    if (callerShell?.latestRunId) {
+      parkedRunIdByThread.set(callerThreadId, callerShell.latestRunId);
+    }
     yield* store.updateMemberState({
       swarmId: ctx.swarm.swarmId,
       name: ctx.member.name,
@@ -1165,7 +1171,39 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<SwarmBoardSnapshot | null, PmError> {
     const ctx = yield* store.findSwarmForThread(threadId);
     if (ctx === null) return null;
-    const members = yield* store.listMembers(ctx.swarm.swarmId);
+    const storedMembers = yield* store.listMembers(ctx.swarm.swarmId);
+    const members = yield* Effect.forEach(storedMembers, (member) =>
+      Effect.gen(function* () {
+        if (member.state === "killed") return member;
+        const shell = yield* threads
+          .getThreadShell(ThreadId.make(member.threadId))
+          .pipe(Effect.orElseSucceed(() => null));
+        if (shell === null) return member;
+        let nextState: SwarmMemberState = member.state;
+        if (RUNNING_STATUSES.has(shell.status)) {
+          const stillFinishingParkTurn =
+            member.state === "waiting" &&
+            shell.latestRunId !== null &&
+            parkedRunIdByThread.get(member.threadId) === shell.latestRunId;
+          if (!stillFinishingParkTurn) {
+            parkedRunIdByThread.delete(member.threadId);
+            nextState = "working";
+          }
+        } else {
+          parkedRunIdByThread.delete(member.threadId);
+          if (STOPPED_STATUSES.has(shell.status)) {
+            nextState = "stopped";
+          } else if (member.state === "working") {
+            nextState = "waiting";
+          }
+        }
+        if (nextState === member.state) return member;
+        yield* store
+          .updateMemberState({ swarmId: ctx.swarm.swarmId, name: member.name, state: nextState })
+          .pipe(Effect.ignore);
+        return { ...member, state: nextState };
+      }),
+    );
     const channels = yield* store.listChannels(ctx.swarm.swarmId);
     const posts = yield* store.listPosts({
       swarmId: ctx.swarm.swarmId,
@@ -1289,13 +1327,20 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
 
     if (RUNNING_STATUSES.has(shell.status)) {
-      // A parked member stays parked while it finishes the turn that parked it.
-      if (member.state === "stopped") {
+      // A parked member stays parked only while it finishes the turn that called swarm_wait.
+      const stillFinishingParkTurn =
+        member.state === "waiting" &&
+        shell.latestRunId !== null &&
+        parkedRunIdByThread.get(shell.id) === shell.latestRunId;
+      if (!stillFinishingParkTurn && member.state !== "working") {
+        parkedRunIdByThread.delete(shell.id);
         yield* update("working");
         yield* changed(member.swarmId);
       }
       return;
     }
+
+    parkedRunIdByThread.delete(shell.id);
 
     if (STOPPED_STATUSES.has(shell.status)) {
       if (member.state === "stopped") return;
@@ -1333,6 +1378,8 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.ignore({ log: true }));
   });
 
+  /** Run IDs that called swarm_wait, so we don't flip them back to working before that turn ends. */
+  const parkedRunIdByThread = new Map<string, string>();
   /** Nudges already sent, by key, with when; forgotten after a day so the set stays small. */
   const stallNudges = new Map<string, number>();
   const nudgeOnce = (key: string, nowMs: number) => {

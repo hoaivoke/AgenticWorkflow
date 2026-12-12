@@ -101,14 +101,14 @@ export function GeminiOrchestratorPrompt(props: { readonly threadRef: ThreadRef 
   };
 
   return (
-    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5 text-xs">
-      <div className="flex min-w-0 items-center gap-1.5 text-foreground/90">
-        <BotIcon className="size-3.5 shrink-0 text-primary" aria-hidden />
-        <span className="truncate">
+    <div className="mb-1.5 flex flex-col gap-2 rounded-md border border-border bg-card px-2.5 py-2 text-xs">
+      <div className="flex min-w-0 items-start gap-1.5 text-foreground/90">
+        <BotIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+        <span className="min-w-0 flex-1 leading-snug">
           {gt`Use ${{ orchestrator: upgrade.name }} instead of ${{ current: currentModelName }} for this orchestrator?`}
         </span>
       </div>
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="flex flex-wrap items-center gap-1.5">
         <Button
           type="button"
           size="xs"

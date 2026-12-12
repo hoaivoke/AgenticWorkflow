@@ -82,6 +82,7 @@ import {
   ChevronDownIcon,
   FolderIcon,
   FolderPlusIcon,
+  LayersIcon,
   PlusIcon,
   SettingsIcon,
 } from "lucide-react";
@@ -206,6 +207,7 @@ import {
 import {
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
+  groupSidebarThreadsByProvider,
   sidebarFolderExpansionKeys,
   buildBulkTitleRegenerationContextMenuItem,
   buildBulkUnpinContextMenuItem,
@@ -302,6 +304,10 @@ import {
   sidebarFolderRowId,
 } from "./sidebar/SidebarProjectFolderHeader";
 import {
+  SidebarProviderFolderHeader,
+  sidebarProviderFolderRowId,
+} from "./sidebar/SidebarProviderFolderHeader";
+import {
   SidebarDragBoundary,
   SidebarSectionHeader,
   SidebarSectionPlaceholder,
@@ -374,6 +380,9 @@ const REVEAL_ROW_CLASS_NAME =
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
+const GROUP_BY_PROVIDER_KEY = "t3code:sidebar:group-by-provider";
+const COLLAPSED_PROVIDER_FOLDERS_KEY = "t3code:sidebar:collapsed-provider-folders";
+const COLLAPSED_PROVIDER_FOLDERS_SCHEMA = Schema.Array(Schema.String);
 
 const inboxReturns = createInboxReturnTracker();
 
@@ -451,6 +460,11 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly groupByProvider: boolean;
+  readonly providerEntriesByEnvironment: ReadonlyMap<
+    string,
+    ReadonlyMap<string, SidebarProviderEntry>
+  >;
 }) {
   const {
     projectScopeKey,
@@ -464,11 +478,15 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    groupByProvider,
+    providerEntriesByEnvironment,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
-  // Folders already separate the work, so boring mode has no Working shelf.
+  // Folders already separate the work, so folder modes have no Working shelf.
   const workingShelfEnabled =
-    useClientSettings((s) => s.sidebarWorkingShelfEnabled) && folderGroups === null;
+    useClientSettings((s) => s.sidebarWorkingShelfEnabled) &&
+    folderGroups === null &&
+    !groupByProvider;
   const inboxReturnsVersion = useSyncExternalStore(
     inboxReturns.subscribe,
     inboxReturns.getSnapshot,
@@ -496,6 +514,14 @@ function useSidebarThreads(input: {
   const pmFirst = Pm.usePmFirst(); // t3code-pm:
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [collapsedProviderKeys, setCollapsedProviderKeys] = useLocalStorage(
+    COLLAPSED_PROVIDER_FOLDERS_KEY,
+    [],
+    COLLAPSED_PROVIDER_FOLDERS_SCHEMA,
+  );
+  const [showAllProviderKeys, setShowAllProviderKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
   const [settledTail, setSettledTail] = useState({
     scopeKey: projectScopeKey,
     count: THREAD_LIST_SETTLED_INITIAL_COUNT,
@@ -580,11 +606,40 @@ function useSidebarThreads(input: {
             canShowLess: showAll && hidden.length > 0,
           };
         });
+  const collapsedProviderKeySet = new Set(collapsedProviderKeys);
+  const providerFolders =
+    folderGroups !== null || !groupByProvider
+      ? null
+      : groupSidebarThreadsByProvider(folderThreads, (environmentId, instanceId) =>
+          providerEntriesByEnvironment.get(environmentId)?.get(instanceId),
+        ).map((folder) => {
+          const collapsed = collapsedProviderKeySet.has(folder.provider.providerKey);
+          const showAll = !collapsed && showAllProviderKeys.has(folder.provider.providerKey);
+          const previewCount = collapsed ? 0 : PROJECT_FOLDER_PREVIEW_COUNT;
+          const tail = folder.threads.slice(previewCount);
+          const hidden = tail.filter((thread) => threadShellKey(thread) !== routeRowThreadKey);
+          const listsAll = showAll || hidden.length === 0;
+          return {
+            provider: folder.provider,
+            collapsed,
+            totalCount: folder.threads.length,
+            threads: listsAll
+              ? folder.threads
+              : [
+                  ...folder.threads.slice(0, previewCount),
+                  ...routeThreadOnly(tail, routeRowThreadKey),
+                ],
+            hiddenThreads: listsAll ? EMPTY_THREADS : hidden,
+            canShowLess: showAll && hidden.length > 0,
+          };
+        });
   const orderedThreads = [
     ...pinnedThreads,
-    ...(projectFolders === null
-      ? activeThreads
-      : projectFolders.flatMap((folder) => folder.threads)),
+    ...(projectFolders !== null
+      ? projectFolders.flatMap((folder) => folder.threads)
+      : providerFolders !== null
+        ? providerFolders.flatMap((folder) => folder.threads)
+        : activeThreads),
     ...visibleWorkingThreads,
     ...visibleSnoozedThreads,
     ...renderedSettledThreads,
@@ -633,6 +688,19 @@ function useSidebarThreads(input: {
       setShowAllFolderKeys((current) => {
         const next = new Set(current);
         if (!next.delete(projectKey)) next.add(projectKey);
+        return next;
+      }),
+    providerFolders,
+    toggleProviderFolder: (providerKey: string) =>
+      setCollapsedProviderKeys((current) =>
+        current.includes(providerKey)
+          ? current.filter((key) => key !== providerKey)
+          : [...current, providerKey],
+      ),
+    toggleProviderFolderShowAll: (providerKey: string) =>
+      setShowAllProviderKeys((current) => {
+        const next = new Set(current);
+        if (!next.delete(providerKey)) next.add(providerKey);
         return next;
       }),
     renderedSettledThreads,
@@ -1024,6 +1092,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
+  const [groupByProvider, setGroupByProvider] = useLocalStorage(
+    GROUP_BY_PROVIDER_KEY,
+    true,
+    Schema.Boolean,
+  );
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1390,6 +1463,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
+    providerFolders,
+    toggleProviderFolder,
+    toggleProviderFolderShowAll,
     renderedSettledThreads,
     visibleSnoozedThreads,
     visibleWorkingThreads,
@@ -1420,6 +1496,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+    groupByProvider: groupByProvider && !boringSidebarEnabled,
+    providerEntriesByEnvironment,
   });
 
   // Ranked across environments as the palette ranks them, so one
@@ -3300,6 +3378,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           <SidebarGroup className="z-[1]">
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
+              groupByProviderToggle={
+                boringSidebarEnabled ? null : (
+                  <SidebarHeaderIconButton
+                    label={
+                      groupByProvider
+                        ? gt`Ungroup threads by provider`
+                        : gt`Group threads by provider`
+                    }
+                    aria-pressed={groupByProvider}
+                    variant={groupByProvider ? "outline" : "default"}
+                    onClick={() => setGroupByProvider((current) => !current)}
+                  >
+                    <LayersIcon />
+                  </SidebarHeaderIconButton>
+                )
+              }
               projectScope={
                 <Combobox
                   items={projectScopeItems}
@@ -3852,7 +3946,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     for (const item of sidebarListItems) {
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
-                        if (projectFolders !== null && item.section === "active") continue;
+                        if (
+                          (projectFolders !== null || providerFolders !== null) &&
+                          item.section === "active"
+                        ) {
+                          continue;
+                        }
                         items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         items.push(Pm.pmWorkerRows(threadByKey.get(item.key)!)); // t3code-pm:
                         continue;
@@ -3888,6 +3987,59 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                                   data-sidebar-parent={folderRow}
                                   onClick={() =>
                                     toggleProjectFolderShowAll(folder.group.projectKey)
+                                  }
+                                  className={REVEAL_ROW_CLASS_NAME}
+                                >
+                                  <ChevronDownIcon
+                                    aria-hidden
+                                    className={cn("size-4 shrink-0", !showMore && "rotate-180")}
+                                  />
+                                  {showMore
+                                    ? gt`${plural(
+                                        { count: folder.hiddenThreads.length },
+                                        {
+                                          one: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                          other: part`Show ${{ count: folder.hiddenThreads.length }} more`,
+                                        },
+                                      )}`
+                                    : gt`Show less`}
+                                </button>
+                              </li>,
+                            );
+                          }
+                        }
+                        continue;
+                      }
+                      if (providerFolders !== null && item.marker === "active-placeholder") {
+                        for (const folder of providerFolders) {
+                          const folderRow = sidebarProviderFolderRowId(folder.provider.providerKey);
+                          const showMore = !folder.collapsed && folder.hiddenThreads.length > 0;
+                          items.push(
+                            <SidebarProviderFolderHeader
+                              key={`provider-folder:${folder.provider.providerKey}`}
+                              provider={folder.provider}
+                              collapsed={folder.collapsed}
+                              totalCount={folder.totalCount}
+                              hiddenThreads={folder.hiddenThreads}
+                              onToggle={toggleProviderFolder}
+                            />,
+                          );
+                          for (const thread of folder.threads) {
+                            items.push(renderThreadRow(thread, "active", folderRow));
+                            items.push(Pm.pmWorkerRows(thread)); // t3code-pm:
+                          }
+                          if (showMore || folder.canShowLess) {
+                            items.push(
+                              <li
+                                key={`provider-folder-more:${folder.provider.providerKey}`}
+                                className="list-none"
+                              >
+                                <button
+                                  type="button"
+                                  data-sidebar-row={`${folderRow}:more`}
+                                  data-sidebar-parent={folderRow}
+                                  onClick={() =>
+                                    toggleProviderFolderShowAll(folder.provider.providerKey)
                                   }
                                   className={REVEAL_ROW_CLASS_NAME}
                                 >

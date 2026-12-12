@@ -25,6 +25,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { defaultAnimateLayoutChanges, type AnimateLayoutChanges } from "@dnd-kit/sortable";
 import {
+  ProviderDriverKind,
   type ContextMenuItem,
   type EnvironmentId,
   type ResolvedKeybindingsConfig,
@@ -930,6 +931,82 @@ export function groupSidebarThreadsByProject<
     folderByProject.get(`${thread.environmentId}:${thread.projectId}`)?.threads.push(thread);
   }
   return folders.filter((folder) => folder.threads.length > 0 || keepEmpty(folder.group));
+}
+
+export interface SidebarProviderFolderDescriptor {
+  readonly providerKey: string;
+  readonly driverKind: ProviderDriverKind;
+  readonly displayName: string;
+  readonly acpRegistryAgentId?: string | undefined;
+  readonly acpRegistryIconUrl?: string | undefined;
+}
+
+const FALLBACK_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  claudeAgent: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  pi: "Pi",
+  cursor: "Cursor",
+  opencode: "OpenCode",
+  grok: "Grok",
+  kiro: "Kiro",
+  muse: "Muse",
+  fx: "fx",
+};
+
+/**
+ * Groups sidebar threads into provider folders ordered by first appearance (most recently
+ * active provider first), preserving thread order within each provider.
+ */
+export function groupSidebarThreadsByProvider<
+  TThread extends {
+    readonly environmentId: EnvironmentId;
+    readonly modelSelection: {
+      readonly instanceId: string;
+    };
+  },
+>(
+  threads: readonly TThread[],
+  resolveProviderEntry: (
+    environmentId: EnvironmentId,
+    instanceId: string,
+  ) =>
+    | {
+        readonly driverKind: ProviderDriverKind;
+        readonly displayName: string;
+        readonly acpRegistryAgentId?: string | undefined;
+        readonly acpRegistryIconUrl?: string | undefined;
+      }
+    | undefined,
+): Array<{ provider: SidebarProviderFolderDescriptor; threads: TThread[] }> {
+  const folders: Array<{ provider: SidebarProviderFolderDescriptor; threads: TThread[] }> = [];
+  const folderByKey = new Map<string, (typeof folders)[number]>();
+  for (const thread of threads) {
+    const instanceId = thread.modelSelection.instanceId;
+    const entry = resolveProviderEntry(thread.environmentId, instanceId);
+    const driverKind = entry?.driverKind ?? ProviderDriverKind.make(instanceId);
+    const providerKey = entry?.acpRegistryAgentId
+      ? `${driverKind}:${entry.acpRegistryAgentId}`
+      : String(driverKind);
+    let folder = folderByKey.get(providerKey);
+    if (folder === undefined) {
+      folder = {
+        provider: {
+          providerKey,
+          driverKind,
+          displayName:
+            entry?.displayName ?? FALLBACK_PROVIDER_DISPLAY_NAMES[driverKind] ?? String(driverKind),
+          acpRegistryAgentId: entry?.acpRegistryAgentId,
+          acpRegistryIconUrl: entry?.acpRegistryIconUrl,
+        },
+        threads: [],
+      };
+      folderByKey.set(providerKey, folder);
+      folders.push(folder);
+    }
+    folder.threads.push(thread);
+  }
+  return folders;
 }
 
 export type SidebarV2TopStatusKind =

@@ -8,7 +8,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { ArrowUpRightIcon, SendIcon, UsersIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
 import { Badge } from "../components/ui/badge";
@@ -51,6 +51,8 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   const [selectedChannel, setSelectedChannel] = useState<string>("all");
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
+  const feedRef = useRef<HTMLDivElement | null>(null);
+  const stuckToBottomRef = useRef(true);
 
   const swarmStatus = board?.swarm.status ?? null;
   const refresh = query.refresh;
@@ -94,6 +96,17 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
       ? allPosts
       : allPosts.filter((post) => post.channel === selectedChannel)
   ).slice(-60);
+  const latestPostSeq = posts.at(-1)?.seq ?? 0;
+
+  const scrollKey = `${selectedChannel}:${latestPostSeq}`;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the swarm board feed to the newest message when the user is already at the bottom
+  useEffect(() => {
+    const el = feedRef.current;
+    if (!el || !stuckToBottomRef.current || el.dataset.scrollKey === scrollKey) return;
+    el.dataset.scrollKey = scrollKey;
+    el.scrollTop = el.scrollHeight;
+  }, [scrollKey]);
 
   if (!board) return null;
 
@@ -281,7 +294,14 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           </div>
         ) : null}
 
-        <div className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-md border border-border/60 bg-background/50 p-2">
+        <div
+          ref={feedRef}
+          onScroll={(event) => {
+            const el = event.currentTarget;
+            stuckToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+          }}
+          className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-md border border-border/60 bg-background/50 p-2"
+        >
           {posts.length === 0 ? (
             <div className="text-muted-foreground">{gt`No board messages yet.`}</div>
           ) : (
@@ -314,7 +334,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           <Input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder={gt`Message the coordinator, or @name a worker (#${{ channel: activeComposeChannel }})`}
+            placeholder={gt`Message #${{ channel: activeComposeChannel }} or @worker`}
             aria-label={gt`Post to swarm board`}
             disabled={posting}
           />
