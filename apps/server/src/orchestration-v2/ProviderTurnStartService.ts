@@ -111,6 +111,7 @@ import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
 import {
   agentSpaceMode,
   expandAgentSpacePrompt,
+  isStrictSwarmCoordinator,
   startsSwarmByDefault,
 } from "../agentspace/AgentSpacePrompt.ts"; // agentspace:
 import { pmVisibility } from "../pm/PmVisibility.ts"; // agentspace:
@@ -1420,7 +1421,20 @@ export const layer: Layer.Layer<
         });
         return;
       }
-      const resolvedRuntimePolicy = resolvedPolicy.success;
+      const strictSwarmCoordinator = isStrictSwarmCoordinator({
+        defaultMode: agentSpaceMode.get(),
+        isProjectManager: pmVisibility.isPm(projection.thread.id),
+        thread: projection.thread,
+        messages: projection.messages,
+        currentMessage: providerMessage,
+      });
+      const resolvedRuntimePolicy = strictSwarmCoordinator
+        ? ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+            ...resolvedPolicy.success,
+            sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" } },
+            allowOrchestrationMcp: true,
+          })
+        : resolvedPolicy.success;
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       const existingSessionProjection = projection.providerSessions.find(
         (candidate) => candidate.id === providerSessionId,

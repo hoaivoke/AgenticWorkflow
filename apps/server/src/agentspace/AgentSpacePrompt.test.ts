@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   expandAgentSpacePrompt,
   isAgentSpaceCommand,
+  isStrictSwarmCoordinator,
   startsSwarmByDefault,
 } from "./AgentSpacePrompt.ts";
 
@@ -23,8 +24,10 @@ const firstUserTurn = {
 describe("expandAgentSpacePrompt", () => {
   it("wraps a first message in the coordinator brief when Swarm is the default", () => {
     const text = expandAgentSpacePrompt({ text: "Add dark mode", startsSwarm: true }) ?? "";
-    expect(text).toContain("Swarm coordinator");
-    expect(text).toContain("Do small or single-step work yourself");
+    expect(text).toContain("read-only Swarm coordinator");
+    expect(text).toContain("sandboxed read-only");
+    expect(text).toContain('role: "builder"');
+    expect(text).toContain('role: "reviewer"');
     expect(text.endsWith("Add dark mode")).toBe(true);
   });
 
@@ -50,7 +53,7 @@ describe("expandAgentSpacePrompt", () => {
         startsSwarm: false,
       }) ?? "";
     expect(text).toContain('pipeline "scorched-earth"');
-    expect(text).not.toContain("Do small or single-step work yourself");
+    expect(text).toContain("Delegate all coding and review stages");
     expect(text.endsWith("verify the counters")).toBe(true);
   });
 
@@ -89,5 +92,62 @@ describe("startsSwarmByDefault", () => {
     ]) {
       expect(startsSwarmByDefault({ ...firstUserTurn, thread })).toBe(false);
     }
+  });
+});
+
+describe("isStrictSwarmCoordinator", () => {
+  const baseThread = {
+    id: "thread-1",
+    createdBy: "user",
+    ...topLevel,
+  };
+  const baseInput = {
+    defaultMode: "swarm" as const,
+    isProjectManager: false,
+    thread: baseThread,
+    messages: [{ role: "user", createdBy: "user", text: "Build feature X" }],
+    currentMessage: { createdBy: "user", text: "Now review it" },
+  };
+
+  it("enforces read-only separation across all turns of a Swarm chat thread", () => {
+    expect(isStrictSwarmCoordinator(baseInput)).toBe(true);
+    // Worker wakeup turns inside the coordinator thread stay read-only too.
+    expect(
+      isStrictSwarmCoordinator({
+        ...baseInput,
+        currentMessage: { createdBy: "agent", text: "Worker reported done" },
+      }),
+    ).toBe(true);
+    // Explicit /swarm enables strict separation even when defaultMode is single.
+    expect(
+      isStrictSwarmCoordinator({
+        ...baseInput,
+        defaultMode: "single",
+        messages: [{ role: "user", createdBy: "user", text: "/swarm build feature X" }],
+      }),
+    ).toBe(true);
+  });
+
+  it("excludes workers, PMs, subagents, single-mode chats, and /solo opt-outs", () => {
+    expect(isStrictSwarmCoordinator({ ...baseInput, defaultMode: "single" })).toBe(false);
+    expect(isStrictSwarmCoordinator({ ...baseInput, isProjectManager: true })).toBe(false);
+    expect(
+      isStrictSwarmCoordinator({
+        ...baseInput,
+        thread: { ...baseThread, id: "swarm-worker-123", createdBy: "agent" },
+      }),
+    ).toBe(false);
+    expect(
+      isStrictSwarmCoordinator({
+        ...baseInput,
+        messages: [{ role: "user", createdBy: "user", text: "/solo fix typo" }],
+      }),
+    ).toBe(false);
+    expect(
+      isStrictSwarmCoordinator({
+        ...baseInput,
+        currentMessage: { createdBy: "user", text: "/solo fix typo" },
+      }),
+    ).toBe(false);
   });
 });

@@ -228,18 +228,21 @@ const ANTIGRAVITY_T3_MCP_TITLE = /^Run mcp_t3-code_(?<tool>[A-Za-z0-9_]+)\??$/;
 // rawInput is the tool's own arguments.
 const ANTIGRAVITY_PROXIED_MCP_TITLE = /^MCP Tool (?<tool>[A-Za-z0-9_]+)\??$/;
 
+const ANTIGRAVITY_SWARM_MCP_TOOLS = new Set(["swarm", "post_message", "read_board", "swarm_wait"]);
+
 const isAntigravityT3McpTool = (
   tool: string,
   toolArgs: Record<string, unknown> | undefined,
 ): boolean => {
-  if (T3_MCP_TOOL_NAMES.has(tool) || tool === TOOL_SEARCH) return true;
+  if (T3_MCP_TOOL_NAMES.has(tool) || ANTIGRAVITY_SWARM_MCP_TOOLS.has(tool) || tool === TOOL_SEARCH)
+    return true;
   if (tool !== TOOL_CALL) return false;
   const target = typeof toolArgs?.name === "string" ? toolArgs.name.trim() : "";
   return (
     target.length > 0 &&
     target !== TOOL_CALL &&
     target !== TOOL_SEARCH &&
-    T3_MCP_TOOL_NAMES.has(target)
+    (T3_MCP_TOOL_NAMES.has(target) || ANTIGRAVITY_SWARM_MCP_TOOLS.has(target))
   );
 };
 
@@ -263,6 +266,15 @@ export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
+  // Read-only Swarm coordinators still call T3's own MCP server to delegate coding/review work.
+  if (
+    policy.allowOrchestrationMcp === true &&
+    policy.runtimeMode !== "approval-required" &&
+    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
+    isAntigravityT3McpRequest(request)
+  ) {
+    return "allow";
+  }
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.

@@ -49,16 +49,20 @@ function renderCoordinatorBrief(input: {
           `- Run this with the "${input.pipeline}" pipeline: first call \`swarm\` with action "pipeline", pipeline "${input.pipeline}"${input.goal.length > 0 ? " and the goal below" : ""}, then follow its plan, skipping stages that would not change the outcome.`,
         ];
   return [
-    "[Agent Space: you are this thread's Swarm coordinator]",
+    "[Agent Space: you are this thread's read-only Swarm coordinator]",
     ...(input.pipeline === undefined
       ? [
-          "- Do small or single-step work yourself, directly. Start workers only when parts can run in parallel or need an independent reviewer.",
+          "- Strict separation is enforced: your session is sandboxed read-only and cannot edit files or run shell commands. Never write code or perform code reviews yourself.",
+          '- Hand every coding or file-editing task (even a small fix) to a separate worker via `swarm` action "add" (`role: "builder"` or `"ui-builder"`) with a self-contained spec in `brief` (do not dump raw chat logs).',
+          '- Hand every code review, plan review, or verification task to a separate fresh reviewer via `swarm` action "add" (`role: "reviewer"`, `"plan-reviewer"`, `"verifier"`, or `"security-reviewer"`) without `fork`; reviewers are automatically routed away from the builder\'s provider.',
         ]
-      : []),
+      : [
+          "- Strict separation is enforced: your session is sandboxed read-only and cannot edit files or run shell commands. Delegate all coding and review stages to separate workers.",
+        ]),
     ...pipelineLine,
     '- Start workers with `swarm` action "add": a `name`, a `brief`, and a `role` (not a pinned model) so tier routing picks an account with usage left. Parallel writers get `workspace: "worktree"`; readers and reviewers share this workspace.',
     "- Talk on the board with `post_message` (`@name`, `@all`, `@#channel`) and refer to posts by `#seq`. While you wait on workers, call `swarm_wait` and end your turn: you are woken when a worker reports, stops, goes idle without reporting, or runs out of accounts. Workers that hit a usage limit are moved to another account for you.",
-    '- Before you report back, run the checks yourself (`swarm` action "gates", or `pm_verify_app` for an app) and read the results; never take a worker\'s word that checks passed. Then call `swarm` action "done".',
+    '- Before you report back, run the checks yourself via `swarm` action "gates" (or `pm_verify_app` for an app) and read the results; never take a worker\'s word that checks passed. Then call `swarm` action "done".',
     "- If your tools are deferred, search for `swarm` first.",
     "",
     "User request:",
@@ -159,4 +163,62 @@ export function startsSwarmByDefault(input: {
     input.thread.delegatedFrom == null &&
     input.thread.workflowRun === undefined
   );
+}
+
+/**
+ * Whether this turn runs inside a read-only Swarm coordinator chat thread (Elephant):
+ * top-level user chat in Swarm mode (or explicitly started with `/swarm`), excluding PM threads,
+ * Swarm workers, subagents, side chats, delegated tasks, workflow steps, and `/solo` opt-outs.
+ */
+export function isStrictSwarmCoordinator(input: {
+  readonly defaultMode: AgentSpaceDefaultMode;
+  readonly isProjectManager: boolean;
+  readonly thread: {
+    readonly id: string;
+    readonly createdBy: string;
+    readonly lineage: {
+      readonly parentThreadId: string | null;
+      readonly sideChat?: boolean | undefined;
+      readonly workflowStep?: boolean | undefined;
+    };
+    readonly delegatedFrom?: unknown;
+    readonly workflowRun?: unknown;
+  };
+  readonly messages: ReadonlyArray<{
+    readonly role: string;
+    readonly createdBy: string;
+    readonly text: string;
+    readonly scheduledTaskId?: unknown;
+  }>;
+  readonly currentMessage: {
+    readonly createdBy: string;
+    readonly text: string;
+    readonly scheduledTaskId?: unknown;
+  };
+}): boolean {
+  if (
+    input.isProjectManager ||
+    input.thread.id.startsWith("swarm-worker-") ||
+    input.thread.createdBy === "agent" ||
+    input.thread.lineage.parentThreadId !== null ||
+    input.thread.lineage.sideChat === true ||
+    input.thread.lineage.workflowStep === true ||
+    input.thread.delegatedFrom != null ||
+    input.thread.workflowRun !== undefined ||
+    input.currentMessage.scheduledTaskId !== undefined
+  ) {
+    return false;
+  }
+  const userMessages = input.messages.filter(
+    (msg) => msg.role === "user" && msg.createdBy === "user" && msg.scheduledTaskId === undefined,
+  );
+  const firstUserText = (userMessages[0]?.text ?? input.currentMessage.text).trim();
+  const currentText = input.currentMessage.text.trim();
+  if (SOLO_COMMAND.test(firstUserText) || SOLO_COMMAND.test(currentText)) {
+    return false;
+  }
+  const hasExplicitSwarm =
+    SWARM_COMMAND.test(currentText) ||
+    userMessages.some((msg) => SWARM_COMMAND.test(msg.text.trim()));
+  return input.defaultMode === "swarm" || hasExplicitSwarm;
 }

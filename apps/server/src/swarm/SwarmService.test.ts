@@ -501,4 +501,69 @@ describe("Swarm mode MCP toolkit & service", () => {
       }).pipe(Effect.provide(harness(world)));
     },
   );
+
+  it.effect(
+    "blocks fork on review roles and routes reviewers onto a different provider from the builder",
+    () => {
+      const world = makeWorld();
+      const coordId = ThreadId.make("thread:coord-goldfish");
+      world.shells.set(
+        coordId,
+        shellFor(coordId, {
+          projectId: ProjectId.make(PROJECT),
+          title: "Goldfish separation",
+          status: "running",
+          activeRunId: RunId.make("run:coord-goldfish"),
+        }),
+      );
+      return Effect.gen(function* () {
+        const addedBuilder = yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "coder",
+          role: "builder",
+          brief: "Implement feature",
+        });
+        expect(addedBuilder.result).toContain("@coder");
+        const builderLaunch = world.launches.at(-1)!;
+        const builderInstanceId =
+          builderLaunch.modelSelection && "instanceId" in builderLaunch.modelSelection
+            ? builderLaunch.modelSelection.instanceId
+            : undefined;
+        expect(builderInstanceId).toBeDefined();
+        const builderThreadId = builderLaunch.threadId!;
+        const builderShell = world.shells.get(builderThreadId)!;
+        world.shells.set(builderThreadId, {
+          ...builderShell,
+          providerInstanceId: builderInstanceId!,
+        });
+
+        // Passing fork to a reviewer is rejected so it stays cold (Goldfish).
+        const forkedReview = yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "badrev",
+          role: "reviewer",
+          fork: "coder",
+          brief: "Review the diff",
+        });
+        expect(forkedReview.code).toBe("invalid_request");
+        expect(forkedReview.message).toContain("without `fork`");
+
+        // Fresh reviewer is automatically routed away from the builder's provider.
+        const addedReviewer = yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "rev",
+          role: "reviewer",
+          brief: "Review the diff cold",
+        });
+        expect(addedReviewer.result).toContain("@rev");
+        const reviewerLaunch = world.launches.at(-1)!;
+        const reviewerInstanceId =
+          reviewerLaunch.modelSelection && "instanceId" in reviewerLaunch.modelSelection
+            ? reviewerLaunch.modelSelection.instanceId
+            : undefined;
+        expect(reviewerInstanceId).toBeDefined();
+        expect(reviewerInstanceId).not.toBe(builderInstanceId);
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
 });

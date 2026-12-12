@@ -59,6 +59,17 @@ const NOTICE_TAIL_CHARS = 800;
 const NUDGE_MEMORY_MS = 24 * 60 * 60_000;
 /** Actions that only read: they never create a swarm. */
 const READ_ACTIONS = new Set(["status", "models", "pipelines", "roles", "gates"]);
+/** Review/verification roles that must start cold (no `fork`) and avoid the author's provider. */
+const ISOLATED_REVIEW_ROLES = new Set([
+  "reviewer",
+  "plan-reviewer",
+  "verifier",
+  "ux-reviewer",
+  "security-scout",
+  "security-reviewer",
+  "security-validator",
+]);
+const AUTHOR_ROLES = new Set(["builder", "ui-builder", "qa", "writer", "architect", "product"]);
 
 const decodeModelSelection = Schema.decodeUnknownSync(ModelSelection);
 const invalid = (message: string) => new PmError({ code: "invalid_request", message });
@@ -975,6 +986,11 @@ const make = Effect.gen(function* () {
     let rolePreamble: string | undefined;
     let routedModel = input.modelSelection;
     if (input.role !== undefined) {
+      if (input.fork !== undefined && ISOLATED_REVIEW_ROLES.has(input.role)) {
+        return yield* invalid(
+          `Role "${input.role}" must start cold without \`fork\` so it stays independent from chat and builder context.`,
+        );
+      }
       const { config, root } = yield* pipelines.configFor(swarm.projectId);
       const role = config.roles.get(input.role);
       if (role === undefined) {
@@ -986,12 +1002,40 @@ const make = Effect.gen(function* () {
       let resolvedTier: string = role.tier;
       if (routedModel === undefined) {
         const members = yield* store.listMembers(swarm.swarmId);
+        const liveProviders = yield* pipelines.providers;
+        const avoidDrivers: Array<string> = [];
+        if (ISOLATED_REVIEW_ROLES.has(role.name)) {
+          const driverByInstance = new Map(liveProviders.map((p) => [p.instanceId, p.driver]));
+          const targetAuthors = members.filter((member) =>
+            role.name === "security-validator"
+              ? member.role === "security-reviewer"
+              : member.role !== null && AUTHOR_ROLES.has(member.role),
+          );
+          const authorShells = yield* Effect.forEach(
+            targetAuthors,
+            (member) => shellOf(member.threadId).pipe(Effect.orElseSucceed(() => null)),
+            { concurrency: "unbounded" },
+          );
+          for (const shell of authorShells) {
+            const driver =
+              shell === null ? undefined : driverByInstance.get(shell.providerInstanceId);
+            if (driver !== undefined && !avoidDrivers.includes(driver)) {
+              avoidDrivers.push(driver);
+            }
+          }
+          // When reviewing without a builder in this swarm, avoid the coordinator's provider.
+          if (avoidDrivers.length === 0) {
+            const coordinatorDriver = driverByInstance.get(callerShell.providerInstanceId);
+            if (coordinatorDriver !== undefined) avoidDrivers.push(coordinatorDriver);
+          }
+        }
         const resolution = resolveRole({
           config,
           role: role.name,
-          providers: yield* pipelines.providers,
+          providers: liveProviders,
           limited: yield* limitedFor(members.map((m) => m.threadId)),
           escalate: input.escalate,
+          ...(avoidDrivers.length > 0 ? { avoidDrivers } : {}),
         });
         if (resolution.ok) {
           routedModel = decodeModelSelection({

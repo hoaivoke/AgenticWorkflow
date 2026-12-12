@@ -193,6 +193,44 @@ describe("Antigravity Auto", () => {
       ]) {
         expect(antigravityPermissionDisposition(policy, otherCall)).toBe("ask");
       }
+
+      // Read-only Swarm coordinators deny file edits/commands while allowing T3 Swarm MCP calls.
+      const coordinatorPolicy = {
+        runtimeMode: "full-access" as const,
+        cwd: "/repo",
+        sandboxPolicy: { type: "readOnly", access: { type: "fullAccess" } },
+        allowOrchestrationMcp: true,
+      };
+      expect(
+        antigravityPermissionDisposition(
+          coordinatorPolicy,
+          request("Run mcp_t3-code_swarm?", { action: "add", name: "coder", role: "builder" }),
+        ),
+      ).toBe("allow");
+      expect(
+        antigravityPermissionDisposition(
+          coordinatorPolicy,
+          request("MCP Tool tool_call", {
+            ServerName: "t3-code",
+            ToolName: "tool_call",
+            Arguments: { name: "post_message", arguments: { text: "@coder go" } },
+          }),
+        ),
+      ).toBe("allow");
+      expect(
+        antigravityPermissionDisposition(coordinatorPolicy, {
+          sessionId: "session-1",
+          toolCall: { toolCallId: "edit-1", title: "Edit file", kind: "edit" },
+          options: [],
+        }),
+      ).toBe("deny");
+      expect(
+        antigravityPermissionDisposition(coordinatorPolicy, {
+          sessionId: "session-1",
+          toolCall: { toolCallId: "exec-1", title: "Run shell", kind: "execute" },
+          options: [],
+        }),
+      ).toBe("deny");
     },
   );
 });
