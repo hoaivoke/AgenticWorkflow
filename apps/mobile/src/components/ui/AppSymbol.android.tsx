@@ -150,7 +150,6 @@ import IconWorld from "@tabler/icons-react-native/IconWorld";
 import IconX from "@tabler/icons-react-native/IconX";
 // t3code-pm: the PM menus' icons.
 import IconBriefcase from "@tabler/icons-react-native/IconBriefcase";
-import IconQuote from "@tabler/icons-react-native/IconQuote";
 import IconZzz from "@tabler/icons-react-native/IconZzz";
 import type { AndroidSymbol, SFSymbol, SymbolViewProps } from "expo-symbols";
 import { StyleSheet, View } from "react-native";
