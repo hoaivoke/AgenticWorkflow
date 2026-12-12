@@ -10,6 +10,7 @@ import {
   type RuntimeMode,
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -894,6 +895,51 @@ it.layer(layerTest)("Antigravity provider snapshots", (it) => {
       yield* refreshUsage();
       yield* harness.provider.snapshot.refresh;
       yield* expectReads(2);
+    }),
+  );
+
+  it.effect("re-probes inside the throttle interval once a window reset time has elapsed", () =>
+    Effect.gen(function* () {
+      const start = yield* DateTime.now;
+      const resetAt = DateTime.formatIso(DateTime.add(start, { seconds: 10 }));
+      const timed = (usedPercent: number, checkedAt: DateTime.Utc) =>
+        ({
+          checkedAt: DateTime.formatIso(checkedAt),
+          windows: [
+            {
+              id: "3p-5h",
+              kind: "session",
+              label: "Claude and GPT models · 5-hour",
+              usedPercent,
+              resetsAt: resetAt,
+            },
+          ],
+        }) satisfies ServerProviderUsageLimits;
+      const reads = yield* Ref.make(0);
+      const usage = yield* Ref.make<Effect.Effect<ServerProviderUsageLimits>>(
+        Effect.succeed(timed(50, start)),
+      );
+      const harness = yield* makeHarness({
+        probeUsage: Ref.update(reads, (count) => count + 1).pipe(
+          Effect.andThen(Ref.get(usage)),
+          Effect.flatten,
+        ),
+      });
+      const published = yield* harness.nextPublish((snapshot) => !!snapshot.usageLimits);
+      yield* harness.initialize;
+      expect((yield* published)?.usageLimits?.windows[0]?.usedPercent).toBe(50);
+      yield* Ref.set(harness.probe, Effect.succeed(initializeResult));
+      const refreshUsage = harness.provider.snapshot.refreshUsage!;
+
+      yield* TestClock.adjust("15 seconds");
+      const later = yield* DateTime.now;
+      yield* Ref.set(usage, Effect.succeed(timed(0, later)));
+      const afterReset = yield* harness.nextPublish(
+        (snapshot) => snapshot.usageLimits?.windows[0]?.usedPercent === 0,
+      );
+      yield* refreshUsage();
+      expect((yield* afterReset)?.usageLimits?.windows[0]?.usedPercent).toBe(0);
+      expect(yield* Ref.get(reads)).toBe(2);
     }),
   );
 

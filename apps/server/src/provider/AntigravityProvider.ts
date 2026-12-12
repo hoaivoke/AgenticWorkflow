@@ -379,8 +379,19 @@ export const makeAntigravityProvider = Effect.fn("makeAntigravityProvider")(func
     if (!(yield* usageAccess)) return yield* denyUsage;
     if (pendingAccountClears > 0) return;
     const now = yield* Clock.currentTimeMillis;
+    const currentLimits = (yield* SubscriptionRef.get(metadata)).draft.usageLimits;
+    const hasElapsedReset = (currentLimits?.windows ?? []).some((window) => {
+      if (!window.resetsAt) return false;
+      const resetAt = Date.parse(window.resetsAt);
+      return (
+        Number.isFinite(resetAt) &&
+        resetAt <= now &&
+        (lastUsageReadAt === undefined || lastUsageReadAt < resetAt)
+      );
+    });
     if (
       throttled &&
+      !hasElapsedReset &&
       lastUsageReadAt !== undefined &&
       now - lastUsageReadAt < USAGE_REFRESH_INTERVAL_MS
     ) {

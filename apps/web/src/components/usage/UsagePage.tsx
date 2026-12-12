@@ -271,24 +271,37 @@ export function UsagePage() {
   };
   const refreshLimits = (automatic = false) =>
     // Settled so the timestamp still advances when a refresh throws.
-    settlePromise(() =>
-      Promise.all(
+    settlePromise(() => {
+      const now = Date.now();
+      return Promise.all(
         Array.from(presentations, ([environmentId, presentation]) => {
           if (selectedEnvironmentIds !== null && !selectedEnvironmentIds.has(environmentId)) return;
           if (presentation.connection.phase === "connected" && presentation.serverConfig !== null) {
+            const providers =
+              presentationsWithProviders.get(environmentId)?.serverConfig?.providers ?? [];
+            const hasElapsedWindow = providers.some(
+              (provider) =>
+                provider.enabled &&
+                (provider.usageLimits?.windows ?? []).some((window) => {
+                  if (window.usedPercent <= 0 || !window.resetsAt) return false;
+                  const resetAt = Date.parse(window.resetsAt);
+                  return Number.isFinite(resetAt) && resetAt <= now;
+                }),
+            );
+            const useAutomatic = automatic && !hasElapsedWindow;
             return refreshUsageLimits(
               environmentId,
               () =>
                 refreshProviders({
                   environmentId,
-                  input: { limitsOnly: true, fresh: !automatic },
+                  input: { limitsOnly: true, fresh: !useAutomatic },
                 }),
-              automatic,
+              useAutomatic,
             );
           }
         }),
-      ),
-    ).then((result) => {
+      );
+    }).then((result) => {
       setLimitsNow(Date.now());
       if (!AsyncResult.isSuccess(result)) throw Cause.squash(result.cause);
     });

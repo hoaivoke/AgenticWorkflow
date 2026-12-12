@@ -1,4 +1,4 @@
-// t3code-pm: end4-pC preset suite adapted from pctrade/end4-pC and pctrade/end4-pCpresets.
+// t3code-pm: end4-pC preset suite (layout/palettes adapted from pctrade/end4-pC; backgrounds from ahmad9059/HyprFlux).
 import {
   T3_CODE_DARK_THEME_COLORS,
   type ThemeColors,
@@ -131,7 +131,7 @@ export const PM_END4_THEME: ThemeDefinition = buildEnd4Theme({
   },
 });
 
-export const PM_END4_GLASS_THEME: ThemeDefinition = buildEnd4Theme({
+const PM_END4_GLASS_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-glass",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Liquid Glass",
@@ -219,7 +219,7 @@ export const PM_END4_GLASS_THEME: ThemeDefinition = buildEnd4Theme({
   },
 });
 
-export const PM_END4_SAKURA_THEME: ThemeDefinition = buildEnd4Theme({
+const PM_END4_SAKURA_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-sakura",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Sakura",
@@ -306,7 +306,7 @@ export const PM_END4_SAKURA_THEME: ThemeDefinition = buildEnd4Theme({
   },
 });
 
-export const PM_END4_EVERFOREST_THEME: ThemeDefinition = buildEnd4Theme({
+const PM_END4_EVERFOREST_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-everforest",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Everforest",
@@ -393,7 +393,7 @@ export const PM_END4_EVERFOREST_THEME: ThemeDefinition = buildEnd4Theme({
   },
 });
 
-export const PM_END4_TOKYO_THEME: ThemeDefinition = buildEnd4Theme({
+const PM_END4_TOKYO_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-tokyo",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Tokyo Night",
