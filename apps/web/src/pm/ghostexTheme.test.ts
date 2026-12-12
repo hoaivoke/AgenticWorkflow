@@ -6,7 +6,7 @@ import { THEME_COLOR_ROLES } from "@t3tools/shared/themePalettes";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getThemeColorVariable, getThemeDefinition, isReservedThemeId } from "../themePalette";
-import { PM_END4_THEME } from "./end4Theme";
+import { PM_END4_THEME, PM_END4_THEMES } from "./end4Theme";
 import {
   ghostexColors,
   ghostexThemeVariable,
@@ -37,19 +37,22 @@ describe("PM_GHOSTEX_THEME", () => {
     expect(PM_GHOSTEX_THEME.appearance).toBe("dark");
   });
 
-  it("registers end4-pC as the default built-in theme and keeps Ghostex reserved", () => {
+  it("registers all 5 end4-pC presets with embedded wallpaper art and keeps Ghostex reserved", () => {
     const end4Css = NodeFS.readFileSync(
       new URL("../../../../docs/pm/theme/pm3code-end4.css", import.meta.url),
       "utf8",
     );
     expect(themeCssLoadsRemoteFiles(end4Css)).toBe(false);
-    const colors = ghostexColors(end4Css);
-    expect(colors.accent).toBe("#a8c7fa");
-    expect(colors.canvas).toBe("#0c0f16");
+    expect(PM_END4_THEMES).toHaveLength(5);
+    for (const preset of PM_END4_THEMES) {
+      expect(preset.css).toContain('url("data:image/webp;base64,');
+      expect(themeCssLoadsRemoteFiles(preset.css ?? "")).toBe(false);
+      expect(getThemeDefinition(preset.id)).toBe(preset);
+      expect(isReservedThemeId(preset.id)).toBe(true);
+    }
     expect(PM_DEFAULT_THEME).toBe(PM_END4_THEME.id);
     expect(getThemeDefinition(PM_DEFAULT_THEME)).toBe(PM_END4_THEME);
     expect(getThemeDefinition(PM_GHOSTEX_THEME.id)).toBe(PM_GHOSTEX_THEME);
-    expect(isReservedThemeId(PM_END4_THEME.id)).toBe(true);
     expect(isReservedThemeId(PM_GHOSTEX_THEME.id)).toBe(true);
   });
 });

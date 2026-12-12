@@ -1,98 +1,49 @@
 /*
- * Agent Space end4-pC: Material 3 Expressive / Hyprland rice-inspired theme.
+ * Agent Space end4-pC: Material 3 Expressive / Hyprland rice-inspired theme layout.
  *
- * Inspired by pctrade/end4-pC (end-4 dots-hyprland / illogical-impulse):
- * tonal M3 dark surfaces, floating rounded panels, pill rows, and clean hierarchy.
- * Bundled via apps/web/src/pm/end4Theme.ts.
+ * Inspired by pctrade/end4-pC and pctrade/end4-pCpresets:
+ * tonal M3 dark surfaces over wallpaper art, floating rounded panels, pill rows, and clean hierarchy.
+ * Presets in apps/web/src/pm/end4Theme.ts prepend their palette + --pm-page-art variables to this sheet.
  */
 
 :root {
+  --end4-scrim: rgb(8 10 16 / 0.56);
   --end4-surface-lowest: #0c0f16;
-  --end4-surface-low: #131722;
-  --end4-surface: #181d2a;
-  --end4-surface-high: #202738;
-  --end4-surface-highest: #293146;
-  --end4-outline: rgb(168 199 250 / 0.13);
-  --end4-outline-subtle: rgb(168 199 250 / 0.08);
-  --end4-primary-wash: rgb(168 199 250 / 0.14);
-  --end4-primary-container: rgb(31 45 69 / 0.82);
-
-  --app-theme-canvas: #0c0f16 !important;
-  --app-theme-chrome: #0c0f16 !important;
-  --app-theme-toolbar: #131722 !important;
-  --app-theme-toolbar-foreground: #e5eaf5 !important;
-  --app-theme-toolbar-border: #232a3c !important;
-  --app-theme-toolbar-control: #1c2231 !important;
-  --app-theme-toolbar-control-foreground: #e5eaf5 !important;
-  --app-theme-toolbar-control-hover: #262e42 !important;
-  --app-theme-surface: #131722 !important;
-  --app-theme-surface-raised: #1a202f !important;
-  --app-theme-surface-overlay: #181d2a !important;
-  --app-theme-text: #e5eaf5 !important;
-  --app-theme-text-muted: #9aa6be !important;
-  --app-theme-border: #252d40 !important;
-  --app-theme-input: #2a3348 !important;
-  --app-theme-focus: #a8c7fa !important;
-  --app-theme-accent: #a8c7fa !important;
-  --app-theme-accent-foreground: #091830 !important;
-  --app-theme-secondary: #1d2333 !important;
-  --app-theme-secondary-foreground: #e5eaf5 !important;
-  --app-theme-muted: #161b27 !important;
-  --app-theme-muted-foreground: #9aa6be !important;
-  --app-theme-placeholder: #6f7c96 !important;
-  --app-theme-secondary-label: #a9b4cb !important;
-  --app-theme-icon-muted: #93a0b8 !important;
-  --app-theme-error: #f28b9c !important;
-  --app-theme-error-foreground: #ffb4c0 !important;
-  --app-theme-error-surface: #331922 !important;
-  --app-theme-warning: #f2c97d !important;
-  --app-theme-warning-foreground: #f8dca1 !important;
-  --app-theme-warning-surface: #312714 !important;
-  --app-theme-update: #a8c7fa !important;
-  --app-theme-update-foreground: #c4dbff !important;
-  --app-theme-update-surface: #18253a !important;
-  --app-theme-accent-surface: #1f2d45 !important;
-  --app-theme-accent-surface-foreground: #d8e6ff !important;
-  --app-theme-message-surface: #1d283d !important;
-  --app-theme-message-foreground: #e8eefb !important;
-  --app-theme-message-action: #a8c7fa !important;
-  --app-theme-message-action-foreground: #091830 !important;
-  --app-theme-message-action-hover: #c2d7ff !important;
-  --app-theme-code-background: #111520 !important;
-  --app-theme-code-foreground: #e5eaf5 !important;
-  --app-theme-sidebar: #131722 !important;
-  --app-theme-sidebar-foreground: #e5eaf5 !important;
-  --app-theme-sidebar-muted-foreground: #93a0b8 !important;
-  --app-theme-sidebar-control-surface: #1a202f !important;
-  --app-theme-sidebar-row-hover: #1d2436 !important;
-  --app-theme-sidebar-row-active: #23304a !important;
-  --app-theme-sidebar-row-selected: #1f2a40 !important;
-  --app-theme-sidebar-border: #222a3d !important;
-  --app-theme-terminal-background: #0d1018 !important;
-  --app-theme-terminal-cursor: #a8c7fa !important;
-  --app-theme-terminal-selection-background: rgb(168 199 250 / 0.28) !important;
-  --app-theme-search-match-background: rgb(168 199 250 / 0.34) !important;
-  --app-theme-search-match-foreground: #e8eefb !important;
-  --app-theme-search-match-active-background: #a8c7fa !important;
-  --app-theme-search-match-active-foreground: #091830 !important;
+  --end4-sidebar-bg: rgb(19 23 34 / 0.72);
+  --end4-header-bg: rgb(19 23 34 / 0.66);
+  --end4-composer-bg: rgb(24 29 42 / 0.78);
+  --end4-card-bg: rgb(24 29 42 / 0.72);
+  --end4-overlay-bg: rgb(20 25 36 / 0.9);
+  --end4-usage-bg: rgb(26 32 47 / 0.76);
+  --end4-blur: blur(20px) saturate(1.22);
+  --end4-outline: rgb(168 199 250 / 0.14);
+  --end4-outline-subtle: rgb(168 199 250 / 0.09);
+  --end4-primary-wash: rgb(168 199 250 / 0.16);
+  --end4-primary-container: rgb(31 45 69 / 0.74);
+  --end4-primary-bubble-border: rgb(168 199 250 / 0.22);
+  --end4-accent: #a8c7fa;
+  --end4-accent-hover: #c2d7ff;
+  --end4-accent-fg: #091830;
+  --end4-update-fg: #c4dbff;
+  --end4-thumb: rgb(168 199 250 / 0.24);
 }
 
 html {
-  --primary: #a8c7fa !important;
-  --primary-foreground: #091830 !important;
-  --ring: #a8c7fa !important;
-  --message-action: #a8c7fa !important;
-  --message-action-foreground: #091830 !important;
-  --message-action-hover: #c2d7ff !important;
-  --update: #a8c7fa !important;
-  --update-foreground: #c4dbff !important;
+  --primary: var(--end4-accent) !important;
+  --primary-foreground: var(--end4-accent-fg) !important;
+  --ring: var(--end4-accent) !important;
+  --message-action: var(--end4-accent) !important;
+  --message-action-foreground: var(--end4-accent-fg) !important;
+  --message-action-hover: var(--end4-accent-hover) !important;
+  --update: var(--end4-accent) !important;
+  --update-foreground: var(--end4-update-fg) !important;
 }
 
-/* Soft ambient tonal backdrop (zero remote assets, zero continuous animation). */
+/* Wallpaper art behind the frosted floating panels; respects custom --theme-background-image too. */
 body {
   background:
-    radial-gradient(ellipse 70% 50% at 15% 0%, rgb(168 199 250 / 0.09), transparent 70%),
-    radial-gradient(ellipse 60% 45% at 90% 100%, rgb(157 217 195 / 0.06), transparent 70%),
+    linear-gradient(var(--end4-scrim), var(--end4-scrim)),
+    var(--theme-background-image, var(--pm-page-art)) center / cover no-repeat,
     var(--end4-surface-lowest) !important;
 }
 
@@ -101,12 +52,13 @@ body {
   margin: 8px 0 8px 8px;
   height: calc(100% - 16px) !important;
   border-radius: 18px !important;
-  background: rgb(19 23 34 / 0.88) !important;
+  background: var(--end4-sidebar-bg) !important;
   border: 1px solid var(--end4-outline) !important;
   box-shadow:
     0 8px 28px rgb(0 0 0 / 0.32),
-    inset 0 1px 0 rgb(255 255 255 / 0.05) !important;
-  backdrop-filter: blur(20px) saturate(1.2);
+    inset 0 1px 0 rgb(255 255 255 / 0.06) !important;
+  -webkit-backdrop-filter: var(--end4-blur);
+  backdrop-filter: var(--end4-blur);
 }
 
 [data-slot="sidebar-inset"] {
@@ -131,21 +83,23 @@ body {
 [data-chat-header] {
   margin: 8px 12px 0;
   border-radius: 16px !important;
-  background: rgb(19 23 34 / 0.8) !important;
+  background: var(--end4-header-bg) !important;
   border: 1px solid var(--end4-outline) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.04);
-  backdrop-filter: blur(18px) saturate(1.15);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05);
+  -webkit-backdrop-filter: var(--end4-blur);
+  backdrop-filter: var(--end4-blur);
 }
 
 /* Expressive M3 composer surface. */
 [data-chat-composer-main-surface] {
   border-radius: 22px !important;
-  background: rgb(24 29 42 / 0.92) !important;
+  background: var(--end4-composer-bg) !important;
   border: 1px solid var(--end4-outline) !important;
   box-shadow:
     0 10px 30px rgb(0 0 0 / 0.28),
-    inset 0 1px 0 rgb(255 255 255 / 0.06) !important;
-  backdrop-filter: blur(18px);
+    inset 0 1px 0 rgb(255 255 255 / 0.07) !important;
+  -webkit-backdrop-filter: var(--end4-blur);
+  backdrop-filter: var(--end4-blur);
 }
 
 [data-slot="composer-host"] {
@@ -170,8 +124,10 @@ body {
 [data-user-message-bubble] {
   border-radius: 18px 18px 6px 18px !important;
   background: var(--end4-primary-container) !important;
-  border: 1px solid rgb(168 199 250 / 0.2) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06) !important;
+  border: 1px solid var(--end4-primary-bubble-border) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.07) !important;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 
 .chat-markdown-codeblock {
@@ -185,9 +141,11 @@ body {
 [data-pm-page-window],
 [data-thread-terminal-drawer] {
   border-radius: 16px !important;
-  background: rgb(24 29 42 / 0.88) !important;
+  background: var(--end4-card-bg) !important;
   border: 1px solid var(--end4-outline) !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.05) !important;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.06) !important;
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 
 /* Elevated M3 overlays (menus, popovers, dialogs, tooltips). */
@@ -196,27 +154,28 @@ body {
 [data-slot="tooltip-popup"],
 [data-slot="dialog-popup"] {
   border-radius: 16px !important;
-  background: rgb(22 27 39 / 0.94) !important;
+  background: var(--end4-overlay-bg) !important;
   border: 1px solid var(--end4-outline) !important;
   box-shadow: 0 14px 36px rgb(0 0 0 / 0.42) !important;
-  backdrop-filter: blur(22px) saturate(1.2);
+  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(22px) saturate(1.25);
 }
 
 /* Sidebar Usage & Limits pill card. */
 [data-sidebar-usage-card] {
   border-radius: 14px;
-  background: rgb(26 32 47 / 0.85);
+  background: var(--end4-usage-bg);
   border: 1px solid var(--end4-outline);
 }
 
 /* Primary button hover lift. */
 [data-slot="button"].bg-primary:not(:disabled):is(:hover, [data-pressed]) {
-  background: #c2d7ff !important;
-  border-color: #c2d7ff !important;
+  background: var(--end4-accent-hover) !important;
+  border-color: var(--end4-accent-hover) !important;
 }
 
 /* Subtle M3 pill scrollbar thumb. */
 [data-slot="scroll-area-thumb"] {
   border-radius: 999px !important;
-  background: rgb(168 199 250 / 0.22) !important;
+  background: var(--end4-thumb) !important;
 }
