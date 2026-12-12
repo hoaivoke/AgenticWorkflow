@@ -1,5 +1,6 @@
 import {
   CommandId,
+  MessageId,
   type OrchestrationV2ThreadShell,
   ProjectId,
   type ThreadId,
@@ -61,6 +62,25 @@ export class ThreadWorkspaceService extends Context.Service<
       readonly target: ThreadWorkspaceDestination;
     }) => Effect.Effect<
       { readonly projectId: ProjectId; readonly cwd: string },
+      ThreadWorkspaceError
+    >;
+    /**
+     * Moves a live thread (for example, one started in No project) into a registered project,
+     * detaching the current provider session and optionally queuing a continuation prompt.
+     */
+    readonly handoffToProject: (input: {
+      readonly threadId: ThreadId;
+      readonly projectId?: ProjectId | undefined;
+      readonly workspaceRoot?: string | undefined;
+      readonly continuationPrompt?: string | undefined;
+    }) => Effect.Effect<
+      {
+        readonly projectId: ProjectId;
+        readonly projectTitle: string;
+        readonly cwd: string;
+        readonly moved: boolean;
+        readonly continuation: "scheduled" | "skipped";
+      },
       ThreadWorkspaceError
     >;
     /**
@@ -391,7 +411,154 @@ const make = Effect.gen(function* () {
     (effect, input) => moves.withLock(input.threadId, effect),
   );
 
-  return ThreadWorkspaceService.of({ promote, moveWorkspace });
+  const handoffToProject: ThreadWorkspaceService["Service"]["handoffToProject"] = Effect.fn(
+    "ThreadWorkspaceService.handoffToProject",
+  )(
+    function* ({ threadId, projectId, workspaceRoot, continuationPrompt }) {
+      if (projectId === undefined && workspaceRoot === undefined) {
+        return yield* new ThreadWorkspaceError({
+          reason: "Pass either `projectId` or `workspaceRoot` to identify the target project.",
+        });
+      }
+      const thread = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError(fail("Could not read the thread.")));
+      if (thread === null || thread.deletedAt !== null || thread.archivedAt !== null) {
+        return yield* new ThreadWorkspaceError({ reason: "Thread is unavailable." });
+      }
+      if (
+        thread.lineage.relationshipToParent === "subagent" ||
+        thread.handoff?.state === "pending" ||
+        thread.handoff?.state === "departing" ||
+        thread.handoff?.state === "departed"
+      ) {
+        return yield* new ThreadWorkspaceError({
+          reason: "This thread cannot change workspace.",
+        });
+      }
+      const blocker = yield* threads
+        .getThreadRecords(threadId, ["runs", "runtimeRequests"], {
+          turnItemTypes: [],
+        })
+        .pipe(
+          Effect.flatMap(threads.getWorkspaceMoveBlocker),
+          Effect.mapError(fail("Could not read the thread's activity.")),
+        );
+      if (blocker === "checkpoint-capture") {
+        return yield* new ThreadWorkspaceError({
+          reason: "This thread is still saving a checkpoint. Try again after it finishes.",
+        });
+      }
+
+      let targetProject:
+        | { readonly id: ProjectId; readonly title: string; readonly workspaceRoot: string }
+        | undefined;
+      if (projectId !== undefined) {
+        const found = Option.getOrUndefined(
+          yield* projects
+            .getById(projectId)
+            .pipe(Effect.mapError(fail("Could not read the target project."))),
+        );
+        if (found === undefined || found.deletedAt !== null || found.archivedAt != null) {
+          return yield* new ThreadWorkspaceError({
+            reason: "The destination project is unavailable.",
+          });
+        }
+        targetProject = { id: found.id, title: found.title, workspaceRoot: found.workspaceRoot };
+      } else {
+        const expanded = expandHomePath(workspaceRoot!, yield* HostProcess.HomeDirectory);
+        if (!path.isAbsolute(expanded)) {
+          return yield* new ThreadWorkspaceError({
+            reason: "Enter an absolute path on the thread's machine.",
+          });
+        }
+        const targetReal = yield* realPath(expanded);
+        const shells = yield* projects
+          .listShells()
+          .pipe(Effect.mapError(fail("Could not list projects.")));
+        for (const candidate of shells) {
+          if (candidate.archivedAt != null) continue;
+          if (yield* managedFolders.isScratchProject(candidate.id)) continue;
+          if ((yield* realPath(candidate.workspaceRoot)) === targetReal) {
+            targetProject = {
+              id: candidate.id,
+              title: candidate.title,
+              workspaceRoot: candidate.workspaceRoot,
+            };
+            break;
+          }
+        }
+        if (targetProject === undefined) {
+          return yield* new ThreadWorkspaceError({
+            reason: `No registered project matches workspace "${workspaceRoot}". Register it first with t3_project_create or pick one from t3_project_list.`,
+          });
+        }
+      }
+
+      if (yield* managedFolders.isScratchProject(targetProject.id)) {
+        return yield* new ThreadWorkspaceError({
+          reason: "Cannot hand off to No project. Pick a registered project.",
+        });
+      }
+
+      if (thread.projectId === targetProject.id && thread.worktreePath === null) {
+        return {
+          projectId: targetProject.id,
+          projectTitle: targetProject.title,
+          cwd: targetProject.workspaceRoot,
+          moved: false,
+          continuation: "skipped" as const,
+        };
+      }
+
+      const moveId = yield* randomId;
+      const commandId = CommandId.make(`thread-project-handoff:${moveId}`);
+      const trimmedContinuation = continuationPrompt?.trim();
+      yield* Effect.uninterruptible(
+        Effect.gen(function* () {
+          yield* threads
+            .dispatch({
+              type: "thread.workspace.move",
+              commandId,
+              threadId,
+              projectId: targetProject.id,
+              worktreePath: null,
+              expectedProjectId: thread.projectId,
+              expectedWorktreePath: thread.worktreePath,
+              allowActiveTurn: true,
+              ...(trimmedContinuation
+                ? {
+                    continuation: {
+                      messageId: MessageId.make(`thread-project-handoff-continuation:${moveId}`),
+                      text: trimmedContinuation,
+                    },
+                  }
+                : {}),
+            })
+            .pipe(Effect.mapError(workspaceFailure("Could not move the thread into the project.")));
+          yield* scheduledTasks
+            .moveThreadTasks({ threadIds: [threadId], projectId: targetProject.id })
+            .pipe(
+              Effect.mapError(
+                fail(
+                  "The thread moved, but its scheduled tasks could not be updated. Retry the move.",
+                ),
+              ),
+            );
+        }),
+      );
+      return {
+        projectId: targetProject.id,
+        projectTitle: targetProject.title,
+        cwd: targetProject.workspaceRoot,
+        moved: true,
+        continuation: trimmedContinuation ? ("scheduled" as const) : ("skipped" as const),
+      };
+    },
+    (effect, input) => moves.withLock(input.threadId, effect),
+  );
+
+  return ThreadWorkspaceService.of({ promote, moveWorkspace, handoffToProject });
 });
 
 export const layer = Layer.effect(ThreadWorkspaceService, make);

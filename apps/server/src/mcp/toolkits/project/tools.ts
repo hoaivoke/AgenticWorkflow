@@ -40,6 +40,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as SourceControlRepositoryService from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
@@ -226,9 +227,38 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
+const ThreadMoveProjectTool = Tool.make("t3_thread_move_project", {
+  description:
+    "Move THIS thread into a registered project (by `projectId` or `workspaceRoot`) when it started in No project or the wrong workspace. Call last in your turn: changing workspace detaches this session and `continuationPrompt` resumes in the target project with conversation preserved.",
+  parameters: Schema.Struct({
+    projectId: Schema.optional(ProjectId),
+    workspaceRoot: Schema.optional(TrimmedNonEmptyString),
+    continuationPrompt: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({
+    projectId: ProjectId,
+    projectTitle: Schema.String,
+    cwd: Schema.String,
+    moved: Schema.Boolean,
+    continuation: Schema.Literals(["scheduled", "skipped"]),
+    note: Schema.String,
+  }),
+  failure: OrchestratorMcpFailure,
+  failureMode: "return" as const,
+  dependencies: [
+    McpInvocationContext.McpInvocationContext,
+    ThreadManagementService.ThreadManagementService,
+    ThreadWorkspaceService.ThreadWorkspaceService,
+  ],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ThreadImportTool,
+  ThreadMoveProjectTool,
   ProjectListTool,
   ProjectReadTool,
   ProjectCreateTool,

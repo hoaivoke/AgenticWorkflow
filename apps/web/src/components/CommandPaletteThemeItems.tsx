@@ -1,4 +1,5 @@
 import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
+import { PM_END4_THEME } from "../pm/end4Theme";
 import { PM_GHOSTEX_THEME } from "../pm/ghostexTheme";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { MonitorIcon, MoonIcon, PaletteIcon, SunIcon } from "lucide-react";
@@ -46,8 +47,8 @@ function useThemeCards() {
   const seen = new Set<string>();
   return [
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    // t3code-pm: the built-in Ghostex theme first.
-    ...[PM_GHOSTEX_THEME, ...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
+    // t3code-pm: end4-pC and Ghostex lead the built-ins.
+    ...[PM_END4_THEME, PM_GHOSTEX_THEME, ...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
       .filter((definition) => {
         if (seen.has(definition.id)) return false;
         seen.add(definition.id);

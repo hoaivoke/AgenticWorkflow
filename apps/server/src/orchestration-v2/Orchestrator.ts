@@ -914,7 +914,10 @@ function askedForLinkedMachine(
 // A workspace change detaches the session, which can settle the calling run at once. Queuing its
 // follow-up in a later command would let a delegated task report its result before that exists.
 function metadataUpdateContinuation(
-  command: Extract<OrchestrationV2Command, { readonly type: "thread.metadata.update" }>,
+  command: Extract<
+    OrchestrationV2ServerCommand,
+    { readonly type: "thread.metadata.update" | "thread.workspace.move" }
+  >,
 ): Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }> | undefined {
   return command.continuation === undefined
     ? undefined
@@ -5217,7 +5220,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         turnItemTypes: [],
       });
       const blocker = yield* getWorkspaceMoveBlocker(records);
-      if (blocker !== null) {
+      if (
+        blocker !== null &&
+        !(command.allowActiveTurn === true && blocker === "unfinished-work")
+      ) {
         return yield* reject(
           blocker === "unfinished-work"
             ? "Finish or stop the thread's current work before moving it."
@@ -17996,13 +18002,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.pull-request.watch":
       case "thread.pull-request.sync":
       case "thread.title.regeneration.complete":
-      case "thread.workspace.move":
       case "thread.runtime-mode.set":
       case "thread.interaction-mode.set":
       case "thread.model-selection.set":
       case "provider.switch":
         yield* dispatchThreadMutation(command, events, effects);
         break;
+      case "thread.workspace.move":
       case "thread.metadata.update": {
         const continuation = metadataUpdateContinuation(command);
         if (continuation !== undefined) {
@@ -18813,7 +18819,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Taken before the lineage read, so a message whose read yields keeps its
     // place ahead of later messages to the same thread.
     const message =
-      command.type === "thread.metadata.update" ? metadataUpdateContinuation(command) : command;
+      command.type === "thread.metadata.update" || command.type === "thread.workspace.move"
+        ? metadataUpdateContinuation(command)
+        : command;
     if (message?.type === "message.dispatch")
       return yield* messageIntake.withLock(
         message.threadId,

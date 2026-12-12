@@ -32,6 +32,7 @@ import {
 } from "./lib/contextChipAccents";
 
 import { m } from "./i18n/messages";
+import { PM_END4_THEME } from "./pm/end4Theme";
 import { PM_GHOSTEX_THEME } from "./pm/ghostexTheme";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
@@ -422,7 +423,11 @@ function getEnvironmentThemes(): ReadonlyArray<ThemeDefinition> {
 
 export function isReservedThemeId(themeId: string): boolean {
   // t3code-pm: a saved theme cannot take the built-in Ghostex id.
-  return RESERVED_THEME_IDS.has(themeId) || themeId === PM_GHOSTEX_THEME.id;
+  return (
+    RESERVED_THEME_IDS.has(themeId) ||
+    themeId === PM_GHOSTEX_THEME.id ||
+    themeId === PM_END4_THEME.id
+  );
 }
 
 export function getStoredCustomThemeCollection(
@@ -1276,8 +1281,9 @@ export function updateThemeColorFamily(
   }
 }
 
-// t3code-pm: Ghostex ships built in, ahead of T3's own.
+// t3code-pm: end4-pC and Ghostex ship built in, ahead of T3's own.
 const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
+  PM_END4_THEME,
   PM_GHOSTEX_THEME,
   ...BUILT_IN_THEMES,
 ];

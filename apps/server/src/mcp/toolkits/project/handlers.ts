@@ -34,6 +34,7 @@ import * as Project from "../../../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../../../project/ProjectCloneTracker.ts";
 import { mutateProjectWithClone } from "../../../project/ProjectMutation.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
+import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
 import * as Repositories from "../../../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
@@ -674,6 +675,42 @@ const launchesThread = McpToolAccess.startsThreads(
 );
 
 export const layer = McpToolAccess.toLayer(ProjectToolkit, {
+  t3_thread_move_project: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      if (scope.thread === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "t3_thread_move_project can only be called from an active thread.",
+        });
+      }
+      const workspace = yield* ThreadWorkspaceService.ThreadWorkspaceService;
+      const result = yield* workspace
+        .handoffToProject({
+          threadId: scope.thread.threadId,
+          projectId: input.projectId,
+          workspaceRoot: input.workspaceRoot,
+          continuationPrompt: input.continuationPrompt,
+        })
+        .pipe(
+          Effect.mapError(
+            (error) =>
+              new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: error.reason,
+              }),
+          ),
+        );
+      return {
+        ...result,
+        note: !result.moved
+          ? `This thread is already in project "${result.projectTitle}" (${result.cwd}).`
+          : result.continuation === "scheduled"
+            ? `Moved thread to project "${result.projectTitle}" (${result.cwd}). Changing workspace detaches this session; the queued continuation prompt will resume automatically in the project with the conversation preserved.`
+            : `Moved thread to project "${result.projectTitle}" (${result.cwd}). Changing workspace detaches this session; the next message will continue inside the project with the conversation preserved.`,
+      };
+    }),
+  ),
   t3_thread_launch: McpToolAccess.afterForwarding(
     launchesThread,
     (input, environmentId, launched) =>

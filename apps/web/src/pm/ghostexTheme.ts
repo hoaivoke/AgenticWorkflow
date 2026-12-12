@@ -45,4 +45,4 @@ export const PM_GHOSTEX_THEME: ThemeDefinition = {
 };
 
 /** The theme a client starts with before anyone picks one. */
-export const PM_DEFAULT_THEME = PM_GHOSTEX_THEME.id;
+export const PM_DEFAULT_THEME = "pm-end4";

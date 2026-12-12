@@ -1,10 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- reads the theme file the app bundles.
 import * as NodeFS from "node:fs";
 
+import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
 import { THEME_COLOR_ROLES } from "@t3tools/shared/themePalettes";
 import { describe, expect, it } from "vite-plus/test";
 
 import { getThemeColorVariable, getThemeDefinition, isReservedThemeId } from "../themePalette";
+import { PM_END4_THEME } from "./end4Theme";
 import {
   ghostexColors,
   ghostexThemeVariable,
@@ -35,9 +37,19 @@ describe("PM_GHOSTEX_THEME", () => {
     expect(PM_GHOSTEX_THEME.appearance).toBe("dark");
   });
 
-  it("is the default, a built-in theme that saved themes cannot shadow", () => {
-    expect(PM_DEFAULT_THEME).toBe(PM_GHOSTEX_THEME.id);
-    expect(getThemeDefinition(PM_DEFAULT_THEME)).toBe(PM_GHOSTEX_THEME);
-    expect(isReservedThemeId(PM_DEFAULT_THEME)).toBe(true);
+  it("registers end4-pC as the default built-in theme and keeps Ghostex reserved", () => {
+    const end4Css = NodeFS.readFileSync(
+      new URL("../../../../docs/pm/theme/pm3code-end4.css", import.meta.url),
+      "utf8",
+    );
+    expect(themeCssLoadsRemoteFiles(end4Css)).toBe(false);
+    const colors = ghostexColors(end4Css);
+    expect(colors.accent).toBe("#a8c7fa");
+    expect(colors.canvas).toBe("#0c0f16");
+    expect(PM_DEFAULT_THEME).toBe(PM_END4_THEME.id);
+    expect(getThemeDefinition(PM_DEFAULT_THEME)).toBe(PM_END4_THEME);
+    expect(getThemeDefinition(PM_GHOSTEX_THEME.id)).toBe(PM_GHOSTEX_THEME);
+    expect(isReservedThemeId(PM_END4_THEME.id)).toBe(true);
+    expect(isReservedThemeId(PM_GHOSTEX_THEME.id)).toBe(true);
   });
 });

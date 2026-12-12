@@ -4737,6 +4737,35 @@ it.layer(layerScratchPromotionTest)("turning a No project thread into a project"
 
       const error = yield* workspace.moveWorkspace({ threadId, target }).pipe(Effect.flip);
       assert.match(error.message, /Finish or stop/);
+
+      // An active-turn agent can hand off a thread into a registered project by workspaceRoot.
+      const secondDest = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-handoff-dest-" });
+      const secondProjectId = ProjectId.make("project-handoff-dest");
+      yield* projects.create({
+        commandId: CommandId.make("handoff-dest-project"),
+        projectId: secondProjectId,
+        title: "Handoff Destination",
+        workspaceRoot: secondDest,
+      });
+      const handedOff = yield* workspace.handoffToProject({
+        threadId,
+        workspaceRoot: secondDest,
+        continuationPrompt: "Resume inside Handoff Destination.",
+      });
+      assert.deepEqual(handedOff, {
+        projectId: secondProjectId,
+        projectTitle: "Handoff Destination",
+        cwd: secondDest,
+        moved: true,
+        continuation: "scheduled",
+      });
+      const movedShell = yield* shellOf(threadId);
+      assert.equal(movedShell?.projectId, secondProjectId);
+      assert.isNull(movedShell?.worktreePath);
+      const afterHandoff = yield* orchestrator.getThreadProjection(threadId);
+      assert.isTrue(
+        afterHandoff.messages.some((m) => m.text === "Resume inside Handoff Destination."),
+      );
     }).pipe(Effect.scoped),
   );
 
