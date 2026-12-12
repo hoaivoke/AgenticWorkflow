@@ -701,6 +701,7 @@ function RowSwipe(props: {
       }
       onSwipeableOpen={(direction) => {
         swipeable.current?.close();
+        // oxlint-disable-next-line typescript/no-unsafe-enum-comparison -- SwipeDirection.LEFT is the string "left" at runtime; the literal avoids importing the enum from the library internals.
         if (direction === "left") left?.run();
         else right?.run();
       }}

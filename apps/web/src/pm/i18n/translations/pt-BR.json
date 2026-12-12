@@ -171,24 +171,6 @@
     },
     ", segundo suas regras e a carga e o uso restante de cada computador."
   ],
-  "82429be60f475dcd": [
-    "Desativado. Ative Ambientes vinculados em",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Labs"
-    },
-    " ",
-    "aqui e no outro computador, depois vincule-os em",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Ambientes"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Não iniciado",
   "8e87a705b94895b2": "Em execução",
   "cfc3f175863ddf0f": "Parado",

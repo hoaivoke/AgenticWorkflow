@@ -228,6 +228,9 @@ export const layer = McpToolAccess.toLayer(PmToolkit, {
         const caller = yield* McpInvocationContext.requireThreadScope(scope, "pm_verify_app");
         const threads = yield* ThreadManagement.ThreadManagementService;
         const shell = yield* threads.getThreadShell(caller.thread.threadId).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("pm_verify_app could not read caller thread", cause),
+          ),
           Effect.mapError(
             () =>
               new OrchestratorMcpFailure({

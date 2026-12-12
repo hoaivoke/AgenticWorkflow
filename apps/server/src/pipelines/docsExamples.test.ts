@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads a repo doc synchronously; pipelines: its YAML examples must load.
+// oxlint-disable effecttsgo/node-builtin-import -- reads a repo doc synchronously; pipelines: its YAML examples must load.
 import { expect, it } from "@effect/vitest";
 import { loadPipelineConfig } from "@t3tools/pipelines";
 import * as NodeFS from "node:fs";

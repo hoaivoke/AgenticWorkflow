@@ -36,34 +36,20 @@ import { runPmCommand } from "./actions";
 import { pmCommands, pmSettingsQuery } from "./state";
 import { T3ImportSection } from "./T3ImportSection";
 
-/** Whether PMs can start workers on the user's other computers: upstream's Linked environments. */
-function PmOtherComputersRow(props: { readonly linked: boolean }) {
+/** PMs can start workers on the user's other computers through upstream's linked environments, which are always on. */
+function PmOtherComputersRow() {
   const gt = useGT();
   return (
     <SettingsRow
       title={gt`Workers on other computers`}
       description={
-        props.linked ? (
-          <T>
-            On. A PM can start workers on computers you linked in{" "}
-            <Link to="/settings/connections" className="underline underline-offset-2">
-              Environments
-            </Link>
-            , by your rules and by each computer's load and usage left.
-          </T>
-        ) : (
-          <T>
-            Off. Turn on Linked environments in{" "}
-            <Link to="/settings/labs" className="underline underline-offset-2">
-              Labs
-            </Link>{" "}
-            here and on the other computer, then link them in{" "}
-            <Link to="/settings/connections" className="underline underline-offset-2">
-              Environments
-            </Link>
-            .
-          </T>
-        )
+        <T>
+          On. A PM can start workers on computers you linked in{" "}
+          <Link to="/settings/connections" className="underline underline-offset-2">
+            Environments
+          </Link>
+          , by your rules and by each computer's load and usage left.
+        </T>
       }
     />
   );
@@ -96,7 +82,6 @@ export function PmSettingsPanel() {
     if (saved !== null) query.refresh();
   };
   const overridesText = overrides ?? settings?.playbookOverrides.join("\n") ?? "";
-  const linkedOn = primary?.serverConfig?.settings.linkedEnvironmentsEnabled === true;
   const modeItems: ReadonlyArray<{ value: AgentSpaceDefaultMode; label: string }> = [
     { value: "swarm", label: gt`Swarm` },
     { value: "single", label: gt`Single agent` },
@@ -144,7 +129,7 @@ export function PmSettingsPanel() {
             />
           }
         />
-        <PmOtherComputersRow linked={linkedOn} />
+        <PmOtherComputersRow />
       </SettingsSection>
       <SettingsSection id="pm-playbook" title={gt`Playbook`}>
         <SettingsRow

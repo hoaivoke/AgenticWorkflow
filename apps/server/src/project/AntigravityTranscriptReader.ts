@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- node:sqlite reads Antigravity SQLite session databases read-only.
+// oxlint-disable effecttsgo/node-builtin-import -- node:sqlite reads Antigravity SQLite session databases read-only.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";

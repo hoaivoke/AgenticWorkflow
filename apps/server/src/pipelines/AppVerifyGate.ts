@@ -1,5 +1,5 @@
 // pipelines: zero-token app & website verification gate (shell checks, live server probes, visual screenshots & DOM a11y).
-// @effect-diagnostics-next-line nodeBuiltinImport:off - dev server cleanup uses detached process-group SIGTERM.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- dev server cleanup uses detached process-group SIGTERM.
 import * as NodeChildProcess from "node:child_process";
 
 import {
@@ -659,7 +659,7 @@ export const runAppVerifyGate = Effect.fn("AppVerifyGate.run")(function* (input:
 
     const jsonTarget = path.join(resolvedFolder, "verify-report.json");
     const mdTarget = path.join(resolvedFolder, "verify-report.md");
-    // @effect-diagnostics-next-line globalJsonInEffect:off - serializes structured PmAppVerifyReport artifact to disk.
+    // oxlint-disable-next-line effecttsgo/global-json-in-effect -- serializes structured PmAppVerifyReport artifact to disk.
     const serializedJson = `${JSON.stringify(report, null, 2)}\n`;
     const wrote = yield* fs.makeDirectory(resolvedFolder, { recursive: true }).pipe(
       Effect.andThen(fs.writeFileString(jsonTarget, serializedJson)),

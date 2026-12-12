@@ -57,7 +57,7 @@ describe("pmAskRefusal", () => {
     expect(pmAskRefusal({ title: "Merge the fix?", detail: "  " })).toContain(
       "Missing description",
     );
-    expect(pmAskRefusal({ title: "Merge the fix?", detail: `${"word   ".repeat(20)}` })).toContain(
+    expect(pmAskRefusal({ title: "Merge the fix?", detail: "word   ".repeat(20) })).toContain(
       "Description is too short (99 characters; minimum is 120)",
     );
   });

@@ -171,24 +171,6 @@
     },
     ", efter dina regler och varje dators belastning och återstående användning."
   ],
-  "82429be60f475dcd": [
-    "Av. Slå på Länkade miljöer under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Labs"
-    },
-    " ",
-    "här och på den andra datorn och länka dem sedan under",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Miljöer"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Inte startad",
   "8e87a705b94895b2": "Körs",
   "cfc3f175863ddf0f": "Stoppad",

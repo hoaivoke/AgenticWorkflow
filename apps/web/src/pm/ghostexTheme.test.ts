@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the theme file the app bundles.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the theme file the app bundles.
 import * as NodeFS from "node:fs";
 
 import { THEME_COLOR_ROLES } from "@t3tools/shared/themePalettes";

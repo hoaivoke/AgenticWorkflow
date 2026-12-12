@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalFetch:off
+// oxlint-disable effecttsgo/global-fetch -- a standalone dev script outside any Effect runtime.
 /**
  * t3code-pm: the replay agent's `t3/mcp_call` frame, which upstream dropped. A frame
  * `{ name, arguments }` makes the agent call that T3 tool itself over its session's MCP server,

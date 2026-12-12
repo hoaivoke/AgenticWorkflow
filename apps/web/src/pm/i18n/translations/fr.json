@@ -171,24 +171,6 @@
     },
     ", selon vos règles, la charge et l'usage restant de chaque ordinateur."
   ],
-  "82429be60f475dcd": [
-    "Désactivé. Activez Environnements associés dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Labs"
-    },
-    " ",
-    "ici et sur l'autre ordinateur, puis associez-les dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Environnements"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Pas commencé",
   "8e87a705b94895b2": "En cours",
   "cfc3f175863ddf0f": "Arrêté",

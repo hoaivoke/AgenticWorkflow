@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalConsole:off - A one-shot fork check; synchronous Node APIs keep it small.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console -- A one-shot fork check; synchronous Node APIs keep it small.
 // t3code-pm: PM strings live in their own catalogs (apps/web/src/pm/i18n), out of upstream's.
 // `node scripts/pm-i18n.ts generate` rewrites them from source; `check` fails when they drift, the
 // same rules as scripts/i18n-check.ts applies to upstream's catalogs.

@@ -454,7 +454,7 @@ const make = Effect.gen(function* () {
             UPDATE pm_swarms SET next_seq = ${seq + 1}, updated_at = ${input.at}
             WHERE swarm_id = ${input.swarmId}
           `;
-          // @effect-diagnostics-next-line globalJsonInEffect:off - mentions is a string array.
+          // oxlint-disable-next-line effecttsgo/global-json-in-effect -- mentions is a string array.
           const mentionsJson = JSON.stringify(input.mentions);
           yield* sql`
             INSERT INTO pm_swarm_posts (swarm_id, seq, channel, sender, text, mentions_json, created_at)

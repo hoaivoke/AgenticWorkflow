@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- an electron-builder hook that runs outside any Effect runtime.
 // pipelines: signs the fork's macOS app with one stable self-signed identity, so Squirrel.Mac
 // accepts each update as coming from the same signer. Runs in afterSign (after @electron/fuses
 // flips fuses and before the zip and DMG are made).

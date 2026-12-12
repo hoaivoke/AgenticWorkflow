@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- temp directory fixture for testing sync .t3/lessons.md injection.
+// oxlint-disable effecttsgo/node-builtin-import -- temp directory fixture for testing sync .t3/lessons.md injection.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

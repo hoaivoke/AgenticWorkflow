@@ -171,24 +171,6 @@
     },
     " verknüpft hast, nach deinen Regeln und nach Auslastung und verbleibender Nutzung jedes Computers."
   ],
-  "82429be60f475dcd": [
-    "Aus. Schalte Verknüpfte Umgebungen unter",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Labs"
-    },
-    " ",
-    "hier und auf dem anderen Computer ein und verknüpfe sie dann unter",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Umgebungen"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Nicht gestartet",
   "8e87a705b94895b2": "Läuft",
   "cfc3f175863ddf0f": "Gestoppt",

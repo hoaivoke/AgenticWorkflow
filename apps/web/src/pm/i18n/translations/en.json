@@ -171,24 +171,6 @@
     },
     ", by your rules and by each computer's load and usage left."
   ],
-  "82429be60f475dcd": [
-    "Off. Turn on Linked environments in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Labs"
-    },
-    " ",
-    "here and on the other computer, then link them in",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Environments"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Not started",
   "8e87a705b94895b2": "Running",
   "cfc3f175863ddf0f": "Stopped",

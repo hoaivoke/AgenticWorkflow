@@ -54,7 +54,7 @@ const persistence = Layer.mergeAll(
   ProjectionMaintenance.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
   IdAllocator.layer,
   ThreadCommandExecutor.layer,
-);
+).pipe(Layer.provideMerge(NodeCrypto.layerSecureRandom));
 
 const claudeLine = (role: "user" | "assistant", text: string) =>
   `${JSON.stringify(

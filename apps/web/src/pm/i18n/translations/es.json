@@ -171,24 +171,6 @@
     },
     ", según tus reglas y la carga y el uso restante de cada ordenador."
   ],
-  "82429be60f475dcd": [
-    "Desactivado. Activa Entornos vinculados en",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Experimentos"
-    },
-    " ",
-    "aquí y en el otro ordenador, y vincúlalos en",
-    " ",
-    {
-      "t": "Link",
-      "i": 2,
-      "c": "Entornos"
-    },
-    "."
-  ],
   "fd0a7c2b18ce228b": "Sin iniciar",
   "8e87a705b94895b2": "En curso",
   "cfc3f175863ddf0f": "Detenido",

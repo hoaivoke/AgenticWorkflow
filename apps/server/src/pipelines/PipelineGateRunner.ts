@@ -149,7 +149,7 @@ export const runDeterministicGates = Effect.fn("PipelineGateRunner.run")(functio
   if (paths.runFolder !== null) {
     const folder = paths.runFolder;
     const target = path.join(folder, "gates.json");
-    // @effect-diagnostics-next-line globalJsonInEffect:off - serializes structured GateCommandResult values.
+    // oxlint-disable-next-line effecttsgo/global-json-in-effect -- serializes structured GateCommandResult values.
     const serialized = `${JSON.stringify(results, null, 2)}\n`;
     const wrote = yield* fs.makeDirectory(folder, { recursive: true }).pipe(
       Effect.andThen(fs.writeFileString(target, serialized)),
