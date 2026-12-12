@@ -380,7 +380,8 @@ const REVEAL_ROW_CLASS_NAME =
 const SETTLED_SHELF_EXPANDED_KEY = "t3code:sidebar:settled-expanded";
 const SNOOZED_SHELF_EXPANDED_KEY = "t3code:sidebar:snoozed-expanded";
 const WORKING_SHELF_EXPANDED_KEY = "t3code:sidebar:working-expanded";
-const GROUP_BY_PROVIDER_KEY = "t3code:sidebar:group-by-provider";
+const SIDEBAR_GROUP_MODE_KEY = "t3code:sidebar:group-mode";
+const SIDEBAR_GROUP_MODE_SCHEMA = Schema.Literals(["project", "provider"]);
 const COLLAPSED_PROVIDER_FOLDERS_KEY = "t3code:sidebar:collapsed-provider-folders";
 const COLLAPSED_PROVIDER_FOLDERS_SCHEMA = Schema.Array(Schema.String);
 
@@ -1092,11 +1093,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   });
   const boringSidebarEnabled = useClientSettings((settings) => settings.boringSidebarEnabled);
-  const [groupByProvider, setGroupByProvider] = useLocalStorage(
-    GROUP_BY_PROVIDER_KEY,
-    true,
-    Schema.Boolean,
+  const [sidebarGroupMode, setSidebarGroupMode] = useLocalStorage(
+    SIDEBAR_GROUP_MODE_KEY,
+    "project",
+    SIDEBAR_GROUP_MODE_SCHEMA,
   );
+  const groupByProjectFolders = boringSidebarEnabled || sidebarGroupMode === "project";
+  const groupByProvider = !boringSidebarEnabled && sidebarGroupMode === "provider";
   const folderRowsMultiline = useClientSettings((settings) => settings.boringSidebarMultilineRows);
   const storedRowLayout = useClientSettings((settings) => settings.sidebarRowLayout);
   const newThreadContext = useHandleNewThread();
@@ -1488,7 +1491,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
-    folderGroups: boringSidebarEnabled
+    folderGroups: groupByProjectFolders
       ? scopedProjectGroups.length === 0
         ? // An archived project keeps a folder for its active threads, below the rest.
           [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
@@ -1496,7 +1499,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
-    groupByProvider: groupByProvider && !boringSidebarEnabled,
+    groupByProvider,
     providerEntriesByEnvironment,
   });
 
@@ -3382,13 +3385,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 boringSidebarEnabled ? null : (
                   <SidebarHeaderIconButton
                     label={
-                      groupByProvider
-                        ? gt`Ungroup threads by provider`
-                        : gt`Group threads by provider`
+                      groupByProvider ? gt`Group threads by project` : gt`Group threads by provider`
                     }
                     aria-pressed={groupByProvider}
                     variant={groupByProvider ? "outline" : "default"}
-                    onClick={() => setGroupByProvider((current) => !current)}
+                    onClick={() =>
+                      setSidebarGroupMode((current) =>
+                        current === "provider" ? "project" : "provider",
+                      )
+                    }
                   >
                     <LayersIcon />
                   </SidebarHeaderIconButton>

@@ -7961,7 +7961,7 @@
   "5e26a7ec14a66804": ["Supprimer le fil « ", ["title"], " » ?"],
   "58be89b53188dea6": "Cela efface définitivement l’historique de conversation de ce fil.",
   "2713f967f437f01d": "Échec de la suppression du fil",
-  "91e63a95eb4d2cea": "Ungroup threads by provider",
+  "ffeb00dd98bc87fb": "Group threads by project",
   "1bdc9c4b9f728b7b": "Group threads by provider",
   "2a75a0477e58f02c": ["Projets : ", ["projects"]],
   "985e9f1dac7c604e": "Rechercher des projets",
