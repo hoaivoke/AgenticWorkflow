@@ -3,6 +3,7 @@ import type {
   PmRemoteWorkerSummary,
   PmSummary,
   ProjectId,
+  ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
@@ -203,21 +204,116 @@ function PmDotStack(props: { readonly dots: ReadonlyArray<PmWorkerDot> }) {
 }
 
 const foldedPms = new Set<string>();
+const expandedSwarms = new Set<string>();
 
-/** A PM's workers, nested under its row; one call per sidebar row, nothing for other threads. */
+/** A PM's or Swarm coordinator's workers, nested under its row; one call per sidebar row. */
 export const pmWorkerRows = (pm: SidebarThread) => (
   <PmWorkerRows key={`pm-workers:${pmKey(pm.environmentId, pm.id)}`} pm={pm} />
 );
 
-/** A PM's workers, nested under its row as one-line rows that fold with it. */
+/** A PM's or Swarm coordinator's workers, nested under its row as one-line rows that fold with it. */
 function PmWorkerRows(props: { readonly pm: SidebarThread }) {
-  const summary = summaryOf(usePmIndex(), props.pm);
-  if (
-    summary === null ||
-    (summary.workerThreadIds.length === 0 && (summary.remoteWorkers?.length ?? 0) === 0)
-  )
-    return null;
-  return <PmWorkerList pm={props.pm} />;
+  const index = usePmIndex();
+  const key = pmKey(props.pm.environmentId, props.pm.id);
+  const summary = index.pms.get(key) ?? null;
+  const hasPmWorkers =
+    summary !== null &&
+    (summary.workerThreadIds.length > 0 || (summary.remoteWorkers?.length ?? 0) > 0);
+  const swarmWorkerIds = index.swarmWorkersByCoordinator.get(key) ?? null;
+  const hasSwarmWorkers = swarmWorkerIds !== null && swarmWorkerIds.length > 0;
+  if (!hasPmWorkers && !hasSwarmWorkers) return null;
+  return (
+    <>
+      {hasPmWorkers ? <PmWorkerList pm={props.pm} /> : null}
+      {hasSwarmWorkers ? (
+        <SwarmWorkerList coordinator={props.pm} workerThreadIds={swarmWorkerIds} />
+      ) : null}
+    </>
+  );
+}
+
+function SwarmWorkerList(props: {
+  readonly coordinator: SidebarThread;
+  readonly workerThreadIds: ReadonlyArray<ThreadId>;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const router = useRouter();
+  const shells = useThreadShells();
+  const key = pmKey(props.coordinator.environmentId, props.coordinator.id);
+  const [expanded, setExpanded] = useState(() => expandedSwarms.has(key));
+  const workers = props.workerThreadIds
+    .map((threadId) =>
+      shells.find(
+        (shell) => shell.environmentId === props.coordinator.environmentId && shell.id === threadId,
+      ),
+    )
+    .filter(
+      (shell): shell is EnvironmentThreadShell => shell !== undefined && shell.archivedAt === null,
+    );
+  if (workers.length === 0) return null;
+  const toggle = () => {
+    if (expanded) expandedSwarms.delete(key);
+    else expandedSwarms.add(key);
+    setExpanded(!expanded);
+    const pathname = router.state.location.pathname;
+    if (
+      expanded &&
+      workers.some((worker) =>
+        isThreadRoutePathname(pathname, scopeThreadRef(worker.environmentId, worker.id)),
+      )
+    ) {
+      void navigate({
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(
+          scopeThreadRef(props.coordinator.environmentId, props.coordinator.id),
+        ),
+      });
+    }
+  };
+  return (
+    <div className="ms-3 border-border/60 border-s ps-1" data-swarm-workers={key}>
+      <button
+        type="button"
+        className="flex h-6 w-full items-center gap-1 rounded-md px-1.5 text-2xs text-muted-foreground hover:bg-accent"
+        aria-expanded={expanded}
+        onClick={toggle}
+      >
+        {expanded ? (
+          <ChevronDownIcon aria-hidden className="size-3" />
+        ) : (
+          <ChevronRightIcon aria-hidden className="size-3" />
+        )}
+        <UsersRoundIcon aria-hidden className="size-3 text-primary/80" />
+        {gt`${plural({ count: workers.length }, { one: part`${{ count: workers.length }} swarm worker`, other: part`${{ count: workers.length }} swarm workers` })}`}
+        {expanded ? null : <PmDotStack dots={pmDotStack(workers.map(pmWorkerDot))} />}
+      </button>
+      {expanded
+        ? workers.map((worker) => {
+            const status = workerStatus(worker, gt);
+            const ref = scopeThreadRef(worker.environmentId, worker.id);
+            return (
+              <button
+                key={worker.id}
+                type="button"
+                data-sidebar-row={pmKey(worker.environmentId, worker.id)}
+                data-sidebar-parent={key}
+                className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-sm text-foreground/90 hover:bg-accent"
+                onClick={() =>
+                  void navigate({
+                    to: "/$environmentId/$threadId",
+                    params: buildThreadRouteParams(ref),
+                  })
+                }
+              >
+                <span className="min-w-0 flex-1 truncate">{worker.title}</span>
+                <span className={cn("shrink-0 text-2xs", status.className)}>{status.label}</span>
+              </button>
+            );
+          })
+        : null}
+    </div>
+  );
 }
 
 function PmWorkerList(props: { readonly pm: SidebarThread }) {

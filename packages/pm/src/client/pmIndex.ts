@@ -10,11 +10,21 @@ export interface PmIndex {
   readonly pms: ReadonlyMap<string, PmSummary & { readonly environmentId: EnvironmentId }>;
   /** Each linked worker's thread key to its PM's thread key. */
   readonly workerOf: ReadonlyMap<string, string>;
+  /** Swarm worker thread IDs grouped by their coordinator thread key. */
+  readonly swarmWorkersByCoordinator: ReadonlyMap<string, ReadonlyArray<ThreadId>>;
+  /** Every swarm worker's scoped thread key, so thread lists hide them under their coordinator. */
+  readonly swarmWorkerKeys: ReadonlyArray<string>;
   /** Environments that serve PMs and have them turned on. */
   readonly enabled: ReadonlySet<EnvironmentId>;
 }
 
-export const EMPTY_PM_INDEX: PmIndex = { pms: new Map(), workerOf: new Map(), enabled: new Set() };
+export const EMPTY_PM_INDEX: PmIndex = {
+  pms: new Map(),
+  workerOf: new Map(),
+  swarmWorkersByCoordinator: new Map(),
+  swarmWorkerKeys: [],
+  enabled: new Set(),
+};
 
 /** Reads a value a hook returned as the PM index; anything else (a test's mock) reads as no PMs. */
 export const asPmIndex = (value: unknown): PmIndex =>

@@ -1,4 +1,9 @@
-import { type EnvironmentId, PM_WS_METHODS, type PmSummary } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  PM_WS_METHODS,
+  type PmSummary,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import {
   createEnvironmentRpcCommand,
@@ -167,15 +172,26 @@ export function createPmClient<R, ER>(
     }),
   };
 
-  /** Every connected environment's PMs in one index: a thread list's single read. */
+  /** Every connected environment's PMs and swarms in one index: a thread list's single read. */
   const indexAtom = Atom.make((get): PmIndex => {
     const pms = new Map<string, PmSummary & { readonly environmentId: EnvironmentId }>();
     const workerOf = new Map<string, string>();
+    const swarmWorkersByCoordinator = new Map<string, ReadonlyArray<ThreadId>>();
+    const swarmWorkerKeys: Array<string> = [];
     const enabled = new Set<EnvironmentId>();
     for (const [environmentId, config] of get(serverConfigsAtom)) {
       if (config.environment.capabilities.pm !== true) continue;
       const event = AsyncResult.getOrElse(get(summaries({ environmentId, input: {} })), () => null);
-      if (event === null || !event.enabled) continue;
+      if (event === null) continue;
+      for (const swarm of event.swarms ?? []) {
+        if (swarm.workerThreadIds.length === 0) continue;
+        const coordKey = pmKey(environmentId, swarm.coordinatorThreadId);
+        swarmWorkersByCoordinator.set(coordKey, swarm.workerThreadIds);
+        for (const workerId of swarm.workerThreadIds) {
+          swarmWorkerKeys.push(pmKey(environmentId, workerId));
+        }
+      }
+      if (!event.enabled) continue;
       enabled.add(environmentId);
       for (const pm of event.pms) {
         const key = pmKey(environmentId, pm.threadId);
@@ -184,7 +200,9 @@ export function createPmClient<R, ER>(
       }
     }
     const index =
-      pms.size === 0 && enabled.size === 0 ? EMPTY_PM_INDEX : { pms, workerOf, enabled };
+      pms.size === 0 && enabled.size === 0 && swarmWorkersByCoordinator.size === 0
+        ? EMPTY_PM_INDEX
+        : { pms, workerOf, swarmWorkersByCoordinator, swarmWorkerKeys, enabled };
     pmIndexSnapshot.current = index;
     return index;
   }).pipe(Atom.withLabel("pm-index"));

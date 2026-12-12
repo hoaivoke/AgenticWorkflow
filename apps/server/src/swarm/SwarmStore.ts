@@ -128,6 +128,13 @@ export class SwarmStore extends Context.Service<
   {
     readonly getSwarm: (swarmId: string) => Effect.Effect<SwarmRow | null, PmError>;
     readonly listActiveSwarms: () => Effect.Effect<ReadonlyArray<SwarmRow>, PmError>;
+    readonly listAllSwarmWorkers: () => Effect.Effect<
+      ReadonlyArray<{
+        readonly coordinatorThreadId: string;
+        readonly workerThreadIds: ReadonlyArray<string>;
+      }>,
+      PmError
+    >;
     readonly findSwarmByCoordinator: (threadId: string) => Effect.Effect<SwarmRow | null, PmError>;
     readonly getMemberByThread: (threadId: string) => Effect.Effect<SwarmMemberRow | null, PmError>;
     readonly findSwarmForThread: (threadId: string) => Effect.Effect<
@@ -217,6 +224,36 @@ const make = Effect.gen(function* () {
     wrapSql(
       sql`SELECT * FROM pm_swarms WHERE status = 'active' ORDER BY updated_at DESC`.pipe(
         Effect.map((rows) => rows.map((row) => toSwarmRow(row as Row))),
+      ),
+    );
+
+  const listAllSwarmWorkers = () =>
+    wrapSql(
+      sql<{
+        readonly coordinator_thread_id: string;
+        readonly thread_id: string;
+      }>`
+        SELECT s.coordinator_thread_id, m.thread_id
+        FROM pm_swarms s
+        JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
+        WHERE m.state != 'killed'
+        ORDER BY s.updated_at DESC, m.created_at ASC
+      `.pipe(
+        Effect.map((rows) => {
+          const byCoordinator = new Map<string, Array<string>>();
+          for (const row of rows) {
+            let list = byCoordinator.get(row.coordinator_thread_id);
+            if (list === undefined) {
+              list = [];
+              byCoordinator.set(row.coordinator_thread_id, list);
+            }
+            if (!list.includes(row.thread_id)) list.push(row.thread_id);
+          }
+          return [...byCoordinator.entries()].map(([coordinatorThreadId, workerThreadIds]) => ({
+            coordinatorThreadId,
+            workerThreadIds,
+          }));
+        }),
       ),
     );
 
@@ -477,6 +514,7 @@ const make = Effect.gen(function* () {
   return {
     getSwarm,
     listActiveSwarms,
+    listAllSwarmWorkers,
     findSwarmByCoordinator,
     getMemberByThread,
     findSwarmForThread,

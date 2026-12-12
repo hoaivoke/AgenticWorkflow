@@ -2,7 +2,13 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { PM_WS_METHODS, PmError, PmRpcGroup, RpcScopeAuthorization } from "@t3tools/contracts";
+import {
+  PM_WS_METHODS,
+  PmError,
+  PmRpcGroup,
+  type PmSubscribeEvent,
+  RpcScopeAuthorization,
+} from "@t3tools/contracts";
 
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
 import { PipelineService } from "../pipelines/PipelineService.ts"; // pipelines:
@@ -78,7 +84,29 @@ export const makePmRpcHandlers = Effect.gen(function* () {
     run: (service: PipelineService["Service"]) => Effect.Effect<A, PmError>,
   ) => (pipelines === undefined ? Effect.fail(missing) : run(pipelines));
   return PmServerRpcGroup.of({
-    [PM_WS_METHODS.subscribe]: ({ projectId }) => pm.subscribe(projectId),
+    [PM_WS_METHODS.subscribe]: ({ projectId }) => {
+      if (swarm === undefined) return pm.subscribe(projectId);
+      const attachSwarms = (event: PmSubscribeEvent) =>
+        swarm.listSidebarSummaries().pipe(
+          Effect.map((swarms): PmSubscribeEvent => ({ ...event, swarms })),
+          Effect.orElseSucceed(() => event),
+        );
+      let latestPm: PmSubscribeEvent | null = null;
+      const pmEvents = pm.subscribe(projectId).pipe(
+        Stream.tap((event) =>
+          Effect.sync(() => {
+            latestPm = event;
+          }),
+        ),
+        Stream.mapEffect(attachSwarms),
+      );
+      const swarmEvents = swarm.changes.pipe(
+        Stream.debounce("100 millis"),
+        Stream.mapEffect(() => (latestPm === null ? Effect.succeed(null) : attachSwarms(latestPm))),
+        Stream.filter((event): event is NonNullable<typeof event> => event !== null),
+      );
+      return Stream.merge(pmEvents, swarmEvents);
+    },
     [PM_WS_METHODS.subscribeThread]: ({ pm: thread }) => pm.subscribeThread(thread),
     [PM_WS_METHODS.create]: ({ projectId, modelSelection }) =>
       pm.create({ projectId, modelSelection, createdBy: "user", creationSource: "web" }),

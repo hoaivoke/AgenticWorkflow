@@ -1166,6 +1166,14 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const listSidebarSummaries = Effect.fn("SwarmService.listSidebarSummaries")(function* () {
+    const groups = yield* store.listAllSwarmWorkers().pipe(Effect.orElseSucceed(() => []));
+    return groups.map((group) => ({
+      coordinatorThreadId: ThreadId.make(group.coordinatorThreadId),
+      workerThreadIds: group.workerThreadIds.map((id) => ThreadId.make(id)),
+    }));
+  });
+
   const getBoardForThread = Effect.fn("SwarmService.getBoardForThread")(function* (
     threadId: string,
   ): Effect.fn.Return<SwarmBoardSnapshot | null, PmError> {
@@ -1461,6 +1469,7 @@ const make = Effect.gen(function* () {
     readBoard,
     swarmWait,
     getBoardForThread,
+    listSidebarSummaries,
     postFromUser,
     syncMemberOnThreadShell,
     checkStalls,

@@ -553,6 +553,16 @@
     ["running"],
     " 件実行中)"
   ],
+  "73408ae11cb46216": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " swarm worker"],
+        "other": [["count"], " swarm workers"]
+      }
+    ]
+  ],
   "5de720afc900ade9": "待機中",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "入力待ち",

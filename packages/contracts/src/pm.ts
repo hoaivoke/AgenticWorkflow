@@ -81,9 +81,16 @@ export const PmSummary = Schema.Struct({
 });
 export type PmSummary = typeof PmSummary.Type;
 
+export const PmSwarmSidebarSummary = Schema.Struct({
+  coordinatorThreadId: ThreadId,
+  workerThreadIds: Schema.Array(ThreadId),
+});
+export type PmSwarmSidebarSummary = typeof PmSwarmSidebarSummary.Type;
+
 export const PmSubscribeEvent = Schema.Struct({
   enabled: Schema.Boolean,
   pms: Schema.Array(PmSummary),
+  swarms: Schema.optional(Schema.Array(PmSwarmSidebarSummary)),
 });
 export type PmSubscribeEvent = typeof PmSubscribeEvent.Type;
 
