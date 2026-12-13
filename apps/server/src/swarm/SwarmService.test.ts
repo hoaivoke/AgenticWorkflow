@@ -4,6 +4,7 @@ import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -13,6 +14,7 @@ import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PipelineService from "../pipelines/PipelineService.ts";
 import {
+  gate,
   layerFakes,
   makeWorld,
   messagesTo,
@@ -108,6 +110,37 @@ const callAs = Effect.fn("swarmTest.callAs")(function* (
     code?: string;
     message?: string;
   };
+});
+
+type LiveBoard = SwarmService.SwarmBoardSnapshot & { readonly postsAfter?: number };
+
+/** A coordinator thread with one worker, `w`. */
+const coordinatorWithWorker = Effect.fn("swarmTest.coordinatorWithWorker")(function* (
+  world: PmWorld,
+  id: string,
+) {
+  const coordId = ThreadId.make(id);
+  world.shells.set(
+    coordId,
+    shellFor(coordId, {
+      projectId: ProjectId.make(PROJECT),
+      title: "Live board",
+      status: "running",
+      activeRunId: RunId.make(`run:${id}`),
+    }),
+  );
+  yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+  return { coordId, worker: world.launches.at(-1)!.threadId! };
+});
+
+/** The thread's live board, each value in a queue; needs a scope. */
+const subscribeLive = Effect.fn("swarmTest.subscribeLive")(function* (threadId: string) {
+  const values = yield* Queue.unbounded<LiveBoard>();
+  yield* (yield* SwarmService.SwarmService).subscribeBoard(threadId).pipe(
+    Stream.runForEach((value) => Queue.offer(values, value as LiveBoard)),
+    Effect.forkScoped,
+  );
+  return values;
 });
 
 describe("Swarm mode MCP toolkit & service", () => {
@@ -597,6 +630,86 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(older?.posts).toHaveLength(21);
       expect(older?.posts.at(-1)!.seq).toBe(first.posts[0]!.seq - 1);
       expect(older?.hasOlderPosts).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(harness(world)));
+  });
+
+  it.effect("live board: a change while the first board is read still arrives", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const { coordId, worker } = yield* coordinatorWithWorker(world, "thread:live-first");
+      const reading = yield* gate;
+      world.holdShellRead.set(worker, reading.hold);
+      const values = yield* subscribeLive(coordId);
+      yield* reading.reached;
+      yield* callAs(world, coordId, "swarm", { action: "title", title: "Renamed" });
+      yield* reading.open;
+      expect((yield* Queue.take(values)).swarm.title).toBe("Live board");
+      yield* TestClock.adjust("200 millis");
+      const next = yield* Queue.poll(values);
+      expect(Option.map(next, (value) => value.swarm.title)).toEqual(Option.some("Renamed"));
+    }).pipe(Effect.scoped, Effect.provide(harness(world)));
+  });
+
+  it.effect("live board: a change that alters nothing for the viewer sends nothing", () => {
+    const world = makeWorld();
+    // An idle worker parked from #0 stays as it is on every read of the board.
+    const park = (worker: string) =>
+      SwarmService.SwarmService.use((service) =>
+        service.swarmWait(worker, { since: 0, mentionsOnly: true }),
+      );
+    return Effect.gen(function* () {
+      const { coordId, worker } = yield* coordinatorWithWorker(world, "thread:live-noop");
+      world.shells.set(worker, { ...world.shells.get(worker)!, status: "idle" });
+      expect((yield* park(worker)).result).toContain("Parked @w");
+      const values = yield* subscribeLive(coordId);
+      const first = yield* Queue.take(values);
+      expect((yield* park(worker)).result).toContain("Parked @w");
+      yield* TestClock.adjust("200 millis");
+      yield* (yield* SwarmService.SwarmService).postFromUser(coordId, "a real change");
+      yield* TestClock.adjust("200 millis");
+      const next = yield* Queue.take(values);
+      expect(next.postsAfter).toBe(first.posts.at(-1)!.seq);
+      expect(next.posts.map((post) => post.text)).toEqual(["a real change"]);
+    }).pipe(Effect.scoped, Effect.provide(harness(world)));
+  });
+
+  it.effect("live board: sends the whole board again once 100 posts arrive between values", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const service = yield* SwarmService.SwarmService;
+      const { coordId } = yield* coordinatorWithWorker(world, "thread:live-behind");
+      const values = yield* subscribeLive(coordId);
+      yield* Queue.take(values);
+      for (let index = 1; index <= 100; index++) {
+        yield* service.postFromUser(coordId, `note ${index}`);
+      }
+      yield* TestClock.adjust("200 millis");
+      const next = yield* Queue.take(values);
+      expect("postsAfter" in next).toBe(false);
+      expect(next.posts).toHaveLength(100);
+      expect(next.posts.at(-1)!.text).toBe("note 100");
+      expect(next.hasOlderPosts).toBe(true);
+    }).pipe(Effect.scoped, Effect.provide(harness(world)));
+  });
+
+  it.effect("live board: a new swarm started while the done one is read still arrives", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const { coordId, worker } = yield* coordinatorWithWorker(world, "thread:live-again");
+      const values = yield* subscribeLive(coordId);
+      const first = yield* Queue.take(values);
+      const reading = yield* gate;
+      world.holdShellRead.set(worker, reading.hold);
+      yield* callAs(world, coordId, "swarm", { action: "done" });
+      yield* TestClock.adjust("200 millis");
+      yield* reading.reached;
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "again" });
+      yield* reading.open;
+      expect((yield* Queue.take(values)).swarm.status).toBe("done");
+      yield* TestClock.adjust("200 millis");
+      const next = Option.getOrUndefined(yield* Queue.poll(values));
+      expect(next?.swarm.status).toBe("active");
+      expect(next?.swarm.swarmId).not.toBe(first.swarm.swarmId);
     }).pipe(Effect.scoped, Effect.provide(harness(world)));
   });
 

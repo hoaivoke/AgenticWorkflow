@@ -16,6 +16,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
@@ -48,6 +49,10 @@ export interface PmWorld {
   failLaunch: boolean;
   /** Threads whose message dispatches fail, as a disabled provider would. */
   readonly failDispatchTo: Set<string>;
+  /** Runs once before the next message dispatch to a thread, such as a `gate`'s hold. */
+  readonly holdDispatchTo: Map<string, Effect.Effect<void>>;
+  /** Runs once before the next shell read of a thread, such as a `gate`'s hold. */
+  readonly holdShellRead: Map<string, Effect.Effect<void>>;
 }
 
 export const makeWorld = (): PmWorld => ({
@@ -58,7 +63,27 @@ export const makeWorld = (): PmWorld => ({
   launches: [],
   failLaunch: false,
   failDispatchTo: new Set(),
+  holdDispatchTo: new Map(),
+  holdShellRead: new Map(),
 });
+
+/** Pauses whatever runs `hold` until `open`; `reached` waits for it to get there. */
+export const gate = Effect.gen(function* () {
+  const reached = yield* Deferred.make<void>();
+  const released = yield* Deferred.make<void>();
+  return {
+    hold: Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(released))),
+    reached: Deferred.await(reached),
+    open: Deferred.succeed(released, undefined),
+  };
+});
+
+const takeHold = (holds: Map<string, Effect.Effect<void>>, threadId: string) =>
+  Effect.suspend(() => {
+    const hold = holds.get(threadId) ?? Effect.void;
+    holds.delete(threadId);
+    return hold;
+  });
 
 export const shellFor = (
   id: string,
@@ -78,7 +103,10 @@ export const messagesTo = (world: PmWorld, threadId: string) =>
 export const layerFakes = (world: PmWorld) =>
   Layer.mergeAll(
     Layer.mock(ThreadManagement.ThreadManagementService)({
-      getThreadShell: (threadId) => Effect.sync(() => world.shells.get(threadId) ?? null),
+      getThreadShell: (threadId) =>
+        takeHold(world.holdShellRead, threadId).pipe(
+          Effect.andThen(Effect.sync(() => world.shells.get(threadId) ?? null)),
+        ),
       listActiveShellIndex: () => Effect.succeed([]),
       listActiveSubagentThreadIds: () =>
         Effect.sync(() =>
@@ -87,22 +115,29 @@ export const layerFakes = (world: PmWorld) =>
             .map((shell) => shell.id),
         ),
       dispatch: (command) =>
-        command.type === "message.dispatch" && world.failDispatchTo.has(command.threadId)
-          ? Effect.fail(
-              new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
-                projectId: PROJECT,
-                instanceId: ProviderInstanceId.make("codex"),
-              }),
-            )
-          : Effect.sync(() => {
-              world.commands.push(command);
-              if (command.type === "thread.metadata.update" && command.title !== undefined) {
-                const shell = world.shells.get(command.threadId);
-                if (shell !== undefined)
-                  world.shells.set(command.threadId, { ...shell, title: command.title });
-              }
-              return { sequence: world.commands.length, storedEvents: [] };
-            }),
+        (command.type === "message.dispatch"
+          ? takeHold(world.holdDispatchTo, command.threadId)
+          : Effect.void
+        ).pipe(
+          Effect.andThen(() =>
+            command.type === "message.dispatch" && world.failDispatchTo.has(command.threadId)
+              ? Effect.fail(
+                  new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+                    projectId: PROJECT,
+                    instanceId: ProviderInstanceId.make("codex"),
+                  }),
+                )
+              : Effect.sync(() => {
+                  world.commands.push(command);
+                  if (command.type === "thread.metadata.update" && command.title !== undefined) {
+                    const shell = world.shells.get(command.threadId);
+                    if (shell !== undefined)
+                      world.shells.set(command.threadId, { ...shell, title: command.title });
+                  }
+                  return { sequence: world.commands.length, storedEvents: [] };
+                }),
+          ),
+        ),
       getThreadRecords: (threadId) =>
         Effect.sync(() => {
           const shell = world.shells.get(threadId) ?? shellFor(threadId);

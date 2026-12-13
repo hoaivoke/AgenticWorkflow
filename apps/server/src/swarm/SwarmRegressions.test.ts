@@ -2,14 +2,17 @@ import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
 import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as PipelineService from "../pipelines/PipelineService.ts";
 import {
+  gate,
   layerFakes,
   makeWorld,
   messagesTo,
@@ -130,6 +133,17 @@ const memberThread = (coordId: string, name: string) =>
     return board!.members.find((member) => member.name === name)!.threadId;
   });
 
+/**
+ * Forks `effect` behind a TestClock sleep and wakes it: the wake returns once the fiber finished
+ * or blocked, so a test can check where it got without hanging on it.
+ */
+const runUntilBlocked = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fiber = yield* Effect.sleep("1 second").pipe(Effect.andThen(effect), Effect.forkChild);
+    yield* TestClock.adjust("1 second");
+    return fiber;
+  });
+
 describe("swarm regressions", () => {
   it.effect(
     "B1: mentions wake only their recipients without copying unrelated board history",
@@ -196,6 +210,78 @@ describe("swarm regressions", () => {
       }).pipe(Effect.provide(harness(world)));
     },
   );
+
+  it.effect("B7: a wakeup stuck in one swarm does not hold up another swarm's", () => {
+    const world = makeWorld();
+    const coordA = setupCoord(world, "thread:b7-a");
+    const coordB = setupCoord(world, "thread:b7-b");
+    return Effect.gen(function* () {
+      yield* callAs(world, coordA, "swarm", { action: "add", name: "wa", brief: "brief" });
+      yield* callAs(world, coordB, "swarm", { action: "add", name: "wb", brief: "brief" });
+      const workerA = yield* memberThread(coordA, "wa");
+      const workerB = yield* memberThread(coordB, "wb");
+      const stuck = yield* gate;
+      world.holdDispatchTo.set(workerA, stuck.hold);
+      const postA = yield* callAs(world, coordA, "post_message", { text: "@wa go" }).pipe(
+        Effect.forkChild,
+      );
+      yield* stuck.reached;
+      const postB = yield* runUntilBlocked(
+        callAs(world, coordB, "post_message", { text: "@wb go" }),
+      );
+      const sentToB = messagesTo(world, workerB).map((message) => message.text);
+      yield* stuck.open;
+      yield* Fiber.join(postA);
+      yield* Fiber.join(postB);
+      expect(sentToB).toContainEqual(expect.stringContaining("@wb go"));
+      expect(messagesTo(world, workerA).at(-1)?.text).toContain("@wa go");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("B8: a post whose delivery is still queued wakes a member that parks meanwhile", () => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, "thread:b8");
+    return Effect.gen(function* () {
+      for (const name of ["w", "v", "x"]) {
+        yield* callAs(world, coordId, "swarm", { action: "add", name, brief: "brief" });
+      }
+      const w = yield* memberThread(coordId, "w");
+      const v = yield* memberThread(coordId, "v");
+      const x = yield* memberThread(coordId, "x");
+      for (const worker of [w, v]) {
+        world.shells.set(worker, {
+          ...world.shells.get(worker)!,
+          activeRunId: RunId.make(`run:${worker}`),
+          status: "running",
+        });
+      }
+      // A delivery to @x holds the swarm's queue while the rest line up behind it.
+      const busy = yield* gate;
+      world.holdDispatchTo.set(x, busy.hold);
+      const toX = yield* callAs(world, coordId, "post_message", { text: "@x hold" }).pipe(
+        Effect.forkChild,
+      );
+      yield* busy.reached;
+      // @w parks after its post is queued; @v parks before its post is even written.
+      const toW = yield* runUntilBlocked(
+        callAs(world, coordId, "post_message", { text: "@w one" }),
+      );
+      const parkW = yield* runUntilBlocked(callAs(world, w, "swarm_wait", {}));
+      const parkV = yield* runUntilBlocked(callAs(world, v, "swarm_wait", {}));
+      const toV = yield* runUntilBlocked(
+        callAs(world, coordId, "post_message", { text: "@v two" }),
+      );
+      yield* busy.open;
+      for (const fiber of [toX, toW, toV]) yield* Fiber.join(fiber);
+      expect((yield* Fiber.join(parkW)).result).toContain("Parked @w");
+      expect((yield* Fiber.join(parkV)).result).toContain("Parked @v");
+      const texts = (thread: string) => messagesTo(world, thread).map((message) => message.text);
+      expect({ w: texts(w), v: texts(v) }).toEqual({
+        w: [expect.stringContaining("@w one")],
+        v: [expect.stringContaining("@v two")],
+      });
+    }).pipe(Effect.provide(harness(world)));
+  });
 
   it.effect("B2: a new swarm task after `done` starts a fresh, active swarm", () => {
     const world = makeWorld();

@@ -370,9 +370,26 @@ const make = Effect.gen(function* () {
     return post;
   });
 
-  // One delivery at a time: each reads and advances member cursors, so concurrent posts cannot
-  // both send the same backlog or move a cursor past a post that was never dispatched.
-  const deliveryLock = yield* Semaphore.make(1);
+  // One delivery at a time per swarm: each reads and advances member cursors, so concurrent posts
+  // cannot both send the same backlog or move a cursor past a post that was never dispatched.
+  // Other swarms deliver meanwhile, and a lock goes away once nothing holds or waits on it.
+  const deliveryLocks = new Map<string, { readonly lock: Semaphore.Semaphore; users: number }>();
+  const inDeliveryOrder = <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+    { swarm }: { readonly swarm: SwarmRow },
+  ) =>
+    Effect.suspend(() => {
+      const entry = deliveryLocks.get(swarm.swarmId) ?? { lock: Semaphore.makeUnsafe(1), users: 0 };
+      deliveryLocks.set(swarm.swarmId, entry);
+      entry.users += 1;
+      return Effect.ensuring(
+        entry.lock.withPermits(1)(effect),
+        Effect.sync(() => {
+          entry.users -= 1;
+          if (entry.users === 0) deliveryLocks.delete(swarm.swarmId);
+        }),
+      );
+    });
   const deliverBoardWakeups = Effect.fn("SwarmService.deliverBoardWakeups")(function* (input: {
     readonly swarm: SwarmRow;
     readonly post: SwarmPostRow;
@@ -452,7 +469,7 @@ const make = Effect.gen(function* () {
         ].join("\n"),
       });
     }
-  }, deliveryLock.withPermits(1));
+  }, inDeliveryOrder);
 
   const postMessage = Effect.fn("SwarmService.postMessage")(function* (
     callerThreadId: string,
@@ -566,7 +583,7 @@ const make = Effect.gen(function* () {
         mentionsOnly: input.mentionsOnly ?? true,
       });
       return since;
-    }).pipe(deliveryLock.withPermits(1));
+    }).pipe((effect) => inDeliveryOrder(effect, ctx));
     yield* changed(ctx.swarm.swarmId);
     return {
       result: `Parked @${ctx.member.name} in waiting state from #${waitSinceSeq}. End your turn now; you will wake at zero idle cost when @mentioned.`,
