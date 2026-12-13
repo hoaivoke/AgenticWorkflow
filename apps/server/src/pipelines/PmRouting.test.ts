@@ -293,6 +293,42 @@ describe("pm_worker_start with a role", () => {
     }).pipe(Effect.provide(harness(world, [], [account])));
   });
 
+  it.effect("leaves a Claude account whose 5-hour limit may be the one a worker hit", () => {
+    const world = makeWorld();
+    const claude: ProviderSnapshot = {
+      ...PROVIDERS[0]!,
+      models: [
+        { slug: "claude-opus-5-5", name: "Claude Opus 5.5", reasoning: effort("effort") },
+        { slug: "claude-fable-5-2", name: "Claude Fable 5.2", reasoning: effort("effort") },
+      ],
+      usageWindows: [
+        { id: "five_hour", label: "5-hour", remainingPercent: 5 },
+        { id: "seven_day", label: "Weekly", remainingPercent: 40 },
+        { id: "seven_day_opus", label: "Opus · Weekly", remainingPercent: 80 },
+      ],
+    };
+    return Effect.gen(function* () {
+      const pm = yield* createPm(world);
+      const first = workerId(
+        yield* callAs(pm, "pm_worker_start", { title: "Plan A", brief: "A.", role: "architect" }),
+      );
+      const shell = world.shells.get(first)!;
+      expect(shell.modelSelection.model).toBe("claude-opus-5-5");
+      world.shells.set(first, {
+        ...shell,
+        status: "failed",
+        lastErrorClass: "usage_limit",
+        usageLimitResetAt: "2099-01-01T00:00:00.000Z" as never,
+      });
+      const second = yield* callAs(pm, "pm_worker_start", {
+        title: "Plan B",
+        brief: "B.",
+        role: "architect",
+      });
+      expect(second.result).toContain("codex/gpt-6.2-astra");
+    }).pipe(Effect.provide(harness(world, [], [claude, PROVIDERS[1]!])));
+  });
+
   it.effect("skips providers reported as out of usage by live provider limits", () => {
     const world = makeWorld();
     const providersWithGemini: ReadonlyArray<ProviderSnapshot> = [

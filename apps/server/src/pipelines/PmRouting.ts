@@ -72,8 +72,17 @@ export const limitedAccountsFor = Effect.fn("PmRouting.limitedAccountsFor")(func
     }
     const { instanceId, model } = shell.modelSelection;
     const provider = accounts.get(instanceId);
-    const windows = provider?.usageWindows;
-    if (provider && windows?.some((window) => usageWindowScope(window)?.(model))) {
+    const windows = provider?.usageWindows ?? [];
+    const scoped = windows.filter((window) => usageWindowScope(window)?.(model));
+    const accountWide = windows.filter((window) => usageWindowScope(window) === undefined);
+    // The error does not say which limit it hit. Blame the model's bucket only when the account has
+    // no account-wide limit, or that bucket is visibly spent while every account-wide one is not.
+    const bucketOnly =
+      scoped.length > 0 &&
+      (accountWide.length === 0 ||
+        (scoped.some((window) => window.remainingPercent <= 0) &&
+          accountWide.every((window) => window.remainingPercent > 0)));
+    if (provider && bucketOnly) {
       accounts.set(instanceId, {
         ...provider,
         usageWindows: windows.map((window) =>

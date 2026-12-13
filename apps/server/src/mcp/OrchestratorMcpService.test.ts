@@ -2518,7 +2518,7 @@ describe("OrchestratorMcpService provider resolution", () => {
       model: "gemini-4-neon",
       options: [{ id: "thought_level", value: "high" }],
     };
-    const options = [{ id: "thought_level", value: "medium" }];
+    const options = [{ id: "reasoningEffort", value: "high" }];
     it.effect.each([
       {
         name: "picks the most remaining usage in the requested tier",
@@ -2538,10 +2538,20 @@ describe("OrchestratorMcpService provider resolution", () => {
         expected: parent,
       },
       {
-        name: "keeps caller options on the routed model",
+        name: "honors an explicit account even with lower usage",
+        request: { target: { providerInstanceId: codexInstanceId } },
+        expected: parent,
+      },
+      {
+        name: "keeps options without a model on the parent's model",
         request: { target: { options } },
-        geminiUsed: 5,
-        expected: { ...gemini, options },
+        expected: { ...parent, options },
+      },
+      {
+        name: "routes only to providers that keep the parent's runtime mode",
+        request: { role: "review" },
+        antigravityModes: ["approval-required", "auto-accept-edits"],
+        expected: { ...parent, instanceId: peer },
       },
       { name: "falls back to the parent on a routing error", configError: true, expected: parent },
     ] as const)("$name", (scenario) =>
@@ -2565,6 +2575,9 @@ describe("OrchestratorMcpService provider resolution", () => {
               instanceId: antigravityInstanceId,
               driver: ProviderDriverKind.make("antigravity"),
             }),
+            ...("antigravityModes" in scenario
+              ? { supportedRuntimeModes: scenario.antigravityModes }
+              : {}),
             models: ["claude-sonnet-5", "gemini-4-neon", "gemini-4-hydrogen"].map((slug) => ({
               slug,
               name: slug,

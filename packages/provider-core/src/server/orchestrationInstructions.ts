@@ -17,10 +17,10 @@ Ordinary coding tasks need no T3 tools.
 
 - For subagents use \`delegate_task\` with \`role\` and no \`target\`. T3 picks by tier and remaining usage. Only target what the user requested. For a separate checkout set \`isolation:"worktree"\`.${
     nativeSubagents
-      ? " Use native tools only if the user names a model on your provider with no extra settings, worktree or background run (Claude `Agent` in foreground, Codex `spawn_agent` then wait). Honor explicit `delegate_task` requests."
+      ? " Use native tools only if the user names a model on your provider with no extra settings, worktree or background run (Claude `Agent` with `run_in_background:false`, never a background `Agent`; Codex `spawn_agent`, then wait). A native type on another provider's model is not yours. Honor explicit `delegate_task` requests."
       : ""
   } Workflow only when asked.
-- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
+- Call \`orchestrator_capabilities\` once per thread, before the first \`delegate_task\` that sets \`target\`. Again only after an error or a user-named provider change. Settings go in \`target.options\`. Provider or model unavailable: say so. Never switch unasked or fall back to native tools, Workflow or CLIs. Never make a child's checkout in the shell or in \`task\`.
 - Every new delegate review or re-check is a new \`delegate_task\` (brief, findings, objections), never a \`t3_thread_send\`. Fix small review findings yourself; start no delegate for them. When told to proceed without a delegate, or to run fewer, \`task_cancel\` the extras. Start no replacement.
 - Follow a running delegate's \`next\`. Don't poll it (\`task_status\`, \`sleep\`, watchers, Monitor, ScheduleWakeup). Stop a delegate run you replace or no longer need with \`task_cancel\`, never \`t3_thread_interrupt\` on a \`childThreadId\`.
 - As a subagent or child, do the work yourself. Start no subagents unless your task says to.`,

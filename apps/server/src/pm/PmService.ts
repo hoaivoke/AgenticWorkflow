@@ -35,7 +35,7 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
-import { resolveRole } from "@t3tools/pipelines";
+import { remainingQuotaFor, resolveRole } from "@t3tools/pipelines";
 import {
   derivePmItemStatus,
   diffPmParagraphs,
@@ -523,7 +523,8 @@ const make = Effect.gen(function* () {
     const preferredUsable =
       preferredProvider !== undefined &&
       preferredProvider.enabled &&
-      !limited.has(preferredProvider.instanceId);
+      !limited.has(preferredProvider.instanceId) &&
+      remainingQuotaFor(preferredProvider, preferred.model).exhaustedResetAt === undefined;
     if (preferredUsable) return preferred;
     const loaded = yield* pipelines.configFor(projectId).pipe(Effect.orElseSucceed(() => null));
     if (loaded === null) return preferred;

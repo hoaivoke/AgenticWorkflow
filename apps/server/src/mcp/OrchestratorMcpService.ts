@@ -1893,17 +1893,24 @@ const make = Effect.gen(function* () {
     providers: ReadonlyArray<ServerProvider>,
     cwd: string | undefined,
   ) {
-    const { target, runtimeMode } = input;
+    const { target } = input;
+    // Option ids differ by provider, so options without a model stay on the parent's model.
     if (
       Option.isNone(pipelines) ||
       target?.providerInstanceId !== undefined ||
       target?.driverKind !== undefined ||
-      target?.model !== undefined
+      target?.model !== undefined ||
+      target?.options !== undefined
     ) {
       return undefined;
     }
 
     const { projectId, modelSelection } = parent.thread;
+    // An inherited mode would step down on a provider without it, so route only to ones that have it.
+    const runtimeMode =
+      input.runtimeMode === undefined || input.runtimeMode === "inherit"
+        ? parent.thread.runtimeMode
+        : input.runtimeMode;
     const { config } = yield* pipelines.value.configFor(projectId);
     const role = pipelineRoleFor(config, input.role);
     if (role === undefined) return undefined;
@@ -1915,9 +1922,7 @@ const make = Effect.gen(function* () {
         (provider) =>
           adapters.has(provider.instanceId) &&
           resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId) &&
-          (runtimeMode === undefined ||
-            runtimeMode === "inherit" ||
-            !provider.supportedRuntimeModes?.length ||
+          (!provider.supportedRuntimeModes?.length ||
             provider.supportedRuntimeModes.includes(runtimeMode)),
       )
       .map((provider) => PipelineService.toProviderSnapshot(provider, nowMs));
@@ -1934,7 +1939,6 @@ const make = Effect.gen(function* () {
     });
     if (!resolution.ok) return undefined;
     const { instanceId, model, options } = resolution.selection;
-    // Options alone replace the router's defaults, including an explicit empty list.
     return yield* resolveTargetRechecking({
       parent,
       providers,
@@ -1942,7 +1946,7 @@ const make = Effect.gen(function* () {
       target: {
         providerInstanceId: ProviderInstanceId.make(instanceId),
         model,
-        options: target?.options ?? (options.length > 0 ? options : undefined),
+        ...(options.length > 0 ? { options } : {}),
       },
     });
   });

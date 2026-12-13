@@ -12,7 +12,8 @@ const PIPELINE_ROLE: Record<OrchestratorMcpTaskRole, string> = {
   research: "researcher",
   review: "reviewer",
   design: "architect",
-  test: "qa",
+  // Not `qa`: that role is multimodal, which pins it to one model whatever its usage.
+  test: "builder",
   general: "builder",
 };
 
@@ -48,7 +49,11 @@ export function capabilityUsage(
     }
     buckets.set(key, {
       window: window.label,
-      remainingPercent: window.remainingPercent,
+      // Whole percents keep the payload short; a sliver left is not shown as spent.
+      remainingPercent: Math.max(
+        Math.round(window.remainingPercent),
+        window.remainingPercent > 0 ? 1 : 0,
+      ),
       ...(window.resetsAt === undefined ? {} : { resetsAt: window.resetsAt }),
       ...(models === undefined ? {} : { models }),
     });
