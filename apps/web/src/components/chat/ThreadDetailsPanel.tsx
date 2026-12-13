@@ -332,7 +332,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <SwarmBoardSection threadRef={activeThreadRef} /* t3code-pm: */ />
+            <SwarmBoardSection
+              key={`${props.environmentId}:${props.threadId}`}
+              threadRef={activeThreadRef} /* t3code-pm: */
+            />
             <PmDetailsSections threadRef={activeThreadRef} /* t3code-pm: */ />
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />

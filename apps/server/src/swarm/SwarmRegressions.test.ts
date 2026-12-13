@@ -175,6 +175,13 @@ describe("swarm regressions", () => {
         world.failDispatchTo.add(worker);
         yield* callAs(world, coordId, "post_message", { text: "@w first instruction" });
         world.failDispatchTo.delete(worker);
+        // Parking without `since` must not skip the post it was never sent.
+        world.shells.set(worker, {
+          ...world.shells.get(worker)!,
+          activeRunId: RunId.make("run:w"),
+          status: "running",
+        });
+        expect((yield* callAs(world, worker, "swarm_wait", {})).result).toContain("Parked");
         yield* callAs(world, coordId, "post_message", { text: "unrelated note" });
         yield* callAs(world, coordId, "post_message", { text: "@w second instruction" });
         const wakeups = messagesTo(world, worker).slice(before);

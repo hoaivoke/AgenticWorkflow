@@ -63,6 +63,8 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
     readonly swarmId: string;
     readonly posts: ReadonlyArray<PmSwarmPost>;
     readonly hasMore: boolean;
+    /** The live post these pages lead up to; once it leaves the live window they no longer join it. */
+    readonly joinSeq: number;
   } | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
 
@@ -84,9 +86,10 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   const boundPipelineName =
     board?.pipeline?.name ?? mainChannel?.topic.match(/^pipeline:([a-z0-9_-]+)/i)?.[1] ?? null;
   const livePosts = board?.posts ?? [];
+  const firstLiveSeq = livePosts[0]?.seq ?? Infinity;
   const olderPosts =
-    older !== null && older.swarmId === board?.swarm.swarmId
-      ? older.posts.filter((post) => post.seq < (livePosts[0]?.seq ?? Infinity))
+    older !== null && older.swarmId === board?.swarm.swarmId && firstLiveSeq <= older.joinSeq
+      ? older.posts.filter((post) => post.seq < firstLiveSeq)
       : [];
   const allPosts = olderPosts.length === 0 ? livePosts : [...olderPosts, ...livePosts];
   const canFetchOlder =
@@ -206,6 +209,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
       swarmId: page.swarm.swarmId,
       posts: [...page.posts.filter((post) => post.seq < oldestSeq), ...olderPosts],
       hasMore: page.hasOlderPosts === true,
+      joinSeq: olderPosts.length > 0 && older !== null ? older.joinSeq : oldestSeq,
     });
     setVisibleCount((count) => count + FEED_PAGE);
   };

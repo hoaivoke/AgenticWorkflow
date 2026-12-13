@@ -250,6 +250,49 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => new Map<string, string>() as ReadonlyMap<string, string>),
     );
 
+  /** What a review role steers away from: its swarm's authors' drivers and model families. */
+  const reviewerAvoidance = Effect.fn("SwarmService.reviewerAvoidance")(function* (input: {
+    readonly roleName: string;
+    readonly members: ReadonlyArray<SwarmMemberRow>;
+    readonly providers: ReadonlyArray<{ readonly instanceId: string; readonly driver: string }>;
+    /** Whose model to avoid when the swarm has no author yet, such as the coordinator's. */
+    readonly fallbackThreadId: string;
+  }) {
+    const avoidDrivers: Array<string> = [];
+    const avoidFamilies: Array<ModelFamily> = [];
+    if (!ISOLATED_REVIEW_ROLES.has(input.roleName)) return { avoidDrivers, avoidFamilies };
+    const driverByInstance = new Map(input.providers.map((p) => [p.instanceId, p.driver]));
+    const avoid = (
+      shell: {
+        readonly providerInstanceId: string;
+        readonly modelSelection: { readonly model: string };
+      } | null,
+    ) => {
+      if (shell === null) return;
+      const driver = driverByInstance.get(shell.providerInstanceId);
+      if (driver !== undefined && !avoidDrivers.includes(driver)) avoidDrivers.push(driver);
+      const family =
+        detectModelFamily(shell.modelSelection.model) ??
+        detectModelFamily(driver ?? shell.providerInstanceId);
+      if (family !== null && !avoidFamilies.includes(family)) avoidFamilies.push(family);
+    };
+    const authors = input.members.filter((member) =>
+      input.roleName === "security-validator"
+        ? member.role === "security-reviewer"
+        : member.role !== null && AUTHOR_ROLES.has(member.role),
+    );
+    const authorShells = yield* Effect.forEach(
+      authors,
+      (member) => shellOf(member.threadId).pipe(Effect.orElseSucceed(() => null)),
+      { concurrency: "unbounded" },
+    );
+    for (const shell of authorShells) avoid(shell);
+    if (avoidDrivers.length === 0 && avoidFamilies.length === 0) {
+      avoid(yield* shellOf(input.fallbackThreadId).pipe(Effect.orElseSucceed(() => null)));
+    }
+    return { avoidDrivers, avoidFamilies };
+  });
+
   const dispatchWakeup = Effect.fn("SwarmService.dispatchWakeup")(function* (input: {
     readonly targetThreadId: string;
     readonly swarmId: string;
@@ -487,21 +530,43 @@ const make = Effect.gen(function* () {
           "Coordinator is now parked at zero cost. End your turn; new board posts mentioning `@coordinator`, `[done]` reports and worker stop or idle notices will wake this thread.",
       };
     }
-    const headSeq = Math.max(0, ctx.swarm.nextSeq - 1);
-    const waitSinceSeq = input.since ?? headSeq;
+    const parked = ctx.member;
     const callerShell = yield* threads
       .getThreadShell(ThreadId.make(callerThreadId))
       .pipe(Effect.orElseSucceed(() => null));
     if (callerShell?.latestRunId) {
       parkedRunIdByThread.set(callerThreadId, callerShell.latestRunId);
     }
-    yield* store.updateMemberState({
-      swarmId: ctx.swarm.swarmId,
-      name: ctx.member.name,
-      state: "waiting",
-      waitSinceSeq,
-      mentionsOnly: input.mentionsOnly ?? true,
-    });
+    // Under the delivery lock, and never past a post this member should get but was not sent (a
+    // failed dispatch, or one still queued for delivery), so that post still wakes it.
+    const waitSinceSeq = yield* Effect.gen(function* () {
+      const current = yield* store.findSwarmForThread(callerThreadId);
+      const swarm = current?.swarm ?? ctx.swarm;
+      const member = current?.member ?? parked;
+      let since = input.since;
+      if (since === undefined) {
+        const scanned = yield* store.listPosts({
+          swarmId: swarm.swarmId,
+          since: member.waitSinceSeq,
+          limit: 500,
+        });
+        const unsent = scanned.find((post) => receivesPost(member, post));
+        since =
+          unsent !== undefined
+            ? unsent.seq - 1
+            : scanned.length === 500
+              ? scanned.at(-1)!.seq
+              : Math.max(0, swarm.nextSeq - 1);
+      }
+      yield* store.updateMemberState({
+        swarmId: swarm.swarmId,
+        name: member.name,
+        state: "waiting",
+        waitSinceSeq: since,
+        mentionsOnly: input.mentionsOnly ?? true,
+      });
+      return since;
+    }).pipe(deliveryLock.withPermits(1));
     yield* changed(ctx.swarm.swarmId);
     return {
       result: `Parked @${ctx.member.name} in waiting state from #${waitSinceSeq}. End your turn now; you will wake at zero idle cost when @mentioned.`,
@@ -535,13 +600,21 @@ const make = Effect.gen(function* () {
       input.escalate === undefined &&
       currentDriver !== undefined &&
       !input.limited.has(input.currentInstanceId);
+    // A reviewer that fails over or switches models still keeps away from the work's authors.
+    const reviewer = yield* reviewerAvoidance({
+      roleName,
+      members: yield* store.listMembers(input.swarm.swarmId),
+      providers,
+      fallbackThreadId: input.swarm.coordinatorThreadId,
+    });
     let resolution = resolveRole({
       config,
       role: roleName,
       providers,
       limited: input.limited,
       escalate: input.escalate,
-      ...(preferDifferentDriver ? { avoidDrivers: [currentDriver] } : {}),
+      avoidFamilies: reviewer.avoidFamilies,
+      avoidDrivers: [...reviewer.avoidDrivers, ...(preferDifferentDriver ? [currentDriver] : [])],
     });
     if (!resolution.ok && preferDifferentDriver) {
       resolution = resolveRole({
@@ -550,6 +623,7 @@ const make = Effect.gen(function* () {
         providers,
         limited: input.limited,
         escalate: input.escalate,
+        ...reviewer,
       });
     }
     if (!resolution.ok) {
@@ -1083,44 +1157,18 @@ const make = Effect.gen(function* () {
       let resolvedTier: Tier | undefined;
       if (routedModel === undefined) {
         const members = yield* store.listMembers(swarm.swarmId);
-        const avoidDrivers: Array<string> = [];
-        const avoidFamilies: Array<ModelFamily> = [];
-        const avoidAuthor = (
-          shell: { readonly modelSelection: { readonly model: string } },
-          driver: string | undefined,
-        ) => {
-          if (driver !== undefined && !avoidDrivers.includes(driver)) avoidDrivers.push(driver);
-          const family = detectModelFamily(shell.modelSelection.model) ?? detectModelFamily(driver);
-          if (family !== null && !avoidFamilies.includes(family)) avoidFamilies.push(family);
-        };
-        if (ISOLATED_REVIEW_ROLES.has(role.name)) {
-          const driverByInstance = new Map(liveProviders.map((p) => [p.instanceId, p.driver]));
-          const targetAuthors = members.filter((member) =>
-            role.name === "security-validator"
-              ? member.role === "security-reviewer"
-              : member.role !== null && AUTHOR_ROLES.has(member.role),
-          );
-          const authorShells = yield* Effect.forEach(
-            targetAuthors,
-            (member) => shellOf(member.threadId).pipe(Effect.orElseSucceed(() => null)),
-            { concurrency: "unbounded" },
-          );
-          for (const shell of authorShells) {
-            if (shell !== null) avoidAuthor(shell, driverByInstance.get(shell.providerInstanceId));
-          }
-          // When reviewing without a builder in this swarm, avoid the coordinator's model.
-          if (avoidDrivers.length === 0 && avoidFamilies.length === 0) {
-            avoidAuthor(callerShell, driverByInstance.get(callerShell.providerInstanceId));
-          }
-        }
         const resolution = resolveRole({
           config,
           role: role.name,
           providers: liveProviders,
           limited: yield* limitedFor(members.map((m) => m.threadId)),
           escalate: input.escalate,
-          avoidDrivers,
-          avoidFamilies,
+          ...(yield* reviewerAvoidance({
+            roleName: role.name,
+            members,
+            providers: liveProviders,
+            fallbackThreadId: callerThreadId,
+          })),
         });
         if (resolution.ok) {
           routedModel = decodeModelSelection({
@@ -1419,6 +1467,7 @@ const make = Effect.gen(function* () {
         // Subscribe before the first read so no change between the two is missed.
         const subscription = yield* PubSub.subscribe(changes);
         let started = false;
+        let refreshing = false;
         let sent: {
           readonly swarmId: string;
           readonly active: boolean;
@@ -1426,7 +1475,7 @@ const make = Effect.gen(function* () {
           readonly rest: Omit<SwarmBoardSnapshot, "posts" | "hasOlderPosts">;
         } | null = null;
         // `undefined` means nothing changed for this viewer.
-        const next = Effect.gen(function* () {
+        const read = Effect.gen(function* () {
           const previous = sent;
           const first = !started;
           started = true;
@@ -1461,11 +1510,18 @@ const make = Effect.gen(function* () {
             return undefined;
           return { ...rest, posts, postsAfter: previous.lastSeq };
         });
+        const next = Effect.suspend(() => {
+          refreshing = true;
+          return read.pipe(Effect.ensuring(Effect.sync(() => (refreshing = false))));
+        });
         return Stream.concat(
           Stream.fromEffect(next),
           Stream.fromSubscription(subscription).pipe(
-            // A coordinator whose swarm ended may get a new swarm under another id.
-            Stream.filter((swarmId) => sent === null || !sent.active || swarmId === sent.swarmId),
+            // A coordinator whose swarm ended may get a new swarm under another id. While a read is
+            // in flight `sent` may be stale, so every change then gets a later read.
+            Stream.filter(
+              (swarmId) => refreshing || sent === null || !sent.active || swarmId === sent.swarmId,
+            ),
             Stream.debounce("100 millis"),
             Stream.mapEffect(() => next),
           ),

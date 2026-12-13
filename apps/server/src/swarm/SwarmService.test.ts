@@ -641,7 +641,18 @@ describe("Swarm mode MCP toolkit & service", () => {
         role: "reviewer",
         brief: "Review the diff cold",
       });
-      expect(world.launches.at(-1)!.modelSelection?.model).toBe("gemini-4-neon");
+      const reviewer = world.launches.at(-1)!;
+      expect(reviewer.modelSelection?.model).toBe("gemini-4-neon");
+
+      // Moving the reviewer off its account must not land it on the builder's family.
+      world.shells.set(reviewer.threadId!, {
+        ...world.shells.get(reviewer.threadId!)!,
+        providerInstanceId: ProviderInstanceId.make("antigravity"),
+        modelSelection: reviewer.modelSelection!,
+      });
+      yield* callAs(world, coordId, "swarm", { action: "model", name: "rev" });
+      const switched = world.commands.filter((cmd) => cmd.type === "thread.model-selection.set");
+      expect(switched.at(-1)?.modelSelection.model).toMatch(/^gemini-/);
     }).pipe(Effect.provide(harness(world, { providers })));
   });
 });
