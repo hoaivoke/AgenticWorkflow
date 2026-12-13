@@ -55,8 +55,7 @@ function layerSafeStorageFor(available: boolean, key: Ref.Ref<string> | null = n
 
 function layerFor(
   baseDir: string,
-  encryptionAvailable = true,
-  key: Ref.Ref<string> | null = null,
+  layerSafeStorage = layerSafeStorageFor(true),
   fileSystemLayer: Layer.Layer<FileSystem.FileSystem> = NodeServices.layer,
 ) {
   const layerEnvironment = DesktopEnvironment.layer({
@@ -74,7 +73,6 @@ function layerFor(
       Layer.mergeAll(NodeServices.layer, DesktopConfig.layerTest({ T3CODE_HOME: baseDir })),
     ),
   );
-  const layerSafeStorage = layerSafeStorageFor(encryptionAvailable, key);
   const layerDependencies = Layer.mergeAll(
     layerEnvironment,
     layerSafeStorage,
@@ -94,19 +92,44 @@ function layerFor(
 
 const withStore = <A, E, R>(
   effect: Effect.Effect<A, E, R | DesktopConnectionCatalogStore.DesktopConnectionCatalogStore>,
-  encryptionAvailable = true,
+  layerSafeStorage = layerSafeStorageFor(true),
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const baseDir = yield* fileSystem.makeTempDirectoryScoped({
       prefix: "t3-desktop-connection-catalog-test-",
     });
-    return yield* effect.pipe(Effect.provide(layerFor(baseDir, encryptionAvailable)));
+    return yield* effect.pipe(Effect.provide(layerFor(baseDir, layerSafeStorage)));
   }).pipe(Effect.provide(NodeServices.layer));
 
 describe("DesktopConnectionCatalogStore", () => {
   const emptyCatalog =
     '{"schemaVersion":1,"targets":[],"profiles":[],"credentials":[],"remoteDpopTokens":[],"disabledEnvironmentIds":[]}';
+
+  it.effect("skips secure storage when the legacy registry is missing or empty", () => {
+    const unexpected = Effect.die(new Error("Unexpected secure storage access"));
+    return withStore(
+      Effect.gen(function* () {
+        const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+
+        assert.deepStrictEqual(yield* store.get, Option.none());
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.savedEnvironmentRegistryPath,
+          '{"version":1,"records":[]}',
+        );
+        assert.deepStrictEqual(yield* store.get, Option.none());
+      }),
+      Layer.succeed(ElectronSafeStorage.ElectronSafeStorage, {
+        isEncryptionAvailable: unexpected,
+        encryptString: () => unexpected,
+        decryptString: () => unexpected,
+        selectedStorageBackend: unexpected,
+      }),
+    );
+  });
 
   it.effect("persists and reads an encrypted connection catalog", () =>
     withStore(
@@ -127,7 +150,7 @@ describe("DesktopConnectionCatalogStore", () => {
         assert.isFalse(yield* store.set("{}"));
         assert.deepStrictEqual(yield* store.get, Option.none());
       }),
-      false,
+      layerSafeStorageFor(false),
     ),
   );
 
@@ -257,7 +280,7 @@ describe("DesktopConnectionCatalogStore", () => {
       });
       const key = yield* Ref.make("original-key");
       const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore.pipe(
-        Effect.provide(layerFor(baseDir, true, key)),
+        Effect.provide(layerFor(baseDir, layerSafeStorageFor(true, key))),
       );
       const stateDir = path.join(baseDir, "userdata");
       const catalogPath = path.join(stateDir, "connection-catalog.json");
