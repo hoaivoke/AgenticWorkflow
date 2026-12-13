@@ -32,7 +32,7 @@ import {
 } from "./lib/contextChipAccents";
 
 import { m } from "./i18n/messages";
-import { PM_END4_THEMES } from "./pm/end4Theme";
+import { end4ArtPending, loadEnd4ThemeArt, PM_END4_THEMES, withEnd4Art } from "./pm/end4Theme";
 import { PM_GHOSTEX_THEME } from "./pm/ghostexTheme";
 import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
@@ -1290,8 +1290,9 @@ const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
 
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
   const themeId = themeIdFromPreference(theme);
+  const builtIn = BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId);
   return (
-    BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??
+    (builtIn ? withEnd4Art(builtIn) : null) ??
     getCustomThemes().find((definition) => definition.id === themeId) ??
     getEnvironmentThemes().find((definition) => definition.id === themeId) ??
     null
@@ -1800,6 +1801,13 @@ export function applyThemePalette(theme: ThemePreference, appearance?: ThemeAppe
   const palette = getThemeDefinition(theme);
   setAppliedThemeSyntax(palette?.syntax);
   applyThemeCss(palette?.css);
+  if (palette && end4ArtPending(palette.id)) {
+    // The wallpaper is a separate chunk; paint the preset now and add the art when it lands.
+    const themeId = palette.id;
+    void loadEnd4ThemeArt(themeId).then((loaded) => {
+      if (loaded && root.dataset.themeId === themeId) applyThemeCss(loaded.css);
+    });
+  }
   applyThemeBackground(palette?.id);
 
   if (palette) {

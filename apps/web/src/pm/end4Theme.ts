@@ -6,21 +6,23 @@ import {
 } from "@t3tools/shared/themePalettes";
 
 import defaultArtB64 from "../../../../docs/pm/theme/end4/default.webp.b64?raw";
-import everforestArtB64 from "../../../../docs/pm/theme/end4/everforest.webp.b64?raw";
-import frierenArtB64 from "../../../../docs/pm/theme/end4/frieren.webp.b64?raw";
-import glassArtB64 from "../../../../docs/pm/theme/end4/glass.webp.b64?raw";
-import sakuraArtB64 from "../../../../docs/pm/theme/end4/sakura.webp.b64?raw";
-import tokyoArtB64 from "../../../../docs/pm/theme/end4/tokyo.webp.b64?raw";
 import end4LayoutCss from "../../../../docs/pm/theme/pm3code-end4.css?raw";
 import { ghostexThemeVariable } from "./ghostexTheme";
+
+type ArtModule = { readonly default: string };
 
 interface End4PresetSpec {
   readonly id: string;
   readonly label: string;
-  readonly artB64: string;
+  /** Base64 WebP wallpaper: inline for the default preset, a chunk fetched on first use otherwise. */
+  readonly art: string | (() => Promise<ArtModule>);
   readonly colors: Partial<ThemeColors>;
   readonly vars: Readonly<Record<string, string>>;
 }
+
+const artLoaders = new Map<string, () => Promise<ThemeDefinition>>();
+const themesWithArt = new Map<string, ThemeDefinition>();
+const pendingArt = new Map<string, Promise<ThemeDefinition>>();
 
 function buildEnd4Theme(spec: End4PresetSpec): ThemeDefinition {
   const colors: ThemeColors = {
@@ -31,25 +33,61 @@ function buildEnd4Theme(spec: End4PresetSpec): ThemeDefinition {
     ([role, value]) => `  ${ghostexThemeVariable(role)}: ${value} !important;`,
   );
   const customDecls = Object.entries(spec.vars).map(([name, value]) => `  ${name}: ${value};`);
-  const art = spec.artB64.trim();
-  const artDecl = art.length > 0 ? [`  --pm-page-art: url("data:image/webp;base64,${art}");`] : [];
-  const css = [end4LayoutCss, "", ":root {", ...artDecl, ...customDecls, ...colorDecls, "}"].join(
-    "\n",
-  );
-
-  return {
-    id: spec.id,
-    label: spec.label,
-    appearance: "dark",
-    colors,
-    css,
+  const withArt = (artB64: string): ThemeDefinition => {
+    const art = artB64.trim();
+    // Without a value the layout sheet's body background is invalid and drops its scrim and fill.
+    const artValue = art.length > 0 ? `url("data:image/webp;base64,${art}")` : "none";
+    const css = [
+      end4LayoutCss,
+      "",
+      ":root {",
+      `  --pm-page-art: ${artValue};`,
+      ...customDecls,
+      ...colorDecls,
+      "}",
+    ].join("\n");
+    return { id: spec.id, label: spec.label, appearance: "dark", colors, css };
   };
+
+  if (typeof spec.art === "string") return withArt(spec.art);
+
+  const loadArt = spec.art;
+  artLoaders.set(spec.id, async () => {
+    const theme = withArt((await loadArt()).default);
+    themesWithArt.set(spec.id, theme);
+    return theme;
+  });
+  return withArt("");
+}
+
+/** The preset with its wallpaper once `loadEnd4ThemeArt` has fetched it, else the preset itself. */
+export function withEnd4Art(theme: ThemeDefinition): ThemeDefinition {
+  return themesWithArt.get(theme.id) ?? theme;
+}
+
+/** True while this preset's wallpaper is still a chunk away. */
+export function end4ArtPending(themeId: string): boolean {
+  return artLoaders.has(themeId) && !themesWithArt.has(themeId);
+}
+
+/** Fetches the preset's wallpaper chunk once. A failed fetch can be retried and leaves the art-less preset. */
+export function loadEnd4ThemeArt(themeId: string): Promise<ThemeDefinition | null> {
+  const loaded = themesWithArt.get(themeId);
+  if (loaded) return Promise.resolve(loaded);
+  const load = artLoaders.get(themeId);
+  if (!load) return Promise.resolve(null);
+  let pending = pendingArt.get(themeId);
+  if (!pending) {
+    pending = load().finally(() => pendingArt.delete(themeId));
+    pendingArt.set(themeId, pending);
+  }
+  return pending.catch(() => null);
 }
 
 export const PM_END4_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4",
   label: "end4-pC",
-  artB64: defaultArtB64,
+  art: defaultArtB64,
   colors: {
     canvas: "#0c0f16",
     chrome: "#0c0f16",
@@ -136,7 +174,7 @@ const PM_END4_GLASS_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-glass",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Liquid Glass",
-  artB64: glassArtB64,
+  art: () => import("../../../../docs/pm/theme/end4/glass.webp.b64?raw"),
   colors: {
     canvas: "#0a0e14",
     chrome: "#0a0e14",
@@ -224,7 +262,7 @@ const PM_END4_SAKURA_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-sakura",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Sakura",
-  artB64: sakuraArtB64,
+  art: () => import("../../../../docs/pm/theme/end4/sakura.webp.b64?raw"),
   colors: {
     canvas: "#140d14",
     chrome: "#140d14",
@@ -311,7 +349,7 @@ const PM_END4_EVERFOREST_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-everforest",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Everforest",
-  artB64: everforestArtB64,
+  art: () => import("../../../../docs/pm/theme/end4/everforest.webp.b64?raw"),
   colors: {
     canvas: "#111714",
     chrome: "#111714",
@@ -398,7 +436,7 @@ const PM_END4_TOKYO_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-tokyo",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Tokyo Night",
-  artB64: tokyoArtB64,
+  art: () => import("../../../../docs/pm/theme/end4/tokyo.webp.b64?raw"),
   colors: {
     canvas: "#0f111c",
     chrome: "#0f111c",
@@ -485,7 +523,7 @@ const PM_END4_FRIEREN_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-frieren",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Frieren",
-  artB64: frierenArtB64,
+  art: () => import("../../../../docs/pm/theme/end4/frieren.webp.b64?raw"),
   colors: {
     canvas: "#10122a",
     chrome: "#10122a",
