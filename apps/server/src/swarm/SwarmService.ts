@@ -35,6 +35,7 @@ import {
   workerGuidance,
   WORKER_RESOURCES,
   type ModelFamily,
+  type ProviderSnapshot,
   type Tier,
 } from "@t3tools/pipelines";
 
@@ -243,11 +244,15 @@ const make = Effect.gen(function* () {
       .pipe(Effect.mapError(unavailable(`Could not read thread ${threadId}.`)));
 
   /** Accounts out of usage right now, including ones these threads stopped on. */
-  const limitedFor = (threadIds: ReadonlyArray<string>) =>
-    limitedAccountsFor(threadIds).pipe(
+  const limitedFor = (
+    threadIds: ReadonlyArray<string>,
+    providers: ReadonlyArray<ProviderSnapshot>,
+    stopped?: OrchestrationV2ThreadShell,
+  ) =>
+    limitedAccountsFor(threadIds, providers, stopped).pipe(
       Effect.provideService(PipelineService, pipelines),
       Effect.provideService(ThreadManagement.ThreadManagementService, threads),
-      Effect.orElseSucceed(() => new Map<string, string>() as ReadonlyMap<string, string>),
+      Effect.orElseSucceed(() => ({ limited: new Map<string, string>(), providers })),
     );
 
   /** What a review role steers away from: its swarm's authors' drivers and model families. */
@@ -599,7 +604,8 @@ const make = Effect.gen(function* () {
     readonly member: SwarmMemberRow;
     readonly currentInstanceId: string;
     readonly escalate?: number | undefined;
-    readonly limited: ReadonlyMap<string, string>;
+    readonly threadIds: ReadonlyArray<string>;
+    readonly stopped?: OrchestrationV2ThreadShell;
   }) {
     const { config } = yield* pipelines.configFor(input.swarm.projectId);
     const roleName =
@@ -611,12 +617,17 @@ const make = Effect.gen(function* () {
     if (!roleName) {
       return yield* invalid("No pipeline roles available to resolve a failover model.");
     }
-    const providers = yield* pipelines.providers;
+    const { providers, limited } = yield* limitedFor(
+      input.threadIds,
+      yield* pipelines.providers,
+      input.stopped,
+    );
     const currentDriver = providers.find((p) => p.instanceId === input.currentInstanceId)?.driver;
     const preferDifferentDriver =
       input.escalate === undefined &&
       currentDriver !== undefined &&
-      !input.limited.has(input.currentInstanceId);
+      input.stopped === undefined &&
+      !limited.has(input.currentInstanceId);
     // A reviewer that fails over or switches models still keeps away from the work's authors.
     const reviewer = yield* reviewerAvoidance({
       roleName,
@@ -628,7 +639,7 @@ const make = Effect.gen(function* () {
       config,
       role: roleName,
       providers,
-      limited: input.limited,
+      limited,
       escalate: input.escalate,
       avoidFamilies: reviewer.avoidFamilies,
       avoidDrivers: [...reviewer.avoidDrivers, ...(preferDifferentDriver ? [currentDriver] : [])],
@@ -638,7 +649,7 @@ const make = Effect.gen(function* () {
         config,
         role: roleName,
         providers,
-        limited: input.limited,
+        limited,
         escalate: input.escalate,
         ...reviewer,
       });
@@ -799,9 +810,12 @@ const make = Effect.gen(function* () {
       const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
       const existing = yield* store.findSwarmForThread(callerThreadId);
       const members = existing === null ? [] : yield* store.listMembers(existing.swarm.swarmId);
-      const limited = yield* limitedFor(members.map((m) => m.threadId));
+      const { providers, limited } = yield* limitedFor(
+        members.map((m) => m.threadId),
+        yield* pipelines.providers,
+      );
       return {
-        result: renderRoles(config, yield* pipelines.providers, limited, problems),
+        result: renderRoles(config, providers, limited, problems),
       };
     }
 
@@ -998,7 +1012,7 @@ const make = Effect.gen(function* () {
             member: target,
             currentInstanceId: targetShell.modelSelection.instanceId,
             escalate: input.escalate,
-            limited: yield* limitedFor([target.threadId]),
+            threadIds: [target.threadId],
           });
       const nextModelSelection = next.selection;
       const guidance = yield* switchGuidance(swarm, target, nextModelSelection, next.tier);
@@ -1177,8 +1191,10 @@ const make = Effect.gen(function* () {
         const resolution = resolveRole({
           config,
           role: role.name,
-          providers: liveProviders,
-          limited: yield* limitedFor(members.map((m) => m.threadId)),
+          ...(yield* limitedFor(
+            members.map((m) => m.threadId),
+            liveProviders,
+          )),
           escalate: input.escalate,
           ...(yield* reviewerAvoidance({
             roleName: role.name,
@@ -1569,33 +1585,30 @@ const make = Effect.gen(function* () {
     return post;
   });
 
-  /** On a usage limit: move the worker to another account and resume it, or tell the coordinator. */
+  /** On a usage limit: resume the worker on an eligible model, or tell the coordinator. */
   const failOver = Effect.fn("SwarmService.failOver")(function* (
     swarm: SwarmRow,
     member: SwarmMemberRow,
     shell: OrchestrationV2ThreadShell,
   ) {
     const members = yield* store.listMembers(swarm.swarmId);
-    // The account it just stopped on is out, with or without a reset time.
-    const limited = new Map(yield* limitedFor(members.map((m) => m.threadId)));
-    if (!limited.has(shell.modelSelection.instanceId)) {
-      limited.set(shell.modelSelection.instanceId, shell.usageLimitResetAt ?? "usage limit resets");
-    }
     const current = `${shell.modelSelection.instanceId}/${shell.modelSelection.model}`;
     const next = yield* pickModelFor({
       swarm,
       member,
       currentInstanceId: shell.modelSelection.instanceId,
-      limited,
+      threadIds: members.map((m) => m.threadId),
+      stopped: shell,
     }).pipe(Effect.result);
     if (
       next._tag === "Failure" ||
-      next.success.selection.instanceId === shell.modelSelection.instanceId
+      (next.success.selection.instanceId === shell.modelSelection.instanceId &&
+        next.success.selection.model === shell.modelSelection.model)
     ) {
       const reset = shell.usageLimitResetAt ? ` It resets at ${shell.usageLimitResetAt}.` : "";
       yield* notifyCoordinator(
         swarm,
-        `[stopped] @${member.name} hit its usage limit on ${current} and no other account can take its role right now.${reset}`,
+        `[stopped] @${member.name} hit its usage limit on ${current} and no other model can take its role right now.${reset}`,
       );
       return;
     }

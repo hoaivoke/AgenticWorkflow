@@ -202,34 +202,37 @@ describe("resolveRole", () => {
     expect(geminiResult.ok && geminiResult.selection.model).toBe("gemini-4-neon");
   });
 
-  it("applies family-scoped usage windows so exhausted Antigravity Claude does not block Gemini", () => {
-    const agMixed: ProviderSnapshot = {
-      ...antigravity,
-      models: [
-        ...antigravity.models,
-        { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
-      ],
-      usageWindows: [
-        { id: "gemini-weekly", label: "Gemini · Weekly", remainingPercent: 90 },
-        { id: "gemini-5h", label: "Gemini · 5-hour", remainingPercent: 64 },
-        {
-          id: "claude-gpt-weekly",
-          label: "Claude & GPT · Weekly",
-          remainingPercent: 0,
-          resetsAt: "2026-12-05T04:37:00.000Z",
-        },
-      ],
-    };
-    const providersMixed: ReadonlyArray<ProviderSnapshot> = [
-      { ...claude, usageRemainingPercent: 20 },
-      { ...codex, usageRemainingPercent: 30 },
-      agMixed,
-    ];
-    const result = resolveRole({ config, role: "builder", providers: providersMixed });
-    expect(result.ok && result.selection.instanceId).toBe("antigravity");
-    expect(result.ok && result.selection.model).toBe("gemini-4-neon");
-    expect(result.ok && result.notes.join(" ")).toContain("usage limit");
-  });
+  it.each(["claude-gpt-weekly", "3p-weekly", "weekly"])(
+    "keeps Gemini available when Antigravity Claude exhausts %s",
+    (id) => {
+      const agMixed: ProviderSnapshot = {
+        ...antigravity,
+        models: [
+          ...antigravity.models,
+          { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+        ],
+        usageWindows: [
+          { id: "gemini-weekly", label: "Gemini · Weekly", remainingPercent: 90 },
+          { id: "gemini-5h", label: "Gemini · 5-hour", remainingPercent: 64 },
+          {
+            id,
+            label: id === "weekly" ? "Claude and GPT models · Weekly" : "Weekly",
+            remainingPercent: 0,
+            resetsAt: "2026-12-05T04:37:00.000Z",
+          },
+        ],
+      };
+      const providersMixed: ReadonlyArray<ProviderSnapshot> = [
+        { ...claude, usageRemainingPercent: 20 },
+        { ...codex, usageRemainingPercent: 30 },
+        agMixed,
+      ];
+      const result = resolveRole({ config, role: "builder", providers: providersMixed });
+      expect(result.ok && result.selection.instanceId).toBe("antigravity");
+      expect(result.ok && result.selection.model).toBe("gemini-4-neon");
+      expect(result.ok && result.notes.join(" ")).toContain("usage limit");
+    },
+  );
 
   it("keeps explicit role candidate pins unless the pinned model is exhausted", () => {
     const providersWithUsage: ReadonlyArray<ProviderSnapshot> = [

@@ -14,6 +14,7 @@ import {
   BUILTIN_PIPELINES,
   BUILTIN_ROLES,
   CONFIG_DIR,
+  usageWindowScope,
   isValidPipelineSlug,
   loadPipelineConfig,
   matchSkillsForRole,
@@ -58,33 +59,22 @@ const isUsableProvider = (provider: ServerProvider) =>
   provider.status !== "disabled" &&
   provider.auth.status !== "unauthenticated";
 
-const isScopedUsageWindow = (window: {
-  readonly id: string;
-  readonly label: string;
-  readonly modelIds?: ReadonlyArray<string> | undefined;
-}): boolean => {
-  if (window.modelIds !== undefined) return true;
-  const idLower = window.id.toLowerCase();
-  if (
-    idLower.startsWith("gemini-") ||
-    idLower.startsWith("claude-gpt") ||
-    idLower.startsWith("3p-") ||
-    /^gemini\b/iu.test(window.label)
-  ) {
-    return true;
-  }
-  if (idLower.startsWith("seven_day_") && idLower !== "seven_day_overage_included") {
-    return true;
-  }
-  return false;
-};
-
-const toUsageWindows = (provider: ServerProvider, nowMs: number) => {
-  const active = (provider.usageLimits?.windows ?? []).filter((window) => {
+const activeUsageWindows = (provider: ServerProvider, nowMs: number) => {
+  const windows = provider.usageLimits?.windows ?? [];
+  // Seat-based Codex workspaces spend individual credits only past their plan windows.
+  const hasCodexPlanWindows =
+    provider.driver === "codex" &&
+    windows.some((window) => window.id === "primary" || window.id === "secondary");
+  return windows.filter((window) => {
+    if (hasCodexPlanWindows && window.id === "individual") return false;
     if (window.resetsAt === undefined) return true;
     const resetMs = Date.parse(window.resetsAt);
     return !Number.isFinite(resetMs) || resetMs > nowMs;
   });
+};
+
+export const toUsageWindows = (provider: ServerProvider, nowMs: number) => {
+  const active = activeUsageWindows(provider, nowMs);
   if (active.length === 0) return undefined;
   return active.map((window) => ({
     id: window.id,
@@ -92,10 +82,11 @@ const toUsageWindows = (provider: ServerProvider, nowMs: number) => {
     remainingPercent: Math.max(0, Math.min(100, 100 - window.usedPercent)),
     ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
     ...(window.modelIds !== undefined ? { modelIds: window.modelIds } : {}),
+    ...(window.providerIds !== undefined ? { providerIds: window.providerIds } : {}),
   }));
 };
 
-const toSnapshot = (provider: ServerProvider, nowMs: number): ProviderSnapshot => {
+export const toProviderSnapshot = (provider: ServerProvider, nowMs: number): ProviderSnapshot => {
   const usageWindows = toUsageWindows(provider, nowMs);
   return {
     instanceId: provider.instanceId,
@@ -129,16 +120,14 @@ const toLimitedProviders = (
 ): ReadonlyMap<string, string> => {
   const limited = new Map<string, string>();
   for (const provider of providers) {
-    const windows = (provider.usageLimits?.windows ?? []).filter(
-      (window) => !isScopedUsageWindow(window),
+    const windows = activeUsageWindows(provider, nowMs).filter(
+      (window) => usageWindowScope(window) === undefined,
     );
     let latestReset: string | undefined;
     let spent = false;
     for (const window of windows) {
       if (window.usedPercent < 100) continue;
       if (window.resetsAt !== undefined) {
-        const resetMs = Date.parse(window.resetsAt);
-        if (Number.isFinite(resetMs) && resetMs <= nowMs) continue;
         if (latestReset === undefined || window.resetsAt > latestReset) {
           latestReset = window.resetsAt;
         }
@@ -435,7 +424,7 @@ const make = Effect.gen(function* () {
       : Effect.gen(function* () {
           const [list, now] = yield* Effect.all([registry.getProviders, DateTime.now]);
           const nowMs = DateTime.toEpochMillis(now);
-          return list.map((provider) => toSnapshot(provider, nowMs));
+          return list.map((provider) => toProviderSnapshot(provider, nowMs));
         });
 
   const limitedProviders: PipelineServiceShape["limitedProviders"] =

@@ -6,6 +6,7 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ModelSelection as ModelSelectionType,
+  type OrchestrationV2ThreadShell,
   type ScheduledTaskUpsertSchedule,
 } from "@t3tools/contracts";
 import {
@@ -17,6 +18,7 @@ import {
   renderScheduledWorkerPrompt,
   resolveRole,
   selectedTier,
+  usageWindowScope,
   workerGuidance,
   type ModelFamily,
   type ProviderSnapshot,
@@ -43,40 +45,66 @@ const shellOf = Effect.fn("PmRouting.shellOf")(function* (threadId: string) {
     .pipe(Effect.mapError(unavailable(`Could not read thread ${threadId}.`)));
 });
 
-/**
- * Accounts currently out of usage: live 100%-spent provider windows from the registry merged with
- * accounts that any of `threadIds` stopped on with a usage limit that has not reset yet.
- */
+/** A worker can hit a bucket limit before the next registry refresh. Keep that limit local to
+ * this routing decision, including the just-stopped worker even if it has no reset time yet. */
 export const limitedAccountsFor = Effect.fn("PmRouting.limitedAccountsFor")(function* (
   threadIds: Iterable<string>,
+  providers: ReadonlyArray<ProviderSnapshot>,
+  stopped?: OrchestrationV2ThreadShell,
 ) {
   const pipelines = yield* PipelineService;
   const now = yield* DateTime.now;
-  const limited = new Map<string, string>(yield* pipelines.limitedProviders);
+  const limited = new Map(yield* pipelines.limitedProviders);
+  const accounts = new Map(providers.map((p) => [p.instanceId, p]));
   for (const threadId of threadIds) {
-    const shell = yield* shellOf(threadId).pipe(Effect.orElseSucceed(() => null));
+    const shell =
+      threadId === stopped?.id
+        ? stopped
+        : yield* shellOf(threadId).pipe(Effect.orElseSucceed(() => null));
     if (shell === null || shell.lastErrorClass !== "usage_limit") continue;
     const reset = shell.usageLimitResetAt;
-    if (reset === null || reset === undefined) continue;
-    const resetAt = DateTime.makeUnsafe(reset);
-    if (DateTime.isLessThanOrEqualTo(resetAt, now)) continue;
-    const instance = shell.modelSelection.instanceId;
-    const known = limited.get(instance);
-    const iso = DateTime.formatIso(resetAt);
+    const resetAt = reset == null ? undefined : DateTime.makeUnsafe(reset);
+    if (
+      shell !== stopped &&
+      (resetAt === undefined || DateTime.isLessThanOrEqualTo(resetAt, now))
+    ) {
+      continue;
+    }
+    const { instanceId, model } = shell.modelSelection;
+    const provider = accounts.get(instanceId);
+    const windows = provider?.usageWindows;
+    if (provider && windows?.some((window) => usageWindowScope(window)?.(model))) {
+      accounts.set(instanceId, {
+        ...provider,
+        usageWindows: windows.map((window) =>
+          usageWindowScope(window)?.(model)
+            ? { ...window, remainingPercent: 0, resetsAt: reset ?? window.resetsAt }
+            : window,
+        ),
+      });
+      continue;
+    }
+    const iso = resetAt === undefined ? "usage limit resets" : DateTime.formatIso(resetAt);
+    const known = limited.get(instanceId);
     if (known === undefined || known === "usage limit resets" || iso > known) {
-      limited.set(instance, iso);
+      limited.set(instanceId, iso);
     }
   }
-  return limited as ReadonlyMap<string, string>;
+  return { limited, providers: [...accounts.values()] };
 });
 
-/** The same, for the accounts this PM's workers stopped on. */
-const limitedAccounts = Effect.fn("PmRouting.limitedAccounts")(function* (pm: string) {
+const limitedAccounts = Effect.fn("PmRouting.limitedAccounts")(function* (
+  pm: string,
+  providers: ReadonlyArray<ProviderSnapshot>,
+) {
   const store = yield* PmStore;
   const workers = yield* store
     .listWorkers(pm)
     .pipe(Effect.mapError(unavailable("Could not list workers.")));
-  return yield* limitedAccountsFor(workers.map((worker) => worker.workerThreadId));
+  return yield* limitedAccountsFor(
+    workers.map((worker) => worker.workerThreadId),
+    providers,
+  );
 });
 
 const projectOf = Effect.fn("PmRouting.projectOf")(function* (pm: string) {
@@ -152,7 +180,7 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
     } satisfies RoutedWorker;
   }
 
-  const limited = yield* limitedAccounts(input.pm);
+  const available = yield* limitedAccounts(input.pm, providers);
   const avoidDrivers: Array<string> = [];
   const avoidFamilies: Array<ModelFamily> = [];
   for (const thread of input.avoidProviderOf ?? []) {
@@ -169,9 +197,8 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
   const resolution = resolveRole({
     config,
     role: role.name,
-    providers,
+    ...available,
     escalate: input.escalate,
-    limited,
     avoidDrivers,
     avoidFamilies,
   });
@@ -222,8 +249,7 @@ export const rolesText = Effect.fn("PmRouting.rolesText")(function* (pm: string)
   const pipelines = yield* PipelineService;
   const shell = yield* projectOf(pm);
   const { config, problems } = yield* pipelines.configFor(shell.projectId);
-  const providers = yield* pipelines.providers;
-  const limited = yield* limitedAccounts(pm);
+  const { providers, limited } = yield* limitedAccounts(pm, yield* pipelines.providers);
   return renderRoles(config, providers, limited, problems);
 });
 

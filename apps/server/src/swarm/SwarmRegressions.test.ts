@@ -380,6 +380,46 @@ describe("swarm coordinator tools", () => {
     }).pipe(Effect.provide(harness(world)));
   });
 
+  it.effect("resumes on Gemini after Antigravity Claude stops without a reset time", () => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, "thread:bucket-failover");
+    const account = PROVIDERS[0]!;
+    return Effect.gen(function* () {
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "w",
+        role: "builder",
+        brief: "Build.",
+      });
+      const service = yield* SwarmService.SwarmService;
+      const worker = ThreadId.make(yield* memberThread(coordId, "w"));
+      const selection = world.launches.at(-1)!.modelSelection;
+      expect(selection.model).toBe("claude-sonnet-5");
+      yield* service.syncMemberOnThreadShell({
+        ...shellFor(worker, { projectId: ProjectId.make(PROJECT), status: "failed" }),
+        modelSelection: selection,
+        lastErrorClass: "usage_limit",
+        usageLimitResetAt: null,
+      });
+      expect(messagesTo(world, worker).at(-1)?.text).toContain("antigravity/gemini-4-neon");
+    }).pipe(
+      Effect.provide(
+        harness(world, {
+          providers: [
+            {
+              ...account,
+              models: [...account.models, { slug: "claude-sonnet-5", name: "Claude Sonnet" }],
+              usageWindows: [
+                { id: "3p-5h", label: "Claude", remainingPercent: 90 },
+                { id: "gemini-5h", label: "Gemini", remainingPercent: 50 },
+              ],
+            },
+          ],
+        }),
+      ),
+    );
+  });
+
   it.effect("moves a worker that hit a usage limit to another account and resumes it", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:failover");

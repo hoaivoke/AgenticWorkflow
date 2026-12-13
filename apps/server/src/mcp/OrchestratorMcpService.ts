@@ -1,6 +1,7 @@
 import {
   CommandId,
   ProviderDriverKind,
+  ProviderInstanceId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -72,6 +73,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
+import { detectModelFamily, resolveRole } from "@t3tools/pipelines";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
@@ -127,6 +129,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as PipelineService from "../pipelines/PipelineService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -161,6 +164,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { capabilityUsage, pipelineRoleFor } from "./delegateRouting.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -1535,6 +1539,7 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
+  const pipelines = yield* Effect.serviceOption(PipelineService.PipelineService);
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -1881,6 +1886,66 @@ const make = Effect.gen(function* () {
       ),
     );
   };
+
+  const tryRouteTarget = Effect.fn("OrchestratorMcpService.tryRouteTarget")(function* (
+    parent: Pick<OrchestrationV2ThreadProjection, "thread">,
+    input: OrchestratorMcpDelegateTaskInput,
+    providers: ReadonlyArray<ServerProvider>,
+    cwd: string | undefined,
+  ) {
+    const { target, runtimeMode } = input;
+    if (
+      Option.isNone(pipelines) ||
+      target?.providerInstanceId !== undefined ||
+      target?.driverKind !== undefined ||
+      target?.model !== undefined
+    ) {
+      return undefined;
+    }
+
+    const { projectId, modelSelection } = parent.thread;
+    const { config } = yield* pipelines.value.configFor(projectId);
+    const role = pipelineRoleFor(config, input.role);
+    if (role === undefined) return undefined;
+    const adapters = yield* loadOrchestrationCapableInstanceIds();
+    const settings = yield* serverSettings.getSettings;
+    const nowMs = yield* Clock.currentTimeMillis;
+    const candidates = withWorkspaceModels(providers, cwd)
+      .filter(
+        (provider) =>
+          adapters.has(provider.instanceId) &&
+          resolveProjectProviderInstanceEnabled(settings, projectId, provider.instanceId) &&
+          (runtimeMode === undefined ||
+            runtimeMode === "inherit" ||
+            !provider.supportedRuntimeModes?.length ||
+            provider.supportedRuntimeModes.includes(runtimeMode)),
+      )
+      .map((provider) => PipelineService.toProviderSnapshot(provider, nowMs));
+    const driver = providers.find((p) => p.instanceId === modelSelection.instanceId)?.driver;
+    const family =
+      detectModelFamily(modelSelection.model) ??
+      detectModelFamily(driver ?? modelSelection.instanceId);
+    const resolution = resolveRole({
+      config,
+      role,
+      providers: candidates,
+      avoidDrivers: input.role === "review" && driver ? [driver] : [],
+      avoidFamilies: input.role === "review" && family ? [family] : [],
+    });
+    if (!resolution.ok) return undefined;
+    const { instanceId, model, options } = resolution.selection;
+    // Options alone replace the router's defaults, including an explicit empty list.
+    return yield* resolveTargetRechecking({
+      parent,
+      providers,
+      cwd,
+      target: {
+        providerInstanceId: ProviderInstanceId.make(instanceId),
+        model,
+        options: target?.options ?? (options.length > 0 ? options : undefined),
+      },
+    });
+  });
 
   /**
    * The user's top starred model on this instance, else their top visible model. With every model
@@ -3123,6 +3188,7 @@ const make = Effect.gen(function* () {
         cwd,
       );
       const inherited = parent?.thread.modelSelection;
+      const nowMs = yield* Clock.currentTimeMillis;
       const searchTerms =
         input.search?.normalize("NFD").toLowerCase().split(/\s+/).filter(Boolean) ?? [];
       return {
@@ -3160,6 +3226,11 @@ const make = Effect.gen(function* () {
               (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
               isFavorite(model),
           });
+          const usage = capabilityUsage(
+            provider,
+            listed.map((model) => model.slug),
+            nowMs,
+          );
           return {
             providerInstanceId: provider.instanceId,
             driverKind: provider.driver,
@@ -3180,6 +3251,7 @@ const make = Effect.gen(function* () {
             provider.supportedRuntimeModes.length === 0
               ? {}
               : { runtimeModes: [...provider.supportedRuntimeModes] }),
+            ...(usage.length > 0 ? { usage } : {}),
             canRunChildTask: constraints.length === 0,
             canRunCrossProviderChildTask: constraints.length === 0,
             constraints: [...constraints],
@@ -3247,14 +3319,23 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-      const target = yield* resolveTargetRechecking({
-        parent,
-        target: input.target,
-        providers,
-        cwd: yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-      });
+      const cwd = yield* parentWorkspaceCwd(parent);
+      const routed = isRetryOfAcceptedDelegation
+        ? undefined
+        : yield* tryRouteTarget(parent, input, providers, cwd).pipe(
+            Effect.catch(() => Effect.undefined),
+            Effect.catchDefect(() => Effect.undefined),
+          );
+      const target =
+        routed ??
+        (yield* resolveTargetRechecking({
+          parent,
+          target: input.target,
+          providers,
+          cwd,
+          skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
+          skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+        }));
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,

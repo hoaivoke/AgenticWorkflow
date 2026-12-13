@@ -66,6 +66,7 @@ import * as ServerConfig from "../config.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as PipelineService from "../pipelines/PipelineService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import { buildUnavailableProviderSnapshot } from "../provider/unavailableProviderSnapshot.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -2507,6 +2508,201 @@ describe("OrchestratorMcpService provider resolution", () => {
         Effect.scoped,
       ),
   );
+
+  describe("delegate_task routing", () => {
+    const peer = ProviderInstanceId.make("codex-work");
+    const driver = ProviderDriverKind.make("codex");
+    const parent = { instanceId: codexInstanceId, model: "gpt-6-sol" };
+    const gemini = {
+      instanceId: antigravityInstanceId,
+      model: "gemini-4-neon",
+      options: [{ id: "thought_level", value: "high" }],
+    };
+    const options = [{ id: "thought_level", value: "medium" }];
+    it.effect.each([
+      {
+        name: "picks the most remaining usage in the requested tier",
+        expected: { ...parent, instanceId: peer },
+      },
+      { name: "skips an exhausted account", peerUsed: 100, expected: gemini },
+      {
+        name: "keeps Gemini available when Antigravity third-party usage is exhausted",
+        geminiUsed: 3,
+        checkBuckets: true,
+        expected: gemini,
+      },
+      { name: "prefers another family for review", request: { role: "review" }, expected: gemini },
+      {
+        name: "honors an explicit model even with lower usage",
+        request: { target: { model: parent.model } },
+        expected: parent,
+      },
+      {
+        name: "keeps caller options on the routed model",
+        request: { target: { options } },
+        geminiUsed: 5,
+        expected: { ...gemini, options },
+      },
+      { name: "falls back to the parent on a routing error", configError: true, expected: parent },
+    ] as const)("$name", (scenario) =>
+      Effect.gen(function* () {
+        const checkedAt = "2026-09-13T00:00:00.000Z";
+        const codex = (instanceId: ProviderInstanceId, usedPercent: number): ServerProvider => ({
+          ...providerSnapshot({ instanceId, driver, model: parent.model }),
+          usageLimits: {
+            checkedAt,
+            windows: [
+              { id: "primary", kind: "session", label: "Session", usedPercent },
+              { id: "individual", kind: "other", label: "Credits", usedPercent: 100 },
+            ],
+          },
+        });
+        const providers: ServerProvider[] = [
+          codex(codexInstanceId, 80),
+          codex(peer, "peerUsed" in scenario ? scenario.peerUsed : 10),
+          {
+            ...providerSnapshot({
+              instanceId: antigravityInstanceId,
+              driver: ProviderDriverKind.make("antigravity"),
+            }),
+            models: ["claude-sonnet-5", "gemini-4-neon", "gemini-4-hydrogen"].map((slug) => ({
+              slug,
+              name: slug,
+              isCustom: false,
+              capabilities: {
+                optionDescriptors: [
+                  {
+                    id: "thought_level",
+                    type: "select",
+                    label: "Thinking",
+                    options: [
+                      { id: "medium", label: "Medium" },
+                      { id: "high", label: "High" },
+                    ],
+                  },
+                ],
+              },
+            })),
+            usageLimits: {
+              checkedAt,
+              windows: [
+                {
+                  id: "gemini-5h",
+                  kind: "session",
+                  label: "Gemini · 5-hour",
+                  usedPercent: "geminiUsed" in scenario ? scenario.geminiUsed : 40,
+                },
+                { id: "gemini-weekly", kind: "weekly", label: "Gemini · Weekly", usedPercent: 0 },
+                {
+                  id: "checkBuckets" in scenario ? "weekly" : "3p-weekly",
+                  kind: "weekly",
+                  label: "Claude and GPT models · Weekly",
+                  usedPercent: 100,
+                },
+              ],
+            },
+          },
+          {
+            ...providerSnapshot({
+              instanceId: ProviderInstanceId.make("claudeAgent"),
+              driver: ProviderDriverKind.make("claudeAgent"),
+              model: "claude-haiku-5",
+            }),
+            usageLimits: {
+              checkedAt,
+              windows: [{ id: "weekly", kind: "weekly", label: "Weekly", usedPercent: 0 }],
+            },
+          },
+        ];
+        const commands: OrchestrationV2ServerCommand[] = [];
+        const task = {
+          id: taskId,
+          threadId: parentThreadId,
+          origin: "app_owned",
+          childThreadId,
+          status: "running",
+          result: null,
+        };
+        const dependencies = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            hasReceipt: () => Effect.succeed(false),
+            assertProviderInstanceEnabled: () => Effect.void,
+            getThreadRecords: (id) =>
+              Effect.succeed(
+                id === parentThreadId
+                  ? parentProjection(commands.length ? [task] : [], parent)
+                  : childProjection,
+              ),
+            dispatch: (command) =>
+              Effect.sync(() => {
+                commands.push(command);
+                return {
+                  sequence: 1,
+                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
+                } as never;
+              }),
+          }),
+          ServerSettings.layerTest({
+            providerInstances: {
+              [peer]: { driver, enabled: true },
+              [antigravityInstanceId]: {
+                driver: ProviderDriverKind.make("antigravity"),
+                enabled: true,
+              },
+            },
+          }),
+          providerRegistryLayer(providers),
+          adapterRegistryLayer(providers.map((p) => p.instanceId)),
+          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
+          Layer.mock(SecretRequests.SecretRequests)({}),
+          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
+          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
+        );
+        const pipelines =
+          "configError" in scenario
+            ? Layer.mock(PipelineService.PipelineService)({
+                configFor: () => Effect.die("config unavailable"),
+              })
+            : PipelineService.layer;
+        const layer = layerOrchestratorService.pipe(
+          Layer.provideMerge(pipelines),
+          Layer.provide(dependencies),
+        );
+        yield* Effect.gen(function* () {
+          const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+          yield* service.delegateTask(scope, {
+            task: "Check the change.",
+            ...("request" in scenario ? scenario.request : {}),
+          });
+          const command = commands[0];
+          assert(command?.type === "delegated_task.request");
+          assert.deepEqual(command.modelSelection, scenario.expected);
+          if ("checkBuckets" in scenario) {
+            const pipeline = yield* PipelineService.PipelineService;
+            assert.equal((yield* pipeline.limitedProviders).size, 0);
+            const caps = yield* service.capabilities(scope);
+            assert.deepEqual(
+              caps.providers.find((p) => p.providerInstanceId === antigravityInstanceId)?.usage,
+              [
+                {
+                  window: "Gemini · 5-hour",
+                  remainingPercent: 97,
+                  models: ["gemini-4-neon", "gemini-4-hydrogen"],
+                },
+                {
+                  window: "Claude and GPT models · Weekly",
+                  remainingPercent: 0,
+                  models: ["claude-sonnet-5"],
+                },
+              ],
+            );
+          }
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+  });
 
   it.effect("driver-only delegation skips an instance the project turned off", () =>
     Effect.gen(function* () {

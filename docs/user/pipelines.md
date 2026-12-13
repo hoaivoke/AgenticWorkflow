@@ -81,10 +81,9 @@ can pause or delete them; the PM can do the same.
    names a provider (`claude`, `codex`, `antigravity`, or a specific account id such as
    `claude-work`) and model words (`opus`, `sol`, `gpt 6.1 sol`). The newest installed model whose
    id or name has all the words wins, so `opus` follows Anthropic's releases by itself.
-3. **Accounts.** A candidate is skipped when its account is off, not installed, signed out, or
-   has a worker of this PM stopped at a usage limit that has not reset yet. A candidate that names a
-   vendor tries each matching account. Within the preferred tier and candidate group, the router
-   favors accounts with more remaining quota for the selected model.
+3. **Accounts.** The router checks each enabled, installed and signed-in account for the vendor.
+   It skips models at their limit. Within the preferred tier and candidate group, it favors accounts
+   with more remaining quota for the selected model.
 4. **Fallback.** With nothing left in the tier, the router tries higher tiers (up to `maxTier`),
    then lower ones, and the result says so.
 5. **Independent review.** `avoid_provider_of` lists threads whose vendor to avoid, such as the
@@ -234,10 +233,10 @@ Role fields: `name`, `description`, `tier`, `maxTier`, `access`, `multimodal`, `
 - **The coordinator drives the stages.** Ordering, loops and approvals are rules in the pipeline's
   checklist, followed by the coordinator or PM model, not enforced by the server. The board shows
   where each stage stands from its workers' real states.
-- **Usage limits combine live windows and worker errors.** Accounts with a 100%-used account-wide
-  usage window, or that a worker stopped on, are skipped by tier routing. A swarm worker that hits
-  a limit resumes on another eligible account when one is available. Otherwise the coordinator
-  receives a stop notice.
+- **Usage limits combine live windows and worker errors.** An account-wide limit blocks all models.
+  A limit on one group leaves the others available. For example, a Swarm worker that runs out of
+  Claude quota on Antigravity can resume on Gemini on the same account. If no eligible model
+  remains, the coordinator receives a stop notice.
 - **Gates and app checks need a full-access thread**, because they run shell commands outside the
   agent's own approvals. Workers can run checks within their existing permissions and report any blocked checks.
 

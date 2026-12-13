@@ -26,6 +26,7 @@ export interface ProviderUsageWindow {
   readonly remainingPercent: number;
   readonly resetsAt?: string | undefined;
   readonly modelIds?: ReadonlyArray<string> | undefined;
+  readonly providerIds?: ReadonlyArray<string> | undefined;
 }
 
 /** One provider instance (an account), as the server sees it right now. */
@@ -171,28 +172,37 @@ export function pickEffort(choices: ReadonlyArray<string>, wanted: Effort): stri
 const isMultimodalHint = (candidate: Candidate) =>
   MULTIMODAL_HINTS.some((hint) => words(candidate.model).some((word) => word.includes(hint)));
 
-/** Whether a provider usage window applies to a specific model slug. */
-export function windowAppliesToModel(
-  window: Pick<ProviderUsageWindow, "id" | "label" | "modelIds">,
-  modelSlug: string,
-): boolean {
-  if (window.modelIds !== undefined) {
-    return window.modelIds.includes(modelSlug);
+/** An undefined scope means the window applies to the entire account. */
+export function usageWindowScope(
+  window: Pick<ProviderUsageWindow, "id" | "label" | "modelIds" | "providerIds">,
+): ((modelSlug: string) => boolean) | undefined {
+  const { modelIds, providerIds } = window;
+  if (modelIds !== undefined || providerIds !== undefined) {
+    return (slug) =>
+      (modelIds === undefined || modelIds.includes(slug)) &&
+      (providerIds === undefined || providerIds.includes(slug.split("/")[0] ?? ""));
   }
-  const idLower = window.id.toLowerCase();
-  const slugLower = modelSlug.toLowerCase();
-  if (idLower.startsWith("gemini-") || /^gemini\b/iu.test(window.label)) {
-    return slugLower.includes("gemini");
+  const id = window.id.toLowerCase();
+  if (id.startsWith("gemini-") || /^gemini\b/iu.test(window.label)) {
+    return (slug) => /gemini/iu.test(slug);
   }
-  if (idLower.startsWith("claude-gpt") || idLower.startsWith("3p-")) {
-    return slugLower.includes("claude") || slugLower.includes("gpt");
+  if (
+    id.startsWith("claude-gpt") ||
+    id.startsWith("3p-") ||
+    /^claude\s*(?:and|&|\/)\s*gpt\b/iu.test(window.label)
+  ) {
+    return (slug) => /claude|gpt/iu.test(slug);
   }
-  if (idLower.startsWith("seven_day_")) {
-    const scope = idLower.slice("seven_day_".length);
-    if (scope === "overage_included") return true;
-    return slugLower.replace(/[^a-z0-9]+/gu, "_").includes(scope);
+  if (id.startsWith("go_")) return (slug) => slug.startsWith("opencode-go/");
+  if (id.startsWith("seven_day_") && id !== "seven_day_overage_included") {
+    const scope = id.slice("seven_day_".length);
+    return (slug) =>
+      slug
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/gu, "_")
+        .includes(scope);
   }
-  return true;
+  return undefined;
 }
 
 export function remainingQuotaFor(
@@ -203,8 +213,8 @@ export function remainingQuotaFor(
   readonly exhaustedResetAt: string | undefined;
 } {
   if (provider.usageWindows !== undefined && provider.usageWindows.length > 0) {
-    const applicable = provider.usageWindows.filter((window) =>
-      windowAppliesToModel(window, modelSlug),
+    const applicable = provider.usageWindows.filter(
+      (window) => usageWindowScope(window)?.(modelSlug) ?? true,
     );
     if (applicable.length > 0) {
       let minRemaining = Infinity;

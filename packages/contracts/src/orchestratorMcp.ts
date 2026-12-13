@@ -734,6 +734,15 @@ export const OrchestratorMcpModelOption = Schema.Struct({
 });
 export type OrchestratorMcpModelOption = typeof OrchestratorMcpModelOption.Type;
 
+export const OrchestratorMcpProviderUsageWindow = Schema.Struct({
+  window: Schema.String,
+  remainingPercent: Schema.Number,
+  resetsAt: Schema.optional(Schema.String),
+  /** Listed model ids this bucket covers; omitted when the window applies to the whole account. */
+  models: Schema.optional(Schema.Array(Schema.String)),
+});
+export type OrchestratorMcpProviderUsageWindow = typeof OrchestratorMcpProviderUsageWindow.Type;
+
 export const OrchestratorMcpProviderCapability = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   driverKind: ProviderDriverKind,
@@ -751,6 +760,12 @@ export const OrchestratorMcpProviderCapability = Schema.Struct({
   /** Models left out of `models`: unlisted visible models, or matches past the cap with `search`. */
   omittedModels: Schema.optional(NonNegativeInt),
   runtimeModes: Schema.optional(Schema.Array(RuntimeMode)),
+  usage: Schema.optional(
+    Schema.Array(OrchestratorMcpProviderUsageWindow).annotate({
+      description:
+        "Tightest active quota window per usage bucket (whole account when `models` is omitted, else those listed models). Buckets at 0% are out until `resetsAt`.",
+    }),
+  ),
   canRunChildTask: Schema.Boolean,
   canRunCrossProviderChildTask: Schema.Boolean,
   constraints: Schema.Array(Schema.String),

@@ -256,6 +256,43 @@ describe("pm_worker_start with a role", () => {
     }).pipe(Effect.provide(harness(world)));
   });
 
+  it.effect("keeps Gemini available after a PM worker exhausts Antigravity Claude", () => {
+    const world = makeWorld();
+    const account: ProviderSnapshot = {
+      instanceId: "antigravity",
+      driver: "antigravity",
+      enabled: true,
+      models: [
+        { slug: "claude-sonnet-5", name: "Claude Sonnet" },
+        { slug: "gemini-4-neon", name: "Gemini Neon" },
+      ],
+      usageWindows: [
+        { id: "3p-weekly", label: "Claude and GPT models · Weekly", remainingPercent: 90 },
+        { id: "gemini-weekly", label: "Gemini · Weekly", remainingPercent: 50 },
+      ],
+    };
+    return Effect.gen(function* () {
+      const pm = yield* createPm(world);
+      const first = workerId(
+        yield* callAs(pm, "pm_worker_start", { title: "Build A", brief: "A.", role: "builder" }),
+      );
+      const shell = world.shells.get(first)!;
+      expect(shell.modelSelection.model).toBe("claude-sonnet-5");
+      world.shells.set(first, {
+        ...shell,
+        status: "failed",
+        lastErrorClass: "usage_limit",
+        usageLimitResetAt: "2099-01-01T00:00:00.000Z" as never,
+      });
+      const second = yield* callAs(pm, "pm_worker_start", {
+        title: "Build B",
+        brief: "B.",
+        role: "builder",
+      });
+      expect(second.result).toContain("antigravity/gemini-4-neon");
+    }).pipe(Effect.provide(harness(world, [], [account])));
+  });
+
   it.effect("skips providers reported as out of usage by live provider limits", () => {
     const world = makeWorld();
     const providersWithGemini: ReadonlyArray<ProviderSnapshot> = [
