@@ -1,9 +1,19 @@
 import { describe, expect, it } from "@effect/vitest";
+import { CommandId, MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Ref from "effect/Ref";
 
+import { OrchestrationEffectWorkerV2 } from "../orchestration-v2/EffectWorker.ts";
+import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import {
+  type CapturedTurn,
+  makeCapturingCodexAdapter,
+} from "../orchestration-v2/testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
 import {
   expandAgentSpacePrompt,
   isAgentSpaceCommand,
-  isStrictSwarmCoordinator,
   startsSwarmByDefault,
 } from "./AgentSpacePrompt.ts";
 
@@ -24,8 +34,8 @@ const firstUserTurn = {
 describe("expandAgentSpacePrompt", () => {
   it("wraps a first message in the coordinator brief when Swarm is the default", () => {
     const text = expandAgentSpacePrompt({ text: "Add dark mode", startsSwarm: true }) ?? "";
-    expect(text).toContain("read-only Swarm coordinator");
-    expect(text).toContain("sandboxed read-only");
+    expect(text).toContain("Swarm coordinator");
+    expect(text).not.toContain("read-only");
     expect(text).toContain('role: "builder"');
     expect(text).toContain('role: "reviewer"');
     expect(text.endsWith("Add dark mode")).toBe(true);
@@ -53,7 +63,11 @@ describe("expandAgentSpacePrompt", () => {
         startsSwarm: false,
       }) ?? "";
     expect(text).toContain('pipeline "scorched-earth"');
-    expect(text).toContain("Delegate all coding and review stages");
+    expect(text).not.toContain("read-only");
+    expect(text).toContain('role: "builder"');
+    expect(text).toContain('role: "reviewer"');
+    expect(text).toContain("without `fork`");
+    expect(text).toContain("acceptance criteria");
     expect(text.endsWith("verify the counters")).toBe(true);
   });
 
@@ -95,59 +109,58 @@ describe("startsSwarmByDefault", () => {
   });
 });
 
-describe("isStrictSwarmCoordinator", () => {
-  const baseThread = {
-    id: "thread-1",
-    createdBy: "user",
-    ...topLevel,
-  };
-  const baseInput = {
-    defaultMode: "swarm" as const,
-    isProjectManager: false,
-    thread: baseThread,
-    messages: [{ role: "user", createdBy: "user", text: "Build feature X" }],
-    currentMessage: { createdBy: "user", text: "Now review it" },
-  };
-
-  it("enforces read-only separation across all turns of a Swarm chat thread", () => {
-    expect(isStrictSwarmCoordinator(baseInput)).toBe(true);
-    // Worker wakeup turns inside the coordinator thread stay read-only too.
-    expect(
-      isStrictSwarmCoordinator({
-        ...baseInput,
-        currentMessage: { createdBy: "agent", text: "Worker reported done" },
-      }),
-    ).toBe(true);
-    // Explicit /swarm enables strict separation even when defaultMode is single.
-    expect(
-      isStrictSwarmCoordinator({
-        ...baseInput,
-        defaultMode: "single",
-        messages: [{ role: "user", createdBy: "user", text: "/swarm build feature X" }],
-      }),
-    ).toBe(true);
-  });
-
-  it("excludes workers, PMs, subagents, single-mode chats, and /solo opt-outs", () => {
-    expect(isStrictSwarmCoordinator({ ...baseInput, defaultMode: "single" })).toBe(false);
-    expect(isStrictSwarmCoordinator({ ...baseInput, isProjectManager: true })).toBe(false);
-    expect(
-      isStrictSwarmCoordinator({
-        ...baseInput,
-        thread: { ...baseThread, id: "swarm-worker-123", createdBy: "agent" },
-      }),
-    ).toBe(false);
-    expect(
-      isStrictSwarmCoordinator({
-        ...baseInput,
-        messages: [{ role: "user", createdBy: "user", text: "/solo fix typo" }],
-      }),
-    ).toBe(false);
-    expect(
-      isStrictSwarmCoordinator({
-        ...baseInput,
-        currentMessage: { createdBy: "user", text: "/solo fix typo" },
-      }),
-    ).toBe(false);
-  });
-});
+it.effect.each([
+  { type: "workspaceWrite", writableRoots: [], networkAccess: false },
+  { type: "readOnly", access: { type: "restricted", readableRoots: [] }, networkAccess: false },
+])("preserves the $type sandbox, approvals and plan mode on a Swarm turn", (sandboxPolicy) =>
+  Effect.gen(function* () {
+    const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "test" };
+    const threadId = ThreadId.make("swarm-policy");
+    const policy = { approvalPolicy: "on-request", sandboxPolicy };
+    const layer = ProviderReplayHarness.layerWithRegistry(
+      { name: "swarm-policy", runtimePolicyOverride: policy },
+      ProviderAdapterRegistry.layerSingle(
+        makeCapturingCodexAdapter(turns, { modelSelection, response: "Done" }),
+      ),
+      { runEffectWorker: false },
+    );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* OrchestratorV2;
+      const worker = yield* OrchestrationEffectWorkerV2;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project"),
+        title: "Swarm",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("start"),
+        threadId,
+        messageId: MessageId.make("message"),
+        text: "/swarm Plan a migration",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* worker.drain();
+      const [turn] = yield* Ref.get(turns);
+      expect(turn?.text).toContain("Swarm coordinator");
+      expect(turn?.runtimePolicy).toMatchObject({
+        ...policy,
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+      });
+    }).pipe(Effect.provide(layer));
+  }),
+);

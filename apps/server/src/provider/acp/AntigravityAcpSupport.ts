@@ -266,15 +266,6 @@ export function antigravityPermissionDisposition(
   policy: AcpRuntimePolicy,
   request: EffectAcpSchema.RequestPermissionRequest,
 ) {
-  // Read-only Swarm coordinators still call T3's own MCP server to delegate coding/review work.
-  if (
-    policy.allowOrchestrationMcp === true &&
-    policy.runtimeMode !== "approval-required" &&
-    (policy.approvalPolicy === undefined || policy.approvalPolicy === "never") &&
-    isAntigravityT3McpRequest(request)
-  ) {
-    return "allow";
-  }
   const disposition = acpPermissionDisposition(policy, request);
   if (disposition === "deny") return "deny";
   // T3 authorizes its own MCP server, so Auto and Auto-accept edits run it unasked, as Claude does.

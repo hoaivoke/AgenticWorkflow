@@ -305,6 +305,8 @@ describe("Swarm mode MCP toolkit & service", () => {
         // The blueprint speaks to a swarm coordinator, not a PM.
         expect(bound.result).toContain('`swarm` action "add"');
         expect(bound.result).not.toContain("pm_worker_start");
+        expect(bound.result).not.toContain("do yourself");
+        expect(bound.result).toContain("without `fork`");
 
         const snapshot = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
         expect(snapshot?.pipeline?.name).toBe("feature");

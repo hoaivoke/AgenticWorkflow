@@ -84,10 +84,10 @@ export function renderPipeline(
           "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",
         ]
       : [
-          `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
-          trimRule,
-          'For each stage you run, add its workers with `swarm` action "add" and `role` set to the stage\'s role; put the stage goal, why it matters, artifact paths and the task card in the brief. Writers in parallel get `workspace: "worktree"`.',
-          'For gatekeeper stages, call `swarm` action "gates" (or `pm_verify_app` for an app) yourself instead of adding a worker.',
+          `Use ${RUNS_DIR}/<short-run-name>/ under the project root. Have a writer create it, share the absolute path with workers that need it and keep ${RUNS_DIR}/ out of git.`,
+          "Skip or merge unnecessary stages and explain why. Keep every gatekeeper and approval stage. Delegate all coding and reviews.",
+          'Use `swarm` action "add" with the stage role. Give each worker only its task, relevant artifacts and acceptance criteria. Start fresh reviewers and verifiers without `fork`. Parallel writers get `workspace: "worktree"`.',
+          'For gatekeeper stages, run `swarm` action "gates" or `pm_verify_app` when permitted. Report blocked checks.',
           "Usage limits are handled for you: a worker that hits one is moved to another account and resumed, and you are told only if none is left.",
           loopRule,
           "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",

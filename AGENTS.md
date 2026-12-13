@@ -99,7 +99,7 @@ See [00_development.md](docs/operations/00_development.md) for setup, ports, see
 ## Fork releases
 
 - After verifying code updates in this repository, always commit your changes on `pm` and push to `origin/pm` to queue a new `Fork Mac release` build on GitHub Actions (`.github/workflows/fork-mac-release.yml`), and include the workflow run URL in your reply.
-- If you are running as a read-only Swarm coordinator, instruct the coding worker to commit, push to `origin/pm` to queue the release after checks pass, and report the GitHub Actions run URL.
+- As a Swarm coordinator, instruct the coding worker to commit, push to `origin/pm` to queue the release after checks pass, and report the GitHub Actions run URL.
 
 ## Documentation
 

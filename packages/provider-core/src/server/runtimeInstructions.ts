@@ -6,7 +6,7 @@ import type { AgentFeedbackMode } from "@t3tools/contracts";
 
 import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
 
-export const REPO_LESSONS_RELATIVE_PATH = ".t3/lessons.md";
+const REPO_LESSONS_RELATIVE_PATH = ".t3/lessons.md";
 
 const REPO_LESSONS_INSTRUCTIONS =
   "Whenever the user corrects you on a repo-specific preference, convention, command, or mistake, record a concise 'Next time: ...' bullet in `.t3/lessons.md` at the repository root (create it if needed; update or deduplicate existing bullets instead of repeating).";
@@ -24,8 +24,8 @@ Link each PR you create, take over, or push to: link_pull_request, or link_pull_
 If available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.
 </pull_request_linking>`;
 
-export const AUTO_QUEUE_RELEASE_INSTRUCTIONS =
-  "<release_policy>\nAfter verifying code updates in this project, always commit and push (or trigger the project's release workflow) to queue a new release build, and share the resulting build or release URL. If you are running as a read-only coordinator, instruct the coding worker to commit, push, and queue the release after checks pass.\n</release_policy>";
+const AUTO_QUEUE_RELEASE_INSTRUCTIONS =
+  "<release_policy>\nAfter verifying code updates in this project, always commit and push (or trigger the project's release workflow) to queue a new release build, and share the resulting build or release URL. If you coordinate a Swarm or are a read-only coordinator, have the coding worker handle those steps after checks pass.\n</release_policy>";
 
 export function buildReleasePolicyInstructions(
   runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "autoQueueReleaseOnCodeUpdate"> | undefined,

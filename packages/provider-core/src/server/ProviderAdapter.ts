@@ -73,8 +73,6 @@ export const ProviderAdapterV2RuntimePolicy = Schema.Struct({
    * it; adapters use it to refuse native mode choices a user makes beside T3 Code's own.
    */
   maxRuntimeMode: Schema.optional(RuntimeMode),
-  /** When true alongside a read-only sandbox, T3 Swarm/orchestration MCP tools remain allowed. */
-  allowOrchestrationMcp: Schema.optional(Schema.Boolean),
   /** When true, instructs agents to commit/push or trigger the project's release workflow after code updates. */
   autoQueueReleaseOnCodeUpdate: Schema.optional(Schema.Boolean),
   workspace: Schema.optional(ProviderAdapterV2RuntimeWorkspace),
