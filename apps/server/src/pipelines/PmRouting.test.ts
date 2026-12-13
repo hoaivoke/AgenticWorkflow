@@ -89,11 +89,15 @@ const layerScheduler = Layer.mock(OrchestratorMcpService.OrchestratorMcpService)
         }),
 });
 
-const harness = (world: PmWorld, files: PipelineService.TestFiles = []) =>
+const harness = (
+  world: PmWorld,
+  files: PipelineService.TestFiles = [],
+  providers: ReadonlyArray<ProviderSnapshot> = PROVIDERS,
+) =>
   McpToolAccess.HandlersLayer.layer(PmMcpHandlers.layer).pipe(
     Layer.provideMerge(layerPmRemoteHere),
     Layer.provideMerge(layerPm(world)),
-    Layer.provideMerge(PipelineService.layerTest({ providers: PROVIDERS, files })),
+    Layer.provideMerge(PipelineService.layerTest({ providers, files })),
     Layer.provideMerge(layerScheduler),
     Layer.provideMerge(SqlitePersistence.layerMemory),
   );
@@ -191,6 +195,39 @@ describe("pm_worker_start with a role", () => {
       expect(retry.result).toContain("frontier tier");
     }).pipe(Effect.provide(harness(world)));
   });
+
+  it.effect(
+    "sends a reviewer to another model family, not the same family on another vendor",
+    () => {
+      const world = makeWorld();
+      const antigravity: ProviderSnapshot = {
+        instanceId: "antigravity",
+        driver: "antigravity",
+        enabled: true,
+        models: [
+          { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+          { slug: "gemini-4-neon", name: "Gemini 4 Neon" },
+        ],
+      };
+      return Effect.gen(function* () {
+        const pm = yield* createPm(world);
+        const builder = workerId(
+          yield* callAs(pm, "pm_worker_start", {
+            title: "Build it",
+            brief: "Build.",
+            role: "builder",
+          }),
+        );
+        const review = yield* callAs(pm, "pm_worker_start", {
+          title: "Review it",
+          brief: "Review the diff.",
+          role: "reviewer",
+          avoid_provider_of: [builder],
+        });
+        expect(review.result).toContain("Role reviewer on codex/gpt-6.2-sol");
+      }).pipe(Effect.provide(harness(world, [], [...PROVIDERS, antigravity])));
+    },
+  );
 
   it.effect("moves to another account when a worker hit its usage limit", () => {
     const world = makeWorld();

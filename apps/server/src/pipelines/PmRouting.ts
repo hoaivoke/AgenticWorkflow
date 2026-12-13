@@ -18,6 +18,7 @@ import {
   resolveRole,
   selectedTier,
   workerGuidance,
+  type ModelFamily,
   type ProviderSnapshot,
 } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
@@ -153,11 +154,16 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
 
   const limited = yield* limitedAccounts(input.pm);
   const avoidDrivers: Array<string> = [];
+  const avoidFamilies: Array<ModelFamily> = [];
   for (const thread of input.avoidProviderOf ?? []) {
     const shell = yield* shellOf(thread).pipe(Effect.orElseSucceed(() => null));
     if (shell === null) continue;
     const driver = driverOf(providers, shell.modelSelection.instanceId);
     if (driver !== undefined) avoidDrivers.push(driver);
+    const family =
+      detectModelFamily(shell.modelSelection.model) ??
+      detectModelFamily(driver ?? shell.modelSelection.instanceId);
+    if (family !== null) avoidFamilies.push(family);
   }
 
   const resolution = resolveRole({
@@ -167,6 +173,7 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
     escalate: input.escalate,
     limited,
     avoidDrivers,
+    avoidFamilies,
   });
   if (!resolution.ok) {
     return yield* invalid(

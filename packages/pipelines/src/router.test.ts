@@ -262,6 +262,79 @@ describe("resolveRole", () => {
     expect(result.ok && result.selection.instanceId).toBe("claude-work");
   });
 
+  it("spreads an alias over every account of its driver, but keeps a named account pinned", () => {
+    const codexSecond: ProviderSnapshot = { ...codex, instanceId: "codex-work" };
+    const agSecond: ProviderSnapshot = { ...antigravity, instanceId: "antigravity-2" };
+    const result = resolveRole({
+      config,
+      role: "builder",
+      providers: [
+        { ...codex, usageRemainingPercent: 0 },
+        { ...codexSecond, usageRemainingPercent: 90 },
+      ],
+    });
+    expect(result.ok && result.selection.instanceId).toBe("codex-work");
+
+    const triage = resolveRole({
+      config,
+      role: "triage",
+      providers: [
+        { ...antigravity, usageRemainingPercent: 0 },
+        { ...agSecond, usageRemainingPercent: 90 },
+      ],
+    });
+    expect(triage.ok && triage.selection.instanceId).toBe("antigravity-2");
+
+    // A candidate naming one account stays pinned to it.
+    const { config: pinned } = loadPipelineConfig([
+      { path: "tiers.yaml", text: "mid:\n  - provider: codex-work\n    model: sol\n" },
+      {
+        path: "roles/pinned.yaml",
+        text: "tier: mid\ndescription: pinned\ninstructions: Build.\ncandidates:\n  - provider: codex-work\n    model: astra\n",
+      },
+    ]);
+    const providers = [
+      { ...codex, usageRemainingPercent: 95 },
+      { ...codexSecond, usageRemainingPercent: 10 },
+    ];
+    const tier = resolveRole({ config: pinned, role: "builder", providers });
+    expect(tier.ok && tier.selection.instanceId).toBe("codex-work");
+    const role = resolveRole({ config: pinned, role: "pinned", providers });
+    expect(role.ok && role.selection).toMatchObject({
+      instanceId: "codex-work",
+      model: "gpt-6.2-astra",
+    });
+  });
+
+  it("prefers a reviewer from another model family, even through the same vendor", () => {
+    const agWithClaude: ProviderSnapshot = {
+      ...antigravity,
+      models: [
+        ...antigravity.models,
+        { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+      ],
+    };
+    const result = resolveRole({
+      config,
+      role: "reviewer",
+      providers: [claude, agWithClaude],
+      avoidDrivers: ["claudeAgent"],
+      avoidFamilies: ["claude"],
+    });
+    expect(result.ok && result.selection.model).toBe("gemini-4-neon");
+    expect(result.ok && result.notes).toEqual([]);
+
+    const onlyClaude = resolveRole({
+      config,
+      role: "reviewer",
+      providers: [claude, { ...agWithClaude, models: [agWithClaude.models[3]!] }],
+      avoidDrivers: ["claudeAgent"],
+      avoidFamilies: ["claude"],
+    });
+    expect(onlyClaude.ok && onlyClaude.selection.model).toBe("claude-sonnet-5-5-high");
+    expect(onlyClaude.ok && onlyClaude.notes.join(" ")).toContain("Same model family");
+  });
+
   it("picks another vendor for independent review, at the same tier", () => {
     const result = resolveRole({
       config,

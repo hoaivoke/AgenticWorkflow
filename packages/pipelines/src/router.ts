@@ -1,9 +1,11 @@
+import { detectModelFamily } from "./builtin/skills.ts";
 import { MULTIMODAL_HINTS, PROVIDER_ALIASES } from "./builtin/tiers.ts";
 import {
   EFFORT_ORDER,
   TIER_ORDER,
   type Candidate,
   type Effort,
+  type ModelFamily,
   type PipelineConfig,
   type Role,
   type Tier,
@@ -54,6 +56,11 @@ export interface ResolveInput {
   readonly limited?: ReadonlyMap<string, string> | undefined;
   /** Driver kinds to avoid for an independent second opinion (the builder's vendor, say). */
   readonly avoidDrivers?: ReadonlyArray<string> | undefined;
+  /**
+   * Model families (`detectModelFamily`) to avoid for an independent second opinion. Ranks above
+   * `avoidDrivers`: Antigravity-hosted Claude is still Claude.
+   */
+  readonly avoidFamilies?: ReadonlyArray<ModelFamily> | undefined;
 }
 
 export interface ResolvedSelection {
@@ -118,18 +125,34 @@ export function matchModel(
   return [...matches].sort((a, b) => compareVersionsDesc(a.slug, b.slug))[0];
 }
 
-/** Provider instances a candidate's `provider` names: an instance id, or a driver kind or alias. */
+/**
+ * Provider instances a candidate's `provider` names. An alias word (`codex`, `claude`, ...) means
+ * every account of that driver, even when the default account's instance id is the same word;
+ * any other name pins the instance with that id, else matches a driver kind.
+ */
 export function matchProviders(
   providers: ReadonlyArray<ProviderSnapshot>,
   wanted: string,
 ): ReadonlyArray<ProviderSnapshot> {
-  const byInstance = providers.filter((provider) => provider.instanceId === wanted);
-  if (byInstance.length > 0) return byInstance;
-  const drivers = new Set(
-    (PROVIDER_ALIASES[wanted.toLowerCase()] ?? [wanted]).map((driver) => driver.toLowerCase()),
-  );
-  return providers.filter((provider) => drivers.has(provider.driver.toLowerCase()));
+  const aliasDrivers = PROVIDER_ALIASES[wanted.toLowerCase()];
+  if (aliasDrivers === undefined) {
+    const byInstance = providers.filter((provider) => provider.instanceId === wanted);
+    if (byInstance.length > 0) return byInstance;
+  }
+  const drivers = new Set((aliasDrivers ?? [wanted]).map((driver) => driver.toLowerCase()));
+  const byDriver = providers.filter((provider) => drivers.has(provider.driver.toLowerCase()));
+  // The account named like the alias stays first, so it still wins ties on unknown usage.
+  return [
+    ...byDriver.filter((provider) => provider.instanceId === wanted),
+    ...byDriver.filter((provider) => provider.instanceId !== wanted),
+  ];
 }
+
+/** The model family an option belongs to: by model id or name, else by the account's driver. */
+const familyOf = (provider: ProviderSnapshot, model: ProviderModelInfo) =>
+  detectModelFamily(model.slug) ??
+  detectModelFamily(model.name) ??
+  detectModelFamily(provider.driver);
 
 /** The effort choice closest to `wanted` that the model offers, preferring one step lower. */
 export function pickEffort(choices: ReadonlyArray<string>, wanted: Effort): string | undefined {
@@ -258,8 +281,9 @@ const tierWalk = (role: Role, escalate: number): ReadonlyArray<Tier> => {
 
 /**
  * Pick the model for a worker in `role`. Walks the role's own candidates, then its tier's,
- * across every signed-in account; skips accounts at their usage limit; prefers a vendor other
- * than `avoidDrivers`, but takes the same vendor rather than nothing.
+ * across every signed-in account; skips accounts at their usage limit; prefers a model family
+ * other than `avoidFamilies`, then a vendor other than `avoidDrivers`, but takes the same family
+ * or vendor rather than nothing.
  */
 export function resolveRole(input: ResolveInput): Resolution {
   const role = input.config.roles.get(input.role);
@@ -272,6 +296,7 @@ export function resolveRole(input: ResolveInput): Resolution {
   }
   const escalate = input.escalate ?? 0;
   const avoid = new Set((input.avoidDrivers ?? []).map((driver) => driver.toLowerCase()));
+  const avoidFamilies = new Set<ModelFamily>(input.avoidFamilies ?? []);
   const tried: Array<string> = [];
 
   type Option = {
@@ -350,13 +375,18 @@ export function resolveRole(input: ResolveInput): Resolution {
     };
   }
 
-  // A second vendor is worth having, but not at the cost of a weaker tier.
+  // A second family or vendor is worth having, but not at the cost of a weaker tier.
   const bestTier = options[0]!.tier;
   const bestTierOptions = options.filter((option) => option.tier === bestTier);
-  const nonAvoided = bestTierOptions.filter(
+  const otherFamily = bestTierOptions.filter((option) => {
+    const family = familyOf(option.provider, option.model);
+    return family === null || !avoidFamilies.has(family);
+  });
+  const familyPool = otherFamily.length > 0 ? otherFamily : bestTierOptions;
+  const nonAvoided = familyPool.filter(
     (option) => !avoid.has(option.provider.driver.toLowerCase()),
   );
-  const pool = nonAvoided.length > 0 ? nonAvoided : bestTierOptions;
+  const pool = nonAvoided.length > 0 ? nonAvoided : familyPool;
   const rolePinnedPool = pool.filter((option) => option.isRoleCandidate);
   const selectionPool = rolePinnedPool.length > 0 ? rolePinnedPool : pool;
 
@@ -387,7 +417,12 @@ export function resolveRole(input: ResolveInput): Resolution {
         : `Ran on the ${chosen.tier} tier, below the ${target} tier this role wants, because nothing at or above it was available.`,
     );
   }
-  if (preferred === undefined && avoid.size > 0) {
+  const chosenFamily = familyOf(chosen.provider, chosen.model);
+  if (chosenFamily !== null && avoidFamilies.has(chosenFamily)) {
+    notes.push(
+      `Same model family as the work it checks (${chosenFamily}): no other family has quota at this tier, so it is a fresh session rather than a second family.`,
+    );
+  } else if (preferred === undefined && avoid.size > 0 && avoidFamilies.size === 0) {
     notes.push(
       `Same vendor as the work it checks (${chosen.provider.driver}): no other vendor's account is available, so it is a fresh session rather than a second vendor.`,
     );
