@@ -16,6 +16,8 @@ import {
   renderRoles,
   renderScheduledWorkerPrompt,
   resolveRole,
+  selectedTier,
+  workerGuidance,
   type ProviderSnapshot,
 } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
@@ -84,7 +86,8 @@ const projectOf = Effect.fn("PmRouting.projectOf")(function* (pm: string) {
 
 export interface RouteWorkerInput {
   readonly pm: string;
-  readonly role: string;
+  readonly role?: string | undefined;
+  readonly pipeline?: string | undefined;
   readonly escalate?: number | undefined;
   /** Threads whose vendor this worker should not share (the work it reviews). */
   readonly avoidProviderOf?: ReadonlyArray<string> | undefined;
@@ -105,6 +108,16 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
   const pipelines = yield* PipelineService;
   const pmShell = yield* projectOf(input.pm);
   const { config, problems, root } = yield* pipelines.configFor(pmShell.projectId);
+  const providers = yield* pipelines.providers;
+  if (input.role === undefined) {
+    if (input.pipeline !== undefined) return yield* invalid("Pass a stage role with pipeline.");
+    const modelSelection = input.modelSelection ?? pmShell.modelSelection;
+    return {
+      modelSelection,
+      preamble: workerGuidance(selectedTier(config, providers, modelSelection, "mid"), false),
+      summary: "",
+    } satisfies RoutedWorker;
+  }
   const role = config.roles.get(input.role);
   if (role === undefined) {
     return yield* invalid(
@@ -113,21 +126,31 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
   }
   const problemNote = problems.length === 0 ? "" : ` Ignored config: ${problems.join(" ")}`;
 
+  if (input.pipeline !== undefined && !config.pipelines.has(input.pipeline)) {
+    return yield* invalid(`Unknown pipeline "${input.pipeline}".`);
+  }
+  const preamble = Effect.fn("PmRouting.preamble")(function* (
+    selection: ModelSelectionType,
+    tier: typeof role.tier,
+  ) {
+    const modelFamily =
+      detectModelFamily(selection.model) ??
+      detectModelFamily(driverOf(providers, selection.instanceId) ?? selection.instanceId);
+    const harness = yield* pipelines.resolveHarness(role, root, {
+      skillCatalog: config.skills,
+      modelFamily,
+    });
+    return renderRoleBrief(role, tier, harness, input.pipeline !== undefined);
+  });
   if (input.modelSelection !== undefined) {
-    const modelFamily = detectModelFamily(
-      `${input.modelSelection.instanceId} ${input.modelSelection.model}`,
-    );
-    const harness = yield* pipelines
-      .resolveHarness(role, root, { skillCatalog: config.skills, modelFamily })
-      .pipe(Effect.orElseSucceed(() => undefined));
+    const tier = selectedTier(config, providers, input.modelSelection, role.tier);
     return {
       modelSelection: input.modelSelection,
-      preamble: renderRoleBrief(role, role.tier, harness),
+      preamble: yield* preamble(input.modelSelection, tier),
       summary: `Role ${role.name} on ${input.modelSelection.instanceId}/${input.modelSelection.model}, the model you chose.${problemNote}`,
     } satisfies RoutedWorker;
   }
 
-  const providers = yield* pipelines.providers;
   const limited = yield* limitedAccounts(input.pm);
   const avoidDrivers: Array<string> = [];
   for (const thread of input.avoidProviderOf ?? []) {
@@ -151,10 +174,6 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
     );
   }
   const selection = resolution.selection;
-  const modelFamily = detectModelFamily(`${selection.driver} ${selection.model}`);
-  const harness = yield* pipelines
-    .resolveHarness(resolution.role, root, { skillCatalog: config.skills, modelFamily })
-    .pipe(Effect.orElseSucceed(() => undefined));
   const modelSelection = decodeSelection({
     instanceId: ProviderInstanceId.make(selection.instanceId),
     model: selection.model,
@@ -165,7 +184,7 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
     .join(", ");
   return {
     modelSelection,
-    preamble: renderRoleBrief(resolution.role, resolution.tier, harness),
+    preamble: yield* preamble(modelSelection, resolution.tier),
     summary: `Role ${role.name} on ${selection.instanceId}/${selection.model}${effort === "" ? "" : ` (${effort})`}, ${resolution.tier} tier.${resolution.notes.length === 0 ? "" : ` ${resolution.notes.join(" ")}`}${problemNote}`,
   } satisfies RoutedWorker;
 });
@@ -247,6 +266,7 @@ export interface ScheduleWorkerInput {
   /** What `pm_worker_start` gets on each run, minus the schedule. */
   readonly startArguments: Readonly<Record<string, unknown>> & {
     readonly role?: string | undefined;
+    readonly pipeline?: string | undefined;
   };
   readonly schedule: ScheduledTaskUpsertSchedule;
   readonly enabled?: boolean | undefined;
@@ -269,11 +289,14 @@ const scheduleFailureCode = (code: string) =>
 export const scheduleWorker = Effect.fn("PmRouting.scheduleWorker")(function* (
   input: ScheduleWorkerInput,
 ) {
-  const role = input.startArguments.role;
-  if (role !== undefined) {
+  const { role, pipeline } = input.startArguments;
+  if (role !== undefined || pipeline !== undefined) {
     const pipelines = yield* PipelineService;
     const shell = yield* projectOf(input.pm);
     const { config } = yield* pipelines.configFor(shell.projectId);
+    if (role === undefined) return yield* invalid("Pass a stage role with pipeline.");
+    if (pipeline !== undefined && !config.pipelines.has(pipeline))
+      return yield* invalid(`Unknown pipeline "${pipeline}".`);
     if (!config.roles.has(role)) {
       return yield* invalid(
         `There is no role "${role}". Roles: ${[...config.roles.keys()].join(", ")}.`,

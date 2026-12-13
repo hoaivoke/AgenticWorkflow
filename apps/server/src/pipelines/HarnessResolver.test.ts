@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
-import { resolveHarnessInputs, resolveRoleHarness } from "./HarnessResolver.ts";
+import { resolveRoleHarness } from "./HarnessResolver.ts";
 
 const makeTestFs = (
   files: Readonly<Record<string, string>>,
@@ -14,10 +14,7 @@ const makeTestFs = (
 ) =>
   Layer.mergeAll(
     FileSystem.layerNoop({
-      readFileString: (filePath) =>
-        filePath in files
-          ? Effect.succeed(files[filePath]!)
-          : Effect.fail(new Error(`ENOENT: ${filePath}`) as never),
+      exists: (filePath) => Effect.succeed(filePath in files),
       readDirectory: (dirPath) =>
         dirPath.endsWith("/.gemini/config/plugins")
           ? Effect.succeed([...pluginDirs])
@@ -29,7 +26,7 @@ const makeTestFs = (
 
 describe("resolveRoleHarness", () => {
   it.effect(
-    "loads workspace skills (stripping frontmatter) and contextFiles while rejecting path escapes",
+    "references workspace files without reading bodies, duplicating AGENTS.md or allowing path escapes",
     () => {
       const role: Role = {
         name: "ui-review",
@@ -37,9 +34,10 @@ describe("resolveRoleHarness", () => {
         tier: "mid",
         instructions: "Review UI accessibility and polish.",
         skills: ["ui-review", "../escape.md"],
-        contextFiles: ["AGENTS.md", "../outside.txt"],
+        contextFiles: ["AGENTS.md", "../outside.txt", "docs/ui.md"],
       };
       const layer = makeTestFs({
+        "/repo/docs/ui.md": "Design rules",
         "/repo/AGENTS.md": "Use strict TypeScript.",
         "/outside.txt": "SECRET",
         "/repo/.pipelines/skills/ui-review/SKILL.md":
@@ -49,11 +47,9 @@ describe("resolveRoleHarness", () => {
 
       return Effect.gen(function* () {
         const resolved = yield* resolveRoleHarness({ role, workspaceRoot: "/repo" });
-        expect(resolved.contextFiles).toEqual([
-          { path: "AGENTS.md", content: "Use strict TypeScript." },
-        ]);
+        expect(resolved.contextFiles).toEqual(["docs/ui.md"]);
         expect(resolved.skills).toEqual([
-          { name: "ui-review", content: "Check keyboard navigation and contrast." },
+          { name: "ui-review", path: ".pipelines/skills/ui-review/SKILL.md" },
         ]);
       }).pipe(Effect.provide(layer));
     },
@@ -72,11 +68,11 @@ describe("resolveRoleHarness", () => {
     }).pipe(Effect.provide(makeTestFs({})));
   });
 
-  it.effect("falls back to built-in catalog instructions and appends model-family guidance", () => {
+  it.effect("prefers disk references and lists applicable catalog-only skills by name", () => {
     const { config } = loadPipelineConfig([]);
     const role = config.roles.get("ui-builder")!;
     const layer = makeTestFs({
-      // A disk skill wins over the catalog instructions, but still gets family guidance.
+      // A disk skill wins over the catalog instructions, without reading either body.
       "/repo/.agents/skills/a11y-debugging/SKILL.md": "Project a11y rules.",
     });
     return Effect.gen(function* () {
@@ -86,28 +82,10 @@ describe("resolveRoleHarness", () => {
         skillCatalog: config.skills,
         modelFamily: "gemini",
       });
-      expect(resolved.modelFamily).toBe("gemini");
-      expect(resolved.matchedSkills).toContain("gemini-frontend-design");
-      const byName = new Map(resolved.skills?.map((skill) => [skill.name, skill.content]));
-      expect(byName.get("modern-web-guidance")).toContain("Use semantic HTML elements");
-      expect(byName.get("modern-web-guidance")).toContain(
-        "Model-family guidance (gemini): Use real semantic landmarks",
-      );
-      expect(byName.get("a11y-debugging")).toMatch(
-        /^Project a11y rules\.\n\nModel-family guidance \(gemini\): Inspect the rendered/,
-      );
-      expect(byName.get("gemini-frontend-design")).toContain("typographic hierarchy");
-
-      const unknownFamily = yield* resolveHarnessInputs({
-        skillRequests: ["tdd-verification", "not-a-skill"],
-        contextRequests: [],
-        workspaceRoot: "/repo",
-        skillCatalog: config.skills,
-        modelFamily: null,
-      });
-      expect(unknownFamily.modelFamily).toBeUndefined();
-      expect(unknownFamily.skills?.map((skill) => skill.name)).toEqual(["tdd-verification"]);
-      expect(unknownFamily.skills?.[0]?.content).not.toContain("Model-family guidance");
+      expect(resolved.skills).toContainEqual({ name: "gemini-frontend-design" });
+      expect(resolved.skills?.filter((skill) => skill.name === "a11y-debugging")).toEqual([
+        { name: "a11y-debugging", path: ".agents/skills/a11y-debugging/SKILL.md" },
+      ]);
     }).pipe(Effect.provide(layer));
   });
 });

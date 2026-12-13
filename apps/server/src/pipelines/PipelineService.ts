@@ -16,6 +16,7 @@ import {
   CONFIG_DIR,
   isValidPipelineSlug,
   loadPipelineConfig,
+  matchSkillsForRole,
   resolveRole,
   serializePipelineYaml,
   serializeRoleYaml,
@@ -184,7 +185,7 @@ export interface PipelineServiceShape {
   readonly providers: Effect.Effect<ReadonlyArray<ProviderSnapshot>>;
   /** Provider accounts currently at 100% usage in their live usage-limit windows. */
   readonly limitedProviders: Effect.Effect<ReadonlyMap<string, string>>;
-  /** Resolve role skills and context files into a bounded harness packet. */
+  /** Discover role skill and document references without reading their bodies. */
   readonly resolveHarness: (
     role: Role,
     workspaceRoot: string | null,
@@ -709,7 +710,18 @@ export const layerTest = (input: {
     ),
     providers: Effect.succeed(testProviders),
     limitedProviders: Effect.succeed(testLimited),
-    resolveHarness: Effect.fn("PipelineService.test.resolveHarness")(() => Effect.succeed({})),
+    resolveHarness: Effect.fn("PipelineService.test.resolveHarness")(
+      (...[role, , options]: Parameters<PipelineServiceShape["resolveHarness"]>) =>
+        Effect.succeed({
+          skills: matchSkillsForRole({
+            config: { skills: options?.skillCatalog ?? new Map() },
+            role,
+            modelFamily: options?.modelFamily,
+          })
+            .filter((match) => match.entry !== null)
+            .map(({ name }) => ({ name })),
+        }),
+    ),
     runGates: Effect.fn("PipelineService.test.runGates")(
       ({ commands }: Parameters<PipelineServiceShape["runGates"]>[0]) =>
         Effect.succeed({

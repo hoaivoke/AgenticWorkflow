@@ -158,6 +158,7 @@ describe("pm_worker_start with a role", () => {
       const brief = launch.initialMessage?.text ?? "";
       expect(brief).toContain("## Your role: builder (mid tier)");
       expect(brief.indexOf("## Your role")).toBeLessThan(brief.indexOf("Implement tasks/T1.md."));
+      expect(brief).not.toContain("progress.md");
       expect(brief).toContain("project manager"); // PM3code's footer still follows
     }).pipe(Effect.provide(harness(world)));
   });
@@ -266,13 +267,34 @@ describe("pm_worker_start with a role", () => {
     return Effect.gen(function* () {
       const pm = yield* createPm(world);
       const chosen = yield* callAs(pm, "pm_worker_start", {
-        title: "Plan it",
-        brief: "Plan.",
-        role: "architect",
+        title: "Build it",
+        brief: "Implement the fix.",
+        role: "builder",
         modelSelection: { instanceId: "codex", model: "gpt-6.2-astra" },
       });
       expect(chosen.result).toContain("the model you chose");
       expect(world.launches.at(-1)?.modelSelection.model).toBe("gpt-6.2-astra");
+      expect(world.launches.at(-1)?.initialMessage?.text).toContain("builder (frontier tier)");
+      expect(world.launches.at(-1)?.initialMessage?.text).toContain("Choose your approach");
+      yield* callAs(pm, "pm_worker_start", {
+        title: "Check the fix",
+        brief: "Review the diff.",
+        role: "reviewer",
+        modelSelection: { instanceId: "claudeAgent", model: "claude-haiku-5-5" },
+      });
+      const review = world.launches.at(-1)?.initialMessage?.text;
+      expect(review).toContain("reviewer (small tier)");
+      expect(review).toContain("3. Check each criterion");
+      expect(review).toContain("read-only");
+      expect(review).not.toContain("review.md");
+      yield* callAs(pm, "pm_worker_start", {
+        title: "Build",
+        brief: "Implement T1.",
+        role: "builder",
+        pipeline: "feature",
+        modelSelection: { instanceId: "codex", model: "gpt-6.2-astra" },
+      });
+      expect(world.launches.at(-1)?.initialMessage?.text).toContain("progress.md");
       const unknown = yield* callAs(pm, "pm_worker_start", {
         title: "X",
         brief: "X.",

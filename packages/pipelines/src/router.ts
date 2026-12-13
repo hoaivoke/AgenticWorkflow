@@ -172,7 +172,7 @@ export function windowAppliesToModel(
   return true;
 }
 
-function remainingQuotaFor(
+export function remainingQuotaFor(
   provider: ProviderSnapshot,
   modelSlug: string,
 ): {
@@ -209,6 +209,39 @@ function remainingQuotaFor(
     };
   }
   return { remainingPercent: undefined, exhaustedResetAt: undefined };
+}
+
+/** Pins can name an older installed version or a model outside the role's usual tier. */
+export function selectedTier(
+  config: PipelineConfig,
+  providers: ReadonlyArray<ProviderSnapshot>,
+  selection: { readonly instanceId: string; readonly model: string },
+  fallback: Tier,
+): Tier {
+  const provider = providers.find((p) => p.instanceId === selection.instanceId) ?? {
+    instanceId: selection.instanceId,
+    driver: selection.instanceId,
+    enabled: true,
+    models: [],
+  };
+  const model = provider.models.find((m) => m.slug === selection.model) ?? {
+    slug: selection.model,
+    name: selection.model,
+  };
+  const order = [fallback, ...TIER_ORDER.filter((tier) => tier !== fallback)];
+  const matches = order.flatMap((tier) =>
+    config.tiers[tier]
+      .filter(
+        (candidate) =>
+          matchProviders([provider], candidate.provider).length > 0 &&
+          matchModel([model], candidate.model) !== undefined,
+      )
+      .map((candidate) => ({
+        tier,
+        exact: candidate.model.toLowerCase() === model.slug.toLowerCase(),
+      })),
+  );
+  return matches.find((match) => match.exact)?.tier ?? matches[0]?.tier ?? fallback;
 }
 
 const tierIndex = (tier: Tier) => TIER_ORDER.indexOf(tier);
@@ -375,7 +408,14 @@ export function resolveRole(input: ResolveInput): Resolution {
   return {
     ok: true,
     role,
-    tier: chosen.tier,
+    tier: role.candidates?.includes(chosen.candidate)
+      ? selectedTier(
+          input.config,
+          input.providers,
+          { instanceId: chosen.provider.instanceId, model: chosen.model.slug },
+          chosen.tier,
+        )
+      : chosen.tier,
     candidate: chosen.candidate,
     selection: {
       instanceId: chosen.provider.instanceId,

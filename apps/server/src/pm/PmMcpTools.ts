@@ -116,7 +116,7 @@ const PmComputersTool = pmToolWithoutParameters(
 );
 const PmWorkerStartTool = pmTool(
   "pm_worker_start",
-  "Start a worker thread in your project with a brief that stands alone. Agent Space adds your mission, instructions and the reporting rules. Its report arrives as a message: end your turn after it starts. Always pass `role` so the tier system picks an available model across vendors and automatically fails over when a provider is out of usage; omit both `role` and `modelSelection` only to inherit your own model. `computer` starts it on another computer the user linked.",
+  "Give one worker a focused goal, constraints, relevant artifacts and acceptance criteria. Use `role` for quota-aware routing. Omit both `role` and `modelSelection` to inherit your model. Use `computer` for a linked machine. End your turn after launch. Its report arrives as a message.",
   {
     computer: Schema.optional(ComputerRef),
     clone_to: Schema.optional(
@@ -129,6 +129,12 @@ const PmWorkerStartTool = pmTool(
     brief: TrimmedNonEmptyString.check(Schema.isMaxLength(120000)),
     item: Schema.optional(ItemRef),
     modelSelection: Schema.optional(ModelSelection),
+    pipeline: Schema.optional(
+      TrimmedNonEmptyString.annotate({
+        description:
+          "Only for an explicit pipeline stage. Pass its pipeline name with role to require structured instructions and artifacts.",
+      }),
+    ),
     // pipelines: a role picks the model from the user's tiers, accounts and usage limits.
     role: Schema.optional(
       TrimmedNonEmptyString.annotate({

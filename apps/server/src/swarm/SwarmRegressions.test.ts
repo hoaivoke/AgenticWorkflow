@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import type { ModelFamily, ProviderSnapshot, Role, SkillEntry } from "@t3tools/pipelines";
+import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -67,55 +67,15 @@ const harness = (
   pipelineOptions?: {
     readonly providers?: ReadonlyArray<ProviderSnapshot>;
     readonly limitedProviders?: ReadonlyMap<string, string>;
-    readonly onResolveHarness?: (input: {
-      readonly role: Role;
-      readonly modelFamily: ModelFamily | null | undefined;
-      readonly skillCatalog: ReadonlyMap<string, SkillEntry> | undefined;
-    }) => void;
   },
 ) => {
   const swarmLayer = SwarmService.layer.pipe(Layer.provideMerge(SwarmStore.layer));
-  const basePipelineLayer = PipelineService.layerTest({
+  const pipelineLayer = PipelineService.layerTest({
     providers: pipelineOptions?.providers ?? PROVIDERS,
     ...(pipelineOptions?.limitedProviders
       ? { limitedProviders: pipelineOptions.limitedProviders }
       : {}),
   });
-  const pipelineLayer =
-    pipelineOptions?.onResolveHarness === undefined
-      ? basePipelineLayer
-      : Layer.effect(
-          PipelineService.PipelineService,
-          Effect.gen(function* () {
-            const base = yield* PipelineService.PipelineService;
-            return {
-              ...base,
-              resolveHarness: (role, root, options) => {
-                pipelineOptions.onResolveHarness?.({
-                  role,
-                  modelFamily: options?.modelFamily,
-                  skillCatalog: options?.skillCatalog,
-                });
-                const family = options?.modelFamily ?? null;
-                const matched = [...(options?.skillCatalog?.values() ?? [])]
-                  .filter(
-                    (skill) =>
-                      skill.roles.includes(role.name) &&
-                      (family === null || skill.families.includes(family)),
-                  )
-                  .map((skill) => skill.name);
-                return Effect.succeed({
-                  modelFamily: family,
-                  matchedSkills: matched,
-                  skills: matched.map((name) => ({
-                    name,
-                    content: `Injected ${name} for ${family ?? "generic"}`,
-                  })),
-                });
-              },
-            };
-          }),
-        ).pipe(Layer.provide(basePipelineLayer));
   return McpToolAccess.HandlersLayer.layer(SwarmMcpHandlers.layer).pipe(
     Layer.provideMerge(swarmLayer),
     Layer.provideMerge(layerFakes(world)),
@@ -171,20 +131,37 @@ const memberThread = (coordId: string, name: string) =>
   });
 
 describe("swarm regressions", () => {
-  it.effect("B1: a wakeup carries the newest posts, not the oldest 40", () => {
-    const world = makeWorld();
-    const coordId = setupCoord(world, "thread:b1");
-    return Effect.gen(function* () {
-      yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
-      for (let i = 1; i <= 45; i++) {
-        yield* callAs(world, coordId, "post_message", { text: `note ${i}` });
-      }
-      yield* callAs(world, coordId, "post_message", { text: "@w newest instruction" });
-      const wakeup = messagesTo(world, yield* memberThread(coordId, "w")).at(-1)!.text;
-      expect(wakeup).toContain("note 45");
-      expect(wakeup).not.toContain("] note 1\n");
-    }).pipe(Effect.provide(harness(world)));
-  });
+  it.effect(
+    "B1: mentions wake only their recipients without copying unrelated board history",
+    () => {
+      const world = makeWorld();
+      const coordId = setupCoord(world, "thread:b1");
+      return Effect.gen(function* () {
+        yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+        for (let i = 1; i <= 45; i++) {
+          yield* callAs(world, coordId, "post_message", { text: `note ${i}` });
+        }
+        yield* callAs(world, coordId, "post_message", { text: "@w newest instruction" });
+        const wakeup = messagesTo(world, yield* memberThread(coordId, "w")).at(-1)!.text;
+        expect(wakeup).toContain("@w newest instruction");
+        expect(wakeup).not.toContain("note 45");
+        const worker = yield* memberThread(coordId, "w");
+        expect((yield* callAs(world, worker, "read_board", { since: 0 })).result).toContain(
+          "note 45",
+        );
+        world.shells.set(worker, {
+          ...world.shells.get(worker)!,
+          activeRunId: RunId.make("run:w"),
+          status: "running",
+        });
+        expect(
+          (yield* callAs(world, worker, "swarm_wait", { mentions_only: false })).result,
+        ).toContain("Parked");
+        yield* callAs(world, coordId, "post_message", { text: "subscribed update" });
+        expect(messagesTo(world, worker).at(-1)?.text).toContain("subscribed update");
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
 
   it.effect("B2: a new swarm task after `done` starts a fresh, active swarm", () => {
     const world = makeWorld();
@@ -354,6 +331,14 @@ describe("swarm coordinator tools", () => {
     return Effect.gen(function* () {
       yield* callAs(world, coordId, "swarm", { action: "add", name: "build", n: 2, brief: "x" });
       yield* callAs(world, coordId, "swarm", { action: "add", name: "build-fix", brief: "y" });
+      const copy = yield* memberThread(coordId, "build-1");
+      const other = yield* memberThread(coordId, "build-fix");
+      yield* callAs(world, coordId, "post_message", { text: "@build check now" });
+      expect(messagesTo(world, copy).at(-1)?.text).toContain("check now");
+      expect(messagesTo(world, other)).toHaveLength(0);
+      yield* callAs(world, coordId, "post_message", { text: "@all shared" });
+      expect(messagesTo(world, other).at(-1)?.text).toContain("shared");
+      expect(messagesTo(world, other).at(-1)?.text).not.toContain("check now");
       const killed = yield* callAs(world, coordId, "swarm", { action: "kill", name: "build" });
       expect(killed.result).toContain("@build-1");
       expect(killed.result).toContain("@build-2");

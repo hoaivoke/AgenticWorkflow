@@ -1,13 +1,29 @@
 # Pipelines and roles
 
-A pipeline is an optional recipe for a Swarm: fixed stages such as spec, plan, build, checks, QA,
-review and security. Each stage's workers run in a **role**, and the role picks the model. Small
-jobs go to small, cheap models. Planning, hard bugs and checking security findings go to frontier
-models. Every tier lists models from several vendors, so when one account hits its usage limit,
-work moves to another account or vendor instead of waiting.
+A pipeline is an optional sequence of stages for a Swarm or project manager (PM). Use one when
+you want a particular process, shared artifacts or approval gates. Otherwise, one worker can own a
+change and its tests end to end. Coordinators split independent tasks and use fresh reviewers.
+The number of available accounts does not determine the team size.
 
-Without a pipeline nothing changes: a Swarm coordinator decides its own steps, and a single-agent
-thread works as before.
+## What workers receive
+
+Workers get their assignment, constraints and acceptance criteria. The model selected for each
+worker determines the level of guidance, including when you pin a model or routing falls back.
+Frontier models choose their approach, mid-tier models get a short guide, and small models get
+ordered steps with verification. A model outside the project's tier map uses the role's tier,
+or mid-tier guidance without a role. Explicit pipeline stages always get structured instructions
+and their artifact requirements. Ordinary built-in roles report directly without creating run files.
+
+Workers can read relevant documents and disk skills from the paths in their brief. Matching
+catalog skills are listed by name. Workers can request one with `swarm` action `skill` and its
+`name`. Project role instructions, required skills and output contracts still apply at every tier.
+The `resources` action reports the calling thread's available context, session usage, remaining
+model quota and elapsed run time when known. Neither lookup starts a swarm.
+
+Swarm keeps the thread's permissions and plan mode. Workers normally wake for direct mentions,
+a team mention such as `@scan` for `@scan-1` and `@scan-2`, subscribed channel mentions such as
+`@#reviews`, or `@all`. Workers can read more with `read_board` or opt into channel traffic with
+`swarm_wait` and `mentions_only: false`. Reviewers start without a copy of the author's chat.
 
 ## Running a pipeline
 
@@ -33,17 +49,17 @@ A Swarm coordinator uses the `swarm` tool:
 
 Project managers use pipelines too:
 
-| Tool                                                            | What it does                                                                                                                          |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `pm_worker_start({ ..., role, escalate?, avoid_provider_of? })` | Picks the worker's model from the role, adds the role's instructions above the brief, and says in its result which model ran and why. |
-| `pm_roles`                                                      | Every role, its tier, and the model it would get right now, plus any accounts at their limit.                                         |
-| `pm_worker_schedule({ ..., schedule })`                         | Same fields as `pm_worker_start`, plus when to run. Each run, the PM starts the worker.                                               |
-| `pm_pipelines({ name? })`                                       | The pipelines, one line each; or one pipeline as a numbered checklist with its rules.                                                 |
-| `pm_run_gates`, `pm_verify_app`                                 | Run checks, or a full app verification, without a worker. Both need a full-access thread.                                             |
+| Tool                                                                       | What it does                                                                                                                          |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `pm_worker_start({ ..., role, pipeline?, escalate?, avoid_provider_of? })` | Picks the worker's model from the role, adds the role's instructions above the brief, and says in its result which model ran and why. |
+| `pm_roles`                                                                 | Every role, its tier, and the model it would get right now, plus any accounts at their limit.                                         |
+| `pm_worker_schedule({ ..., schedule })`                                    | Same fields as `pm_worker_start`, plus when to run. Each run, the PM starts the worker.                                               |
+| `pm_pipelines({ name? })`                                                  | The pipelines, one line each; or one pipeline as a numbered checklist with its rules.                                                 |
+| `pm_run_gates`, `pm_verify_app`                                            | Run checks, or a full app verification, without a worker. Both need a full-access thread.                                             |
 
-The PM playbook (version 6) tells the PM to give every worker a role, pick a pipeline for anything
-bigger than a quick fix, make one work item per stage, and move on from checks and reviews only by
-the verdict the worker wrote (PASS/FAIL, APPROVE/CHANGES REQUESTED), not by its summary.
+Ask the PM to use a named pipeline to opt in. The PM passes the pipeline name and stage role
+when starting or scheduling a worker. It checks the actual verdicts and asks for approval at
+the specified stages.
 
 ## Scheduled workers
 
@@ -67,7 +83,8 @@ can pause or delete them; the PM can do the same.
    id or name has all the words wins, so `opus` follows Anthropic's releases by itself.
 3. **Accounts.** A candidate is skipped when its account is off, not installed, signed out, or
    has a worker of this PM stopped at a usage limit that has not reset yet. A candidate that names a
-   vendor tries every account of that vendor, so a second Claude account is used before Codex.
+   vendor tries each matching account. Within the preferred tier and candidate group, the router
+   favors accounts with more remaining quota for the selected model.
 4. **Fallback.** With nothing left in the tier, the router tries higher tiers (up to `maxTier`),
    then lower ones, and the result says so.
 5. **Independent review.** `avoid_provider_of` lists threads whose vendor to avoid, such as the
@@ -90,6 +107,8 @@ Roles marked `multimodal` (`ui-builder`, `qa`, `playtester`) try Neon and Terra 
 because those vendors lead with image understanding.
 
 ## Built-in roles
+
+The table describes pipeline assignments. Outside a pipeline the same roles report their results directly.
 
 | Role               | Tier              | Access                | Job                                                                        |
 | ------------------ | ----------------- | --------------------- | -------------------------------------------------------------------------- |
@@ -153,14 +172,14 @@ mid:
 `.pipelines/roles/builder.yaml` (the file name is the role name):
 
 ```yaml
-description: Implements one task card with tests.
+description: Implements the requested change with tests.
 tier: mid
 maxTier: frontier
 access: write
 candidates:
   - { provider: codex, model: sol, effort: high } # try Codex first for builds
 instructions: |
-  Implement exactly the task card in the brief. Run `pnpm test` before committing.
+  Meet the acceptance criteria in the brief. Run `pnpm test` before committing.
 ```
 
 `.pipelines/pipelines/feature.yaml`, with this project's real check commands:
@@ -217,9 +236,10 @@ Role fields: `name`, `description`, `tier`, `maxTier`, `access`, `multimodal`, `
   where each stage stands from its workers' real states.
 - **Usage limits combine live windows and worker errors.** Accounts with a 100%-used account-wide
   usage window, or that a worker stopped on, are skipped by tier routing. A swarm worker that hits
-  a limit is moved to another account and resumed.
+  a limit resumes on another eligible account when one is available. Otherwise the coordinator
+  receives a stop notice.
 - **Gates and app checks need a full-access thread**, because they run shell commands outside the
-  agent's own approvals. In other threads, the agent runs the same commands with its shell tool.
+  agent's own approvals. Workers can run checks within their existing permissions and report any blocked checks.
 
 ## Installing and updating this fork
 

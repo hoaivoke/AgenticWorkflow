@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import type { ModelFamily, ProviderSnapshot, Role, SkillEntry } from "@t3tools/pipelines";
+import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -69,55 +69,15 @@ const harness = (
   pipelineOptions?: {
     readonly providers?: ReadonlyArray<ProviderSnapshot>;
     readonly limitedProviders?: ReadonlyMap<string, string>;
-    readonly onResolveHarness?: (input: {
-      readonly role: Role;
-      readonly modelFamily: ModelFamily | null | undefined;
-      readonly skillCatalog: ReadonlyMap<string, SkillEntry> | undefined;
-    }) => void;
   },
 ) => {
   const swarmLayer = SwarmService.layer.pipe(Layer.provideMerge(SwarmStore.layer));
-  const basePipelineLayer = PipelineService.layerTest({
+  const pipelineLayer = PipelineService.layerTest({
     providers: pipelineOptions?.providers ?? PROVIDERS,
     ...(pipelineOptions?.limitedProviders
       ? { limitedProviders: pipelineOptions.limitedProviders }
       : {}),
   });
-  const pipelineLayer =
-    pipelineOptions?.onResolveHarness === undefined
-      ? basePipelineLayer
-      : Layer.effect(
-          PipelineService.PipelineService,
-          Effect.gen(function* () {
-            const base = yield* PipelineService.PipelineService;
-            return {
-              ...base,
-              resolveHarness: (role, root, options) => {
-                pipelineOptions.onResolveHarness?.({
-                  role,
-                  modelFamily: options?.modelFamily,
-                  skillCatalog: options?.skillCatalog,
-                });
-                const family = options?.modelFamily ?? null;
-                const matched = [...(options?.skillCatalog?.values() ?? [])]
-                  .filter(
-                    (skill) =>
-                      skill.roles.includes(role.name) &&
-                      (family === null || skill.families.includes(family)),
-                  )
-                  .map((skill) => skill.name);
-                return Effect.succeed({
-                  modelFamily: family,
-                  matchedSkills: matched,
-                  skills: matched.map((name) => ({
-                    name,
-                    content: `Injected ${name} for ${family ?? "generic"}`,
-                  })),
-                });
-              },
-            };
-          }),
-        ).pipe(Layer.provide(basePipelineLayer));
   return McpToolAccess.HandlersLayer.layer(SwarmMcpHandlers.layer).pipe(
     Layer.provideMerge(swarmLayer),
     Layer.provideMerge(layerFakes(world)),
@@ -319,12 +279,21 @@ describe("Swarm mode MCP toolkit & service", () => {
         const board = yield* callAs(world, coordId, "read_board", { since: 0, channel: "main" });
         expect(board.result).toContain("Pipeline feature:");
         expect(board.result).toContain("Goal: Ship OAuth login");
+        yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "owner",
+          role: "builder",
+          brief: "Implement the login.",
+          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
+        });
+        expect(world.launches.at(-1)?.initialMessage?.text).toContain("builder (frontier tier)");
+        expect(world.launches.at(-1)?.initialMessage?.text).toContain("progress.md");
       }).pipe(Effect.provide(harness(world)));
     },
   );
 
   it.effect(
-    "hot-switches a worker model with automatic usage-limit failover and injects model-family skills on add",
+    "hot-switches a worker model with automatic usage-limit failover and discovers catalog skills without injecting them",
     () => {
       const world = makeWorld();
       const coordId = ThreadId.make("thread:coord-model");
@@ -338,11 +307,6 @@ describe("Swarm mode MCP toolkit & service", () => {
         }),
       );
 
-      const harnessCalls: Array<{
-        readonly role: string;
-        readonly modelFamily: ModelFamily | null | undefined;
-        readonly catalogSize: number;
-      }> = [];
       const limited = new Map<string, string>([["claudeAgent", "2026-12-01T00:00:00Z"]]);
 
       return Effect.gen(function* () {
@@ -355,14 +319,30 @@ describe("Swarm mode MCP toolkit & service", () => {
         });
         expect(added.result).toContain("@designer");
 
-        expect(harnessCalls).toHaveLength(1);
-        expect(harnessCalls[0]?.role).toBe("ui-builder");
-        expect(harnessCalls[0]?.modelFamily).toBe("gemini");
-        expect(harnessCalls[0]?.catalogSize).toBeGreaterThan(0);
-
         const launch = world.launches.at(-1)!;
         expect(launch.initialMessage?.text).toContain("gemini-frontend-design");
-        expect(launch.initialMessage?.text).toContain("gemini harness");
+        expect(launch.initialMessage?.text).not.toContain("typographic hierarchy");
+        world.shells.set(launch.threadId!, {
+          ...world.shells.get(launch.threadId!)!,
+          activeRunId: RunId.make("run:designer"),
+          latestRunStartedAt: yield* DateTime.now,
+          status: "running",
+        });
+        yield* TestClock.adjust("12 seconds");
+        const resources = yield* callAs(world, launch.threadId!, "swarm", { action: "resources" });
+        expect(resources.result).toContain("73% remaining");
+        expect(resources.result).toContain("12s elapsed");
+        expect(resources.result).not.toContain("tokens");
+        const lookup = yield* callAs(world, launch.threadId!, "swarm", {
+          action: "skill",
+          name: "gemini-frontend-design",
+        });
+        expect(lookup.result).toContain("typographic hierarchy");
+        const refused = yield* callAs(world, launch.threadId!, "swarm", {
+          action: "skill",
+          name: "../other.md",
+        });
+        expect(refused.code).toBe("invalid_request");
 
         // Now mark antigravity limited and un-limit claudeAgent via explicit failover test:
         // first verify explicit modelSelection hot-switch dispatches thread.model-selection.set
@@ -403,13 +383,16 @@ describe("Swarm mode MCP toolkit & service", () => {
         Effect.provide(
           harness(world, {
             limitedProviders: limited,
-            onResolveHarness: ({ role, modelFamily, skillCatalog }) => {
-              harnessCalls.push({
-                role: role.name,
-                modelFamily,
-                catalogSize: skillCatalog?.size ?? 0,
-              });
-            },
+            providers: [
+              {
+                ...PROVIDERS[0]!,
+                usageWindows: [
+                  { id: "gemini-usage", label: "Gemini", remainingPercent: 73 },
+                  { id: "3p-usage", label: "Claude", remainingPercent: 0 },
+                ],
+              },
+              PROVIDERS[1]!,
+            ],
           }),
         ),
       );

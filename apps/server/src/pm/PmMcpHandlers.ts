@@ -89,32 +89,27 @@ export const layer = McpToolAccess.toLayer(PmToolkit, {
       asPmRemote((remote, scope, pm) =>
         Effect.gen(function* () {
           // pipelines: a role picks the model and adds its instructions to the brief.
-          const routed =
-            input.role === undefined
-              ? undefined
-              : yield* PmRouting.routeWorker({
-                  pm,
-                  role: input.role,
-                  escalate: input.escalate,
-                  avoidProviderOf: input.avoid_provider_of,
-                  modelSelection: input.modelSelection,
-                });
+          const routed = yield* PmRouting.routeWorker({
+            pm,
+            role: input.role,
+            pipeline: input.pipeline,
+            escalate: input.escalate,
+            avoidProviderOf: input.avoid_provider_of,
+            modelSelection: input.modelSelection,
+          });
           const result = yield* remote.startWorker(scope, pm, {
             computerName: input.computer,
             cloneTo: input.clone_to,
             title: input.title,
-            brief:
-              routed === undefined
-                ? input.brief
-                : `${routed.preamble}\n\n## Your task\n${input.brief}`,
+            brief: `${routed.preamble}\n\n## Your task\n${input.brief}`,
             item: input.item,
-            modelSelection: routed?.modelSelection ?? input.modelSelection,
+            modelSelection: routed.modelSelection,
             workspaceStrategy: input.workspaceStrategy,
             runtimeMode,
             interactionMode,
             linkOrigin,
           });
-          return routed === undefined
+          return !routed.summary
             ? result
             : { ...result, result: `${result.result} ${routed.summary}` };
         }),

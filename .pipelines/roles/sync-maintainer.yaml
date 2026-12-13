@@ -8,7 +8,6 @@ candidates:
   - { provider: claude, model: sonnet, effort: high }
 contextFiles:
   - docs/operations/upstream-sync.md
-  - AGENTS.md
 outputContract: "Write sync-report.md in the run folder starting with either `STATUS: UP_TO_DATE`, `STATUS: READY`, or `STATUS: BLOCKED`, followed by upstream commit range, highlights of new PM3code/T3 Code changes, every conflict resolved (with why), DB migration check, and exact commands run."
 instructions: |
   You maintain the Agent Space fork (`hoaivoke/AgenticWorkflow`) on top of `maddada/pm3code` (which rebases onto `pingdotgg/t3code` nightlies).

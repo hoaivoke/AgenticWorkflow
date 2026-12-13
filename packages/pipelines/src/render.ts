@@ -1,6 +1,7 @@
 import { CONFIG_DIR, RUNS_DIR } from "./load.ts";
 import { resolveRole, type ProviderSnapshot } from "./router.ts";
-import type { PipelineConfig, Role, Stage } from "./schema.ts";
+import { BUILTIN_ROLES } from "./builtin/roles.ts";
+import type { PipelineConfig, Role, Stage, Tier } from "./schema.ts";
 
 const stageRole = (stage: Stage) => stage.role ?? "gatekeeper";
 
@@ -71,21 +72,21 @@ export function renderPipeline(
   });
   const loopRule = `A failed card or onFail loop goes back to its stage with the failure attached. After ${pipeline.escalateAfter ?? 2} failed attempts, start the next attempt with escalate: 1 (one tier up)${pipeline.replanAfter === undefined ? "" : `; after ${pipeline.replanAfter} failed cycles, stop looping and ask the user whether to replan, cut scope, or stop. Never start another cycle on your own`}.`;
   const trimRule =
-    "The stages are a default plan, not a script. Skip, merge or do yourself any stage that would not change the outcome for this request (a review of a one-line change, research with no open question), and tell the user which ones you skipped and why. Keep every gatekeeper and approval stage.";
+    "Explain any skipped or merged optional stages. Keep required artifacts, independent reviews, checks and approvals.";
   const rules =
     audience === "pm"
       ? [
           `Run folder: ${RUNS_DIR}/<short-run-name>/ under the project root. Create it, give every worker its absolute path, and keep ${RUNS_DIR}/ out of git.`,
           trimRule,
-          "Start each stage's workers with pm_worker_start and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors and skips accounts at their usage limit. Put the stage goal, why it matters, artifact paths and the task card in the brief.",
-          "If a worker pauses at a usage limit, do not halt the pipeline while another provider has usage: start a fresh worker with the same `role` and brief (plus any partial progress), then resolve the paused worker.",
+          `Start each stage's workers with pm_worker_start, pipeline: "${pipeline.name}" and role set to the stage's role (never pin a single vendor unless the user asked). Tier routing picks from available accounts across vendors and skips accounts at their usage limit. Put the stage goal, why it matters, artifact paths and the task card in the brief.`,
+          "If a worker pauses at a usage limit, do not halt the pipeline while another provider has usage: start a fresh worker with the same `role`, `pipeline` and brief (plus any partial progress), then resolve the paused worker.",
           "For gatekeeper stages, call `pm_run_gates` or `pm_verify_app` yourself instead of starting a worker.",
           loopRule,
           "Never let a worker review or QA its own work. Read gates.json, verify-report.md, review.md and validated.json yourself; do not take a worker's word that checks passed.",
         ]
       : [
           `Use ${RUNS_DIR}/<short-run-name>/ under the project root. Have a writer create it, share the absolute path with workers that need it and keep ${RUNS_DIR}/ out of git.`,
-          "Skip or merge unnecessary stages and explain why. Keep every gatekeeper and approval stage. Delegate all coding and reviews.",
+          `${trimRule} Delegate all coding and reviews.`,
           'Use `swarm` action "add" with the stage role. Give each worker only its task, relevant artifacts and acceptance criteria. Start fresh reviewers and verifiers without `fork`. Parallel writers get `workspace: "worktree"`.',
           'For gatekeeper stages, run `swarm` action "gates" or `pm_verify_app` when permitted. Report blocked checks.',
           "Usage limits are handled for you: a worker that hits one is moved to another account and resumed, and you are told only if none is left.",
@@ -117,7 +118,8 @@ export function renderRoles(
       : `none available (${resolution.reason})`;
     const source = config.sources.get(`role:${role.name}`);
     const from = source === undefined || source === "built-in" ? "" : ` [${source}]`;
-    return `- ${role.name}${from}: ${role.tier} tier${role.maxTier === undefined ? "" : `, up to ${role.maxTier}`}${role.access === "read-only" ? ", read-only" : ""}. ${role.description} Now: ${now}.`;
+    const description = BUILTIN_ROLES.find((entry) => entry === role)?.ordinary ?? role.description;
+    return `- ${role.name}${from}: ${role.tier} tier${role.maxTier === undefined ? "" : `, up to ${role.maxTier}`}${role.access === "read-only" ? ", read-only" : ""}. ${description} Now: ${now}.`;
   });
   const limits =
     limited.size === 0
@@ -142,9 +144,8 @@ export function renderRoles(
   ].join("\n");
 }
 
-/** What a worker can plan around: no clock or token cap, and usage limits are not its problem. */
 export const WORKER_RESOURCES =
-  "Time and usage: your task has no time or token limit. If your account hits a usage limit, the work moves to another account for you. Take the time the task needs to finish and verify it; do not stop early to save time or tokens. Stop early only for a decision or approval that only the user can give.";
+  'For current quota, context or elapsed time, use `swarm` action "resources". If running low, report verified progress and remaining work.';
 
 export const SCHEDULED_WORKER_HEADING = "Scheduled worker:";
 
@@ -171,52 +172,64 @@ export function renderScheduledWorkerPrompt(
 }
 
 export interface ResolvedRoleHarness {
-  readonly modelFamily?: string | null | undefined;
-  readonly matchedSkills?: ReadonlyArray<string> | undefined;
-  readonly skills?: ReadonlyArray<{ readonly name: string; readonly content: string }>;
-  readonly contextFiles?: ReadonlyArray<{ readonly path: string; readonly content: string }>;
+  readonly skills?: ReadonlyArray<{ readonly name: string; readonly path?: string }>;
+  readonly contextFiles?: ReadonlyArray<string>;
 }
 
-/** The role section + resolved harness that goes at the top of a worker's brief. */
-export function renderRoleBrief(role: Role, tier: string, harness?: ResolvedRoleHarness): string {
-  const access =
-    role.access === "read-only"
-      ? "You are read-only: never edit, create or delete project files, except the run-folder files your role writes."
-      : "You may edit files in your workspace.";
-  const familyNote = harness?.modelFamily ? `, ${harness.modelFamily} harness` : "";
-  const lines = [
-    `## Your role: ${role.name} (${tier} tier${familyNote})`,
-    role.description,
-    access,
-  ];
-  if (role.toolkits && role.toolkits.length > 0) {
-    lines.push(`Recommended toolkits/scope: ${role.toolkits.join(", ")}.`);
+export function workerGuidance(tier: Tier, pipeline: boolean): string {
+  if (pipeline || tier === "small") {
+    return [
+      "1. Identify the acceptance criteria, constraints and required outputs.",
+      "2. Inspect relevant sources and complete the assignment within scope.",
+      "3. Check each criterion. Report evidence, gaps and blockers. Never claim an unrun check passed.",
+    ].join("\n");
   }
-  if (harness?.matchedSkills && harness.matchedSkills.length > 0) {
+  return tier === "frontier"
+    ? "Choose your approach. Verify the outcome against the acceptance criteria."
+    : "Inspect the relevant sources and constraints, complete the task, then verify the acceptance criteria and report evidence or blockers.";
+}
+
+/** Only built-in pipeline procedures can be elided. Project overrides own their entire contract. */
+export function renderRoleBrief(
+  role: Role,
+  tier: Tier,
+  harness?: ResolvedRoleHarness,
+  pipeline = false,
+): string {
+  const builtin = BUILTIN_ROLES.find((entry) => entry === role);
+  const ordinary = !pipeline && builtin !== undefined;
+  const lines = [`## Your role: ${role.name} (${tier} tier)`];
+  if (role.access === "read-only" || (ordinary && role.name === "qa")) {
     lines.push(
-      `Required skills for this role: ${harness.matchedSkills.join(", ")}. Apply them and note which skills you used in your report.`,
+      pipeline
+        ? "You are read-only except for your assigned outputs in the run folder."
+        : "You are read-only. Do not edit project files.",
     );
   }
-  if (role.outputContract) {
-    lines.push(`Output contract: ${role.outputContract}`);
+  if (ordinary) {
+    lines.push(builtin.ordinary);
+  } else {
+    lines.push(role.description, role.instructions);
+    if (role.outputContract) lines.push(`Output contract: ${role.outputContract}`);
   }
-  lines.push("", role.instructions);
-  if (harness?.contextFiles && harness.contextFiles.length > 0) {
-    // Stable alphabetical ordering preserves prompt-cache prefix reuse across turns and providers.
-    const sortedContext = [...harness.contextFiles].toSorted((a, b) =>
-      a.path.localeCompare(b.path),
-    );
-    lines.push("", "## Role Context");
-    for (const file of sortedContext) {
-      lines.push(`### ${file.path}`, file.content);
-    }
+  if (role.toolkits?.length)
+    lines.push(`Suggested tools within your permissions: ${role.toolkits.join(", ")}.`);
+  lines.push(workerGuidance(tier, pipeline));
+  if (harness?.contextFiles?.length)
+    lines.push(`Project references: ${harness.contextFiles.join(", ")}.`);
+  const skills = harness?.skills ?? [];
+  const required = new Set(builtin ? [] : role.skills?.map((name) => name.trim()));
+  const optionalRefs: string[] = [];
+  const requiredRefs: string[] = [];
+  for (const { name, path } of skills) {
+    const refs = required.delete(name) ? requiredRefs : optionalRefs;
+    refs.push(path ?? name);
   }
-  if (harness?.skills && harness.skills.length > 0) {
-    const sortedSkills = [...harness.skills].toSorted((a, b) => a.name.localeCompare(b.name));
-    lines.push("", "## Role Skills");
-    for (const skill of sortedSkills) {
-      lines.push(`### Skill: ${skill.name}`, skill.content);
-    }
-  }
+  if (requiredRefs.length) lines.push(`Apply project-required skills: ${requiredRefs.join(", ")}.`);
+  if (required.size)
+    lines.push("A required project skill was unavailable. Flag it in your report.");
+  if (optionalRefs.length) lines.push(`Skills on demand: ${optionalRefs.join(", ")}.`);
+  if (skills.some((skill) => !skill.path))
+    lines.push('Look up catalog entries with `swarm` action "skill" and `name`.');
   return lines.join("\n");
 }

@@ -92,20 +92,20 @@ export const BUILTIN_SKILLS: ReadonlyArray<SkillEntry> = [
     name: "diff-discipline",
     title: "Scoped Diff & Contract Discipline",
     description:
-      "Keep edits tightly scoped to the task card, preserve wire contracts, and avoid unrelated churn.",
+      "Keep edits tightly scoped to the assignment, preserve wire contracts, and avoid unrelated churn.",
     category: "backend",
     roles: ["builder", "ui-builder"],
     families: ["claude", "codex", "gemini"],
     familyGuidance: {
       claude:
-        "Resist refactoring untouched neighbors or adding speculative abstractions beyond the task card.",
+        "Resist refactoring untouched neighbors or adding speculative abstractions beyond the assignment.",
       codex:
         "Read the surrounding file and shared contracts before editing so server, web, and mobile types stay aligned.",
       gemini:
         "Check every modified file with git diff before finishing to ensure no accidental deletions or half-finished edits remain.",
     },
     instructions: [
-      "Touch only the files required by the task card and update shared contracts first when wire schemas change.",
+      "Touch only the files required by the assignment and update shared contracts first when wire schemas change.",
       "Check reverse states (if you add a way in, add the way out) and all entry points that share the behavior.",
     ].join("\n"),
   },
@@ -135,20 +135,19 @@ export const BUILTIN_SKILLS: ReadonlyArray<SkillEntry> = [
     name: "architecture-planning",
     title: "Architecture & Task Decomposition",
     description:
-      "Design minimal systems, explicit data/contract boundaries, threat models, and non-overlapping task cards.",
+      "Design minimal systems, explicit data/contract boundaries, threat models, and independent tasks.",
     category: "architecture",
     roles: ["architect", "product"],
     families: ["claude", "codex", "gemini"],
     familyGuidance: {
       claude:
         "Optimize for the smallest model that makes the right behavior unsurprising; avoid unnecessary layers.",
-      codex:
-        "Partition task cards by disjoint file ownership so parallel worktree builders never collide on merges.",
+      codex: "Split only independent tasks with disjoint file ownership.",
       gemini:
-        "Include explicit acceptance criteria, state transitions, and exact verification commands in every task card.",
+        "Include explicit acceptance criteria, state transitions, and exact verification commands for each task.",
     },
     instructions: [
-      "Define clear module boundaries, contract changes, risks, and independent worker-sized task cards.",
+      "Define clear module boundaries, contract changes, risks, and independently verifiable tasks.",
       "Every acceptance criterion must map to a concrete, testable verification step.",
     ].join("\n"),
   },
@@ -190,7 +189,7 @@ export const BUILTIN_SKILLS: ReadonlyArray<SkillEntry> = [
     },
     instructions: [
       "Walk every acceptance criterion against the running app in a real browser, not just unit tests.",
-      "Check empty, active, completed, and error states; verify zero console errors and save screenshots to the run folder.",
+      "Check empty, active, completed, and error states; verify zero console errors and save relevant screenshots in the requested location.",
     ].join("\n"),
   },
   {
@@ -210,7 +209,7 @@ export const BUILTIN_SKILLS: ReadonlyArray<SkillEntry> = [
         "Inspect every screenshot for stale counters, wrong badges, truncated labels, and tooltips that disagree with the seeded data before marking PASS.",
     },
     instructions: [
-      "Build scenarios from BOTH surface-inventory.json and the real git diff, so unlisted side effects and regressions are covered.",
+      "Build scenarios from the actual diff and any supplied surface inventory, so unlisted side effects and regressions are covered.",
       "Seed a realistic state matrix (empty, in-progress, completed, error or limited) and state the exact expected copy, counts, badges, tooltips, and outputs for each.",
       "Playtest against the live app or runtime only. A scenario passes when you saw it pass, never because the code looks right.",
       "Report PASS/FAIL per scenario with observed vs expected evidence, and diagnose failures to a file:line root cause before any fix.",
@@ -278,7 +277,7 @@ export interface MatchedSkill {
 }
 
 /**
- * Resolve the ordered, deduplicated list of skills required for a `(role, modelFamily)` pair:
+ * Resolve the ordered, deduplicated list of skills available for a `(role, modelFamily)` pair:
  * 1. Explicit `role.skills` (always included, enriched with catalog metadata + family guidance).
  * 2. Skill Database entries matching both `role.name` and `modelFamily` (or all families when null).
  */

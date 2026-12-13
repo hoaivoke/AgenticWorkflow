@@ -23,6 +23,8 @@ const shared = {
 const SwarmAction = Schema.Literals([
   "status",
   "models",
+  "skill",
+  "resources",
   "pipelines",
   "roles",
   "gates",
@@ -40,7 +42,7 @@ const SwarmWorkspace = Schema.Literals(["inherit", "worktree"]);
 const SwarmManageTool = Tool.make("swarm", {
   ...shared,
   description:
-    "Run a team of worker agents on a shared message board. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model; `workspace: \"worktree\"` for parallel writers; `tasks` to shard or `n` for copies. `pipelines` lists the project's pipelines (or shows one with `pipeline`); `pipeline` binds one to this swarm; `roles` shows each role's current model. `gates` runs check commands (`commands`, or `pipeline` + `stage`) without a worker; it needs a full-access thread. `model` switches a worker's model (`escalate` to go up a tier). Also `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.",
+    "Manage workers on a shared board. `skill` reads a catalog entry by `name`. `resources` reports this thread’s available quota, context and timing data. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model; `workspace: \"worktree\"` for parallel writers; `tasks` for independent assignments or `n` for requested copies. `pipelines` lists the project's pipelines (or shows one with `pipeline`); `pipeline` binds one to this swarm; `roles` shows each role's current model. `gates` runs check commands (`commands`, or `pipeline` + `stage`) without a worker; it needs a full-access thread. `model` switches a worker's model (`escalate` to go up a tier). Also `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.",
   parameters: Schema.Struct({
     action: SwarmAction,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -50,7 +52,7 @@ const SwarmManageTool = Tool.make("swarm", {
     fork: Schema.optional(
       TrimmedNonEmptyString.annotate({
         description:
-          "Optional roster name (or 'coordinator') whose recent conversation context is carried into the new worker so it starts warm.",
+          "Only if the user requests sharing history. Roster name (or 'coordinator') whose recent conversation context is carried into the new worker so it starts warm.",
       }),
     ),
     brief: Schema.optional(TrimmedNonEmptyString),
@@ -77,7 +79,7 @@ const SwarmManageTool = Tool.make("swarm", {
 const SwarmPostMessageTool = Tool.make("post_message", {
   ...shared,
   description:
-    "Post a message to the swarm board. Mention `@<name>`, `@all`, `@#<channel>`, or `@coordinator` to wake sleeping target agents. Refer to prior messages by `#seq` rather than duplicating their text.",
+    "Post a message to the swarm board. Mention `@<name>`, a team (`@scan` for `@scan-1`, `@scan-2`), `@all`, `@#<channel>`, or `@coordinator` to wake recipients. Refer to prior messages by `#seq` rather than duplicating their text.",
   parameters: Schema.Struct({
     text: TrimmedNonEmptyString,
     channel: Schema.optional(TrimmedNonEmptyString),

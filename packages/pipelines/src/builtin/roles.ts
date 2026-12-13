@@ -4,9 +4,11 @@ const RUN_FOLDER_RULE =
   "The PM gives you the run folder's absolute path. Read the files the brief names from it, and write the files your stage produces there, even when you work in a separate worktree.";
 
 /** Built-in roles. A project file `.pipelines/roles/<name>.yaml` replaces one by name. */
-export const BUILTIN_ROLES: ReadonlyArray<Role> = [
+export const BUILTIN_ROLES: ReadonlyArray<Role & { readonly ordinary: string }> = [
   {
     name: "triage",
+    ordinary:
+      "Classify size, scope and risks. Recommend the smallest approach and flag any decision needed.",
     description: "Sizes a request and picks the pipeline and the stages it needs.",
     tier: "small",
     maxTier: "mid",
@@ -19,6 +21,7 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "product",
+    ordinary: "Define the problem, testable acceptance criteria, non-goals and open questions.",
     description: "Turns a request into a spec with acceptance criteria and a feature list.",
     tier: "mid",
     access: "read-only",
@@ -31,6 +34,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "researcher",
+    ordinary:
+      "Answer the question first. Support it with file and line references or source links.",
     description: "Reads code, docs and the web to answer one question. Never edits.",
     tier: "small",
     maxTier: "mid",
@@ -43,11 +48,13 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "architect",
+    ordinary:
+      "Propose the simplest design meeting the criteria, with trade-offs, trust boundaries, risks and verification.",
     description:
       "Plans the change, splits it into task cards where parts can run in parallel, and writes the threat model.",
     tier: "frontier",
     access: "read-only",
-    contextFiles: ["AGENTS.md", "README.md", "ARCHITECTURE.md"],
+    contextFiles: ["README.md", "ARCHITECTURE.md"],
     toolkits: ["read-only"],
     outputContract: "plan.md, tasks/T<n>.md, and threat-model.md in the run folder.",
     instructions: [
@@ -60,6 +67,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "plan-reviewer",
+    ordinary:
+      "Independently check the proposal against requirements, dependencies and risks. List blockers first. End with APPROVE or CHANGES REQUESTED.",
     description: "Challenges a plan with fresh eyes before any code is written.",
     tier: "frontier",
     access: "read-only",
@@ -73,10 +82,10 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "builder",
+    ordinary: "Own the implementation end to end. Add or update relevant tests and run them.",
     description: "Implements one task card, with tests, in its own worktree.",
     tier: "mid",
     access: "write",
-    contextFiles: ["AGENTS.md"],
     toolkits: ["workspace", "git"],
     outputContract: "Committed implementation + tests, and an entry appended to progress.md.",
     instructions: [
@@ -89,12 +98,14 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "ui-builder",
+    ordinary:
+      "Implement and test the UI. Inspect the rendered result on desktop and phone, including keyboard access, focus and contrast. Provide visual evidence.",
     description: "Implements a UI task card and checks it by looking at the rendered page.",
     tier: "mid",
     access: "write",
     multimodal: true,
     skills: ["modern-web-guidance", "a11y-debugging"],
-    contextFiles: ["AGENTS.md", "docs/design-system.md", "docs/ui.md"],
+    contextFiles: ["docs/design-system.md", "docs/ui.md"],
     toolkits: ["preview", "previewControls", "device"],
     outputContract:
       "Updated UI files, browser verification screenshots in run folder, and progress.md.",
@@ -108,6 +119,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "ux-reviewer",
+    ordinary:
+      "Inspect desktop and phone layouts, keyboard access, interactions and error states. Report actionable findings with evidence. End with APPROVE or CHANGES REQUESTED.",
     description:
       "Reviews rendered UI for usability, accessibility, layout issues, and dead controls.",
     tier: "mid",
@@ -126,6 +139,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "verifier",
+    ordinary:
+      "Independently inspect the diff and rerun checks. Report PASS or FAIL with file, line and command evidence.",
     description:
       "Adversarially verifies another worker's diff, tests, and behavior without editing code.",
     tier: "mid",
@@ -141,6 +156,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "gatekeeper",
+    ordinary:
+      "Run every requested command in order. Report each exit code and failure summary. PASS only if all exit codes are zero.",
     description: "Runs the stage's check commands and reports their exit codes verbatim.",
     tier: "small",
     maxTier: "small",
@@ -155,6 +172,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "qa",
+    ordinary:
+      "Test each criterion in a real browser. Report PASS or FAIL with observed behavior and evidence. Never alter the implementation, criteria or tests.",
     description: "Tests features end to end in a real browser and marks which pass.",
     tier: "mid",
     access: "write",
@@ -168,6 +187,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "scenario-generator",
+    ordinary:
+      "Compare the actual diff to the requirements. Specify reproducible scenarios with setup, steps and expected outcomes across relevant states.",
     description:
       "Turns the spec, the builder's surface inventory and the real diff into seeded, state-matrix scenarios.",
     tier: "frontier",
@@ -185,6 +206,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "playtester",
+    ordinary:
+      "Seed realistic states and run each scenario against the live app. Report PASS or FAIL with expected and observed behavior, errors and screenshots.",
     description:
       "Runs every scenario against the real running app with seeded state and reports observed vs expected.",
     tier: "mid",
@@ -203,6 +226,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "troubleshooter",
+    ordinary:
+      "Trace each failure to its root cause. Cite reproduction evidence and source lines and propose the smallest fix.",
     description:
       "Finds the root cause of each failing scenario and hands the fixer a surgical plan. Never edits.",
     tier: "frontier",
@@ -219,6 +244,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "reviewer",
+    ordinary:
+      "Independently check the diff against the requirements. Report material findings with file, line, impact and fix. End with APPROVE or CHANGES REQUESTED.",
     description: "Reviews a diff against the spec and plan. Never reviews its own work.",
     tier: "mid",
     access: "read-only",
@@ -231,6 +258,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "security-scout",
+    ordinary:
+      "Identify which security reviews the diff needs and why. Include injection, authorization and secrets.",
     description: "Reads a diff and decides which security reviewers it needs.",
     tier: "small",
     access: "read-only",
@@ -243,6 +272,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "security-reviewer",
+    ordinary:
+      "Defensive review only. Trace the assigned risk from untrusted input to impact. Cite severity, source lines, evidence and remediation. Never write working exploits.",
     description: "Hunts one class of vulnerability in a diff, using the threat model.",
     tier: "mid",
     access: "read-only",
@@ -255,6 +286,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "security-validator",
+    ordinary:
+      "Independently recheck each finding against actual protections. Return confirmed, rejected or needs_human with evidence. Cite the protective code for any rejected high or critical finding.",
     description: "Re-checks every security finding from scratch and drops what it cannot prove.",
     tier: "frontier",
     access: "read-only",
@@ -267,6 +300,8 @@ export const BUILTIN_ROLES: ReadonlyArray<Role> = [
   },
   {
     name: "writer",
+    ordinary:
+      "Write the requested summary or documentation in the project’s voice. Update only guidance the change makes inaccurate.",
     description: "Writes the changelog, PR description and doc updates.",
     tier: "small",
     access: "write",

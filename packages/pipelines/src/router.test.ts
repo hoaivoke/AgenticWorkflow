@@ -330,7 +330,7 @@ describe("loadPipelineConfig", () => {
       { path: "tiers.yaml", text: "mid:\n  - { provider: codex, model: sol, effort: medium }\n" },
       {
         path: "roles/builder.yaml",
-        text: "description: Builds\ntier: small\ninstructions: Build it.\n",
+        text: "description: Builds\ntier: small\ncandidates: [{provider: claude-work, model: opus}]\ninstructions: Build it.\noutputContract: Report results in JSON.\n",
       },
       {
         path: "pipelines/tiny.yaml",
@@ -339,6 +339,14 @@ describe("loadPipelineConfig", () => {
     ]);
     expect(problems).toEqual([]);
     expect(custom.roles.get("builder")?.tier).toBe("small");
+    const pinned = resolveRole({ config: custom, providers: [claudeWork, codex], role: "builder" });
+    expect(pinned.ok && pinned.tier).toBe("frontier");
+    if (pinned.ok) {
+      const brief = renderRoleBrief(pinned.role, pinned.tier);
+      expect(brief).toContain("Build it.");
+      expect(brief).toContain("Report results in JSON.");
+      expect(brief).not.toContain("progress.md");
+    }
     expect(custom.tiers.mid).toHaveLength(1);
     expect(custom.tiers.frontier.length).toBeGreaterThan(0);
     expect(custom.pipelines.get("tiny")?.stages).toHaveLength(1);

@@ -34,19 +34,18 @@ export type SkillCategory = typeof SkillCategory.Type;
 
 /**
  * One skill in the Agent Space Skill Database. Matches roles and Big-3 model families
- * (Claude, ChatGPT/Codex, Gemini) so each worker automatically receives the skills and
- * model-family-specific harness rules required for its task.
+ * (Claude, ChatGPT/Codex, Gemini) for on-demand discovery.
  */
 export const SkillEntry = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1)),
   title: Schema.String.check(Schema.isMinLength(1)),
   description: Schema.String.check(Schema.isMinLength(1)),
   category: SkillCategory,
-  /** Roles that automatically include this skill when running on a matching model family. */
+  /** Roles that discover this skill when running on a matching model family. */
   roles: Schema.Array(Schema.String.check(Schema.isMinLength(1))),
   /** Big-3 model families this skill applies to. */
   families: Schema.Array(ModelFamily),
-  /** Optional per-family harness notes appended when a worker runs on that family. */
+  /** Optional per-family notes returned on lookup. */
   familyGuidance: Schema.optional(
     Schema.Struct({
       claude: Schema.optional(Schema.String),
@@ -114,9 +113,9 @@ export const Role = Schema.Struct({
   /** Overrides the tier map for this role. Tried before nothing else; escalation still uses tiers. */
   candidates: Schema.optional(Schema.Array(Candidate)),
   effort: Schema.optional(Effort),
-  /** Skill names or paths bundled into this role's harness (`SKILL.md`). */
+  /** Skill names or paths referenced by this role (`SKILL.md`). */
   skills: Schema.optional(Schema.Array(NonEmpty)),
-  /** Repo-relative context/guideline files loaded into this role's harness. */
+  /** Repo-relative context files to reference on demand. */
   contextFiles: Schema.optional(Schema.Array(NonEmpty)),
   /** Scoped MCP toolkits/capabilities recommended or enforced for this role. */
   toolkits: Schema.optional(Schema.Array(NonEmpty)),

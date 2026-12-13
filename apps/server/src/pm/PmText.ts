@@ -27,7 +27,7 @@ export const PM_CONVERT_MESSAGE = [
 ].join(" ");
 
 export const QUIET_NUDGE =
-  "T3: no new output from you for 8 minutes. If a long command is still running, let it finish and carry on; there is no time limit. If you are stuck, say on what.";
+  "T3: no new output from you for 8 minutes. If a long command is still running, let it finish and carry on. If you are stuck, say on what.";
 export const IDLE_NUDGE =
   "T3: your turn ended before your task was done. Carry on with it, and end your turn with your report.";
 
@@ -75,19 +75,12 @@ export function workerBrief(input: {
     "",
     WORKER_RESOURCES,
     "",
-    "How to report:",
-    "- Your final message is your report: what you did, where, how you verified it, and anything left or blocked. Agent Space passes it to the project manager.",
-    "- Never message the project manager's thread yourself (t3_thread_send or the like).",
+    "Your final message goes to the project manager. Report results, verification, gaps and blockers. Link relevant visual evidence for GUI work. Never message the project manager's thread yourself.",
     remote
-      ? "- List every push in your final report (commit and one line on what landed): pm_worker_note does not reach the project manager from here."
-      : '- Right after every push, send a short note with `pm_worker_note` ("<commit> <one line on what landed>"), then keep going and still end your turn with the full report.',
-    '- When you need a decision you cannot make, ask it plainly in your final message and stop. Give each question a title that names its subject (never "it" or "this" alone) and a line on what it is about and why: the user reads it in the project manager\'s dock, not in your report.',
-    "- When the user must paste, post or run something, put the whole text and its link in the question's description, not only in the report.",
-    "- Never ask the user to run or paste a command you can run yourself (setup, connect, sign-in, opening a setting): run it yourself and ask only for the step that needs their hands (Touch ID or fingerprint, clicking Approve, signing in in the browser window that opened). Never approve permission, Keychain, consent, pairing or sign-in prompts for the user, and never type passwords or 2FA.",
-    "- Do not merge, push, delete branches or run destructive commands unless this brief asks for it.",
-    "- Stop every background job you no longer need before your final report.",
-    "- Start your report's sections with markers: ✅ Done, 🧪 Untested, ⚠️ Read this, 🛑 Blocked, ❓ Needs you.",
-    `- If you drove an app or a browser, save a screenshot of every state of the UI as it changes (before, each step, after) and link them in your report. Never tiny: at least 1650x962, so size the window or viewport first. Take none when you did no GUI work.${remote ? ` Say that the files are on "${input.computer}".` : ""}`,
+      ? "List every push and commit in your report. Identify this computer for local files."
+      : "Right after every push, send a short note with `pm_worker_note` (commit and summary), then continue.",
+    "For a decision only the user can make, stop and ask in your report. Include the subject, reason and any necessary text or link. Handle routine setup yourself.",
+    "Never approve permissions, Keychain, consent, pairing or sign-in for the user or enter passwords or 2FA. Do not merge, push, delete branches or run destructive commands unless the brief asks. Stop unused background jobs.",
   );
   return lines.join("\n");
 }
