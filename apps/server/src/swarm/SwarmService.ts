@@ -6,6 +6,7 @@ import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
 import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import {
   CommandId,
@@ -31,6 +32,7 @@ import {
   selectedTier,
   workerGuidance,
   WORKER_RESOURCES,
+  type ModelFamily,
   type Tier,
 } from "@t3tools/pipelines";
 
@@ -56,7 +58,7 @@ const RUNNING_STATUSES = new Set(["preparing", "queued", "starting", "running"])
 const STOPPED_STATUSES = new Set(["interrupted", "failed", "cancelled"]);
 const SWARM_STALL_AFTER_MS = 8 * 60_000;
 const FORK_CONTEXT_CHAR_LIMIT = 6_000;
-/** Posts carried in one wakeup; older unseen ones are named so the member can `read_board`. */
+/** Posts scanned for one wakeup; older unseen ones are named so the member can `read_board`. */
 const WAKE_POST_LIMIT = 40;
 /** How much of a worker's last reply goes into an idle notice to the coordinator. */
 const NOTICE_TAIL_CHARS = 800;
@@ -250,7 +252,7 @@ const make = Effect.gen(function* () {
     readonly senderThreadId?: string | undefined;
   }) {
     const messageId = MessageId.make(`message:swarm:${input.key}`);
-    yield* threads
+    return yield* threads
       .dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(`command:swarm:${input.key}`),
@@ -265,7 +267,7 @@ const make = Effect.gen(function* () {
           ? {}
           : { senderThreadId: ThreadId.make(input.senderThreadId) }),
       })
-      .pipe(Effect.ignore({ log: true }));
+      .pipe(Effect.tapError(Effect.logWarning), Effect.isSuccess);
   });
 
   /**
@@ -319,40 +321,37 @@ const make = Effect.gen(function* () {
     return post;
   });
 
+  // One delivery at a time: each reads and advances member cursors, so concurrent posts cannot
+  // both send the same backlog or move a cursor past a post that was never dispatched.
+  const deliveryLock = yield* Semaphore.make(1);
   const deliverBoardWakeups = Effect.fn("SwarmService.deliverBoardWakeups")(function* (input: {
     readonly swarm: SwarmRow;
     readonly post: SwarmPostRow;
-    readonly members: ReadonlyArray<SwarmMemberRow>;
     readonly senderThreadId?: string | undefined;
   }) {
     const mentionSet = new Set(input.post.mentions);
     const allBroadcast = mentionSet.has("all");
     const channelBroadcast = mentionSet.has(`#${input.post.channel.toLowerCase()}`);
 
-    for (const member of input.members) {
+    for (const member of yield* store.listMembers(input.swarm.swarmId)) {
       if (!receivesPost(member, input.post)) continue;
+      // An earlier wakeup already carried this post (deliveries can run out of order).
+      if (member.waitSinceSeq >= input.post.seq) continue;
       // Apply the same delivery rules to backlog and trigger, including cross-channel mentions.
       const sincePosts = yield* store.listPosts({
         swarmId: input.swarm.swarmId,
         since: member.waitSinceSeq,
+        before: input.post.seq + 1,
         limit: WAKE_POST_LIMIT,
         newest: true,
       });
-      const include = [
-        ...sincePosts.filter((post) => post.seq < input.post.seq && receivesPost(member, post)),
-        input.post,
-      ];
-      const firstShown = include[0]?.seq ?? input.post.seq;
-      const skipped = firstShown - 1 > member.waitSinceSeq && sincePosts.length >= WAKE_POST_LIMIT;
-      // The member has now seen everything up to this post; the next wakeup starts after it.
-      yield* store.updateMemberState({
-        swarmId: input.swarm.swarmId,
-        name: member.name,
-        state: "working",
-        waitSinceSeq: Math.max(member.waitSinceSeq, input.post.seq),
-      });
+      const include = sincePosts.some((post) => post.seq === input.post.seq)
+        ? sincePosts.filter((post) => receivesPost(member, post))
+        : [input.post];
+      const firstScanned = sincePosts[0]?.seq ?? input.post.seq;
+      const skipped = firstScanned - 1 > member.waitSinceSeq;
       const id = yield* newId;
-      yield* dispatchWakeup({
+      const delivered = yield* dispatchWakeup({
         targetThreadId: member.threadId,
         swarmId: input.swarm.swarmId,
         key: `${input.swarm.swarmId}-${input.post.seq}-${member.name}-${id}`,
@@ -369,6 +368,14 @@ const make = Effect.gen(function* () {
           formatBoardPosts(include),
           "</swarm_wakeup>",
         ].join("\n"),
+      });
+      // Keep the cursor on a failed dispatch so the next wakeup carries these posts again.
+      if (!delivered) continue;
+      yield* store.updateMemberState({
+        swarmId: input.swarm.swarmId,
+        name: member.name,
+        state: "working",
+        waitSinceSeq: input.post.seq,
       });
     }
 
@@ -396,7 +403,7 @@ const make = Effect.gen(function* () {
         ].join("\n"),
       });
     }
-  });
+  }, deliveryLock.withPermits(1));
 
   const postMessage = Effect.fn("SwarmService.postMessage")(function* (
     callerThreadId: string,
@@ -422,13 +429,7 @@ const make = Effect.gen(function* () {
       mentions,
       at,
     });
-    const members = yield* store.listMembers(ctx.swarm.swarmId);
-    yield* deliverBoardWakeups({
-      swarm: ctx.swarm,
-      post,
-      members,
-      senderThreadId: callerThreadId,
-    });
+    yield* deliverBoardWakeups({ swarm: ctx.swarm, post, senderThreadId: callerThreadId });
     yield* changed(ctx.swarm.swarmId);
     return {
       seq: post.seq,
@@ -914,13 +915,7 @@ const make = Effect.gen(function* () {
         mentions: [target.name],
         at,
       });
-      const members = yield* store.listMembers(swarm.swarmId);
-      yield* deliverBoardWakeups({
-        swarm,
-        post,
-        members,
-        senderThreadId: callerThreadId,
-      });
+      yield* deliverBoardWakeups({ swarm, post, senderThreadId: callerThreadId });
       yield* changed(swarm.swarmId);
       return {
         result: `Switched @${target.name} to ${nextModelSelection.instanceId}/${nextModelSelection.model} (post #${post.seq}).`,
@@ -1083,6 +1078,15 @@ const make = Effect.gen(function* () {
       if (routedModel === undefined) {
         const members = yield* store.listMembers(swarm.swarmId);
         const avoidDrivers: Array<string> = [];
+        const avoidFamilies: Array<ModelFamily> = [];
+        const avoidAuthor = (
+          shell: { readonly modelSelection: { readonly model: string } },
+          driver: string | undefined,
+        ) => {
+          if (driver !== undefined && !avoidDrivers.includes(driver)) avoidDrivers.push(driver);
+          const family = detectModelFamily(shell.modelSelection.model) ?? detectModelFamily(driver);
+          if (family !== null && !avoidFamilies.includes(family)) avoidFamilies.push(family);
+        };
         if (ISOLATED_REVIEW_ROLES.has(role.name)) {
           const driverByInstance = new Map(liveProviders.map((p) => [p.instanceId, p.driver]));
           const targetAuthors = members.filter((member) =>
@@ -1096,16 +1100,11 @@ const make = Effect.gen(function* () {
             { concurrency: "unbounded" },
           );
           for (const shell of authorShells) {
-            const driver =
-              shell === null ? undefined : driverByInstance.get(shell.providerInstanceId);
-            if (driver !== undefined && !avoidDrivers.includes(driver)) {
-              avoidDrivers.push(driver);
-            }
+            if (shell !== null) avoidAuthor(shell, driverByInstance.get(shell.providerInstanceId));
           }
-          // When reviewing without a builder in this swarm, avoid the coordinator's provider.
-          if (avoidDrivers.length === 0) {
-            const coordinatorDriver = driverByInstance.get(callerShell.providerInstanceId);
-            if (coordinatorDriver !== undefined) avoidDrivers.push(coordinatorDriver);
+          // When reviewing without a builder in this swarm, avoid the coordinator's model.
+          if (avoidDrivers.length === 0 && avoidFamilies.length === 0) {
+            avoidAuthor(callerShell, driverByInstance.get(callerShell.providerInstanceId));
           }
         }
         const resolution = resolveRole({
@@ -1114,7 +1113,8 @@ const make = Effect.gen(function* () {
           providers: liveProviders,
           limited: yield* limitedFor(members.map((m) => m.threadId)),
           escalate: input.escalate,
-          ...(avoidDrivers.length > 0 ? { avoidDrivers } : {}),
+          avoidDrivers,
+          avoidFamilies,
         });
         if (resolution.ok) {
           routedModel = decodeModelSelection({
@@ -1398,8 +1398,7 @@ const make = Effect.gen(function* () {
       mentions,
       at,
     });
-    const members = yield* store.listMembers(ctx.swarm.swarmId);
-    yield* deliverBoardWakeups({ swarm: ctx.swarm, post, members });
+    yield* deliverBoardWakeups({ swarm: ctx.swarm, post });
     yield* changed(ctx.swarm.swarmId);
     return post;
   });
@@ -1572,7 +1571,7 @@ const make = Effect.gen(function* () {
             })
             .pipe(Effect.orElseSucceed(() => null));
           if (post !== null) {
-            yield* deliverBoardWakeups({ swarm, post, members }).pipe(Effect.ignore);
+            yield* deliverBoardWakeups({ swarm, post }).pipe(Effect.ignore);
             yield* changed(swarm.swarmId);
           }
         }

@@ -46,6 +46,8 @@ export interface PmWorld {
   readonly commands: Array<OrchestrationV2ServerCommand>;
   readonly launches: Array<ThreadLaunch.ThreadLaunchInput>;
   failLaunch: boolean;
+  /** Threads whose message dispatches fail, as a disabled provider would. */
+  readonly failDispatchTo: Set<string>;
 }
 
 export const makeWorld = (): PmWorld => ({
@@ -55,6 +57,7 @@ export const makeWorld = (): PmWorld => ({
   commands: [],
   launches: [],
   failLaunch: false,
+  failDispatchTo: new Set(),
 });
 
 export const shellFor = (
@@ -84,15 +87,22 @@ export const layerFakes = (world: PmWorld) =>
             .map((shell) => shell.id),
         ),
       dispatch: (command) =>
-        Effect.sync(() => {
-          world.commands.push(command);
-          if (command.type === "thread.metadata.update" && command.title !== undefined) {
-            const shell = world.shells.get(command.threadId);
-            if (shell !== undefined)
-              world.shells.set(command.threadId, { ...shell, title: command.title });
-          }
-          return { sequence: world.commands.length, storedEvents: [] };
-        }),
+        command.type === "message.dispatch" && world.failDispatchTo.has(command.threadId)
+          ? Effect.fail(
+              new ThreadManagement.ThreadManagementProviderInstanceDisabledError({
+                projectId: PROJECT,
+                instanceId: ProviderInstanceId.make("codex"),
+              }),
+            )
+          : Effect.sync(() => {
+              world.commands.push(command);
+              if (command.type === "thread.metadata.update" && command.title !== undefined) {
+                const shell = world.shells.get(command.threadId);
+                if (shell !== undefined)
+                  world.shells.set(command.threadId, { ...shell, title: command.title });
+              }
+              return { sequence: world.commands.length, storedEvents: [] };
+            }),
       getThreadRecords: (threadId) =>
         Effect.sync(() => {
           const shell = world.shells.get(threadId) ?? shellFor(threadId);

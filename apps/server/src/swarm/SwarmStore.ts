@@ -196,10 +196,14 @@ export class SwarmStore extends Context.Service<
       readonly mentions: ReadonlyArray<string>;
       readonly at: string;
     }) => Effect.Effect<SwarmPostRow, PmError>;
-    /** Posts after `since`, oldest first. `newest` keeps the last `limit` instead of the first. */
+    /**
+     * Posts after `since` (and before `before`, when given), oldest first. `newest` keeps the
+     * last `limit` instead of the first.
+     */
     readonly listPosts: (input: {
       readonly swarmId: string;
       readonly since: number;
+      readonly before?: number | undefined;
       readonly channel?: string | undefined;
       readonly limit?: number | undefined;
       readonly newest?: boolean | undefined;
@@ -477,22 +481,24 @@ const make = Effect.gen(function* () {
   const listPosts = (input: {
     readonly swarmId: string;
     readonly since: number;
+    readonly before?: number | undefined;
     readonly channel?: string | undefined;
     readonly limit?: number | undefined;
     readonly newest?: boolean | undefined;
   }) => {
     const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
     const order = sql.literal(input.newest === true ? "DESC" : "ASC");
+    const before = input.before ?? Number.MAX_SAFE_INTEGER;
     return wrapSql(
       (input.channel && input.channel !== "*"
         ? sql`
             SELECT * FROM pm_swarm_posts
-            WHERE swarm_id = ${input.swarmId} AND seq > ${input.since} AND (channel = ${input.channel} OR channel = 'main')
+            WHERE swarm_id = ${input.swarmId} AND seq > ${input.since} AND seq < ${before} AND (channel = ${input.channel} OR channel = 'main')
             ORDER BY seq ${order} LIMIT ${limit}
           `
         : sql`
             SELECT * FROM pm_swarm_posts
-            WHERE swarm_id = ${input.swarmId} AND seq > ${input.since}
+            WHERE swarm_id = ${input.swarmId} AND seq > ${input.since} AND seq < ${before}
             ORDER BY seq ${order} LIMIT ${limit}
           `
       ).pipe(

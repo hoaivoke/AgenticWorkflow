@@ -551,4 +551,49 @@ describe("Swarm mode MCP toolkit & service", () => {
       }).pipe(Effect.provide(harness(world)));
     },
   );
+
+  it.effect("routes a reviewer to another model family, not Claude through Antigravity", () => {
+    const world = makeWorld();
+    const coordId = ThreadId.make("thread:coord-family");
+    world.shells.set(
+      coordId,
+      shellFor(coordId, {
+        projectId: ProjectId.make(PROJECT),
+        title: "Family separation",
+        status: "running",
+        activeRunId: RunId.make("run:coord-family"),
+      }),
+    );
+    const providers: ReadonlyArray<ProviderSnapshot> = [
+      PROVIDERS[1]!,
+      {
+        ...PROVIDERS[0]!,
+        models: [
+          { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
+          ...PROVIDERS[0]!.models,
+        ],
+      },
+    ];
+    return Effect.gen(function* () {
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder",
+        role: "builder",
+        brief: "Implement feature",
+      });
+      const builder = world.launches.at(-1)!;
+      expect(builder.modelSelection?.model).toBe("claude-sonnet-5-5");
+      world.shells.set(builder.threadId!, {
+        ...world.shells.get(builder.threadId!)!,
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      });
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "rev",
+        role: "reviewer",
+        brief: "Review the diff cold",
+      });
+      expect(world.launches.at(-1)!.modelSelection?.model).toBe("gemini-4-neon");
+    }).pipe(Effect.provide(harness(world, { providers })));
+  });
 });

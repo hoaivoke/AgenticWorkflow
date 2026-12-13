@@ -163,6 +163,33 @@ describe("swarm regressions", () => {
     },
   );
 
+  it.effect(
+    "B6: a failed wakeup keeps the member's cursor so the next one carries the post",
+    () => {
+      const world = makeWorld();
+      const coordId = setupCoord(world, "thread:b6");
+      return Effect.gen(function* () {
+        yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+        const worker = yield* memberThread(coordId, "w");
+        const before = messagesTo(world, worker).length;
+        world.failDispatchTo.add(worker);
+        yield* callAs(world, coordId, "post_message", { text: "@w first instruction" });
+        world.failDispatchTo.delete(worker);
+        yield* callAs(world, coordId, "post_message", { text: "unrelated note" });
+        yield* callAs(world, coordId, "post_message", { text: "@w second instruction" });
+        const wakeups = messagesTo(world, worker).slice(before);
+        expect(wakeups).toHaveLength(1);
+        expect(wakeups[0]!.text).toContain("@w first instruction");
+        expect(wakeups[0]!.text).toContain("@w second instruction");
+        expect(wakeups[0]!.text).not.toContain("unrelated note");
+        yield* callAs(world, coordId, "post_message", { text: "@w third instruction" });
+        const third = messagesTo(world, worker).at(-1)!.text;
+        expect(third).toContain("@w third instruction");
+        expect(third).not.toContain("second instruction");
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
+
   it.effect("B2: a new swarm task after `done` starts a fresh, active swarm", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:b2");
