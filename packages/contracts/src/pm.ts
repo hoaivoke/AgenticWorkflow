@@ -368,8 +368,20 @@ export const PmSwarmBoard = Schema.Struct({
   posts: Schema.Array(PmSwarmPost),
   viewerRole: Schema.Literals(["coordinator", "member"]),
   viewerName: Schema.String,
+  /** Posts older than the first one here exist; ask `pm.swarm.get` with `beforeSeq` for them. */
+  hasOlderPosts: Schema.optional(Schema.Boolean),
 });
 export type PmSwarmBoard = typeof PmSwarmBoard.Type;
+
+/**
+ * One `pm.swarm.subscribe` value. Without `postsAfter` it is the whole board with its newest
+ * posts; with it, `posts` holds only posts after that seq, to append to the previous value.
+ */
+export const PmSwarmBoardEvent = Schema.Struct({
+  ...PmSwarmBoard.fields,
+  postsAfter: Schema.optional(Schema.Number),
+});
+export type PmSwarmBoardEvent = typeof PmSwarmBoardEvent.Type;
 
 // pipelines: visual agent framework builder & unified cross-model thread harness.
 export const PmPipelineTier = Schema.Literals(["small", "mid", "frontier"]);
@@ -624,6 +636,7 @@ export const PM_WS_METHODS = {
   t3SetSync: "pm.t3.setSync",
   t3Import: "pm.t3.import",
   swarmGet: "pm.swarm.get",
+  swarmSubscribe: "pm.swarm.subscribe",
   swarmPost: "pm.swarm.post",
   pipelinesGet: "pm.pipelines.get",
   roleSave: "pm.pipelines.roleSave",
@@ -635,7 +648,8 @@ export const PM_WS_METHODS = {
 /** The streaming `pm.*` methods, for the client runtime's subscription factory. */
 export type PmSubscriptionRpcTag =
   | typeof PM_WS_METHODS.subscribe
-  | typeof PM_WS_METHODS.subscribeThread;
+  | typeof PM_WS_METHODS.subscribeThread
+  | typeof PM_WS_METHODS.swarmSubscribe;
 
 const AskTarget = { ...PmTarget, ask: Schema.Number };
 
@@ -791,9 +805,20 @@ export const PmRpcGroup = RpcGroup.make(
     error: PmRpcError,
   }),
   Rpc.make(PM_WS_METHODS.swarmGet, {
-    payload: Schema.Struct({ threadId: ThreadId }),
+    payload: Schema.Struct({
+      threadId: ThreadId,
+      /** Only posts before this seq: a page of older history. Older servers ignore it. */
+      beforeSeq: Schema.optional(Schema.Number),
+      postLimit: Schema.optional(Schema.Number),
+    }),
     success: Schema.NullOr(PmSwarmBoard),
     error: PmRpcError,
+  }),
+  Rpc.make(PM_WS_METHODS.swarmSubscribe, {
+    payload: Schema.Struct({ threadId: ThreadId }),
+    success: Schema.NullOr(PmSwarmBoardEvent),
+    error: PmRpcError,
+    stream: true,
   }),
   Rpc.make(PM_WS_METHODS.swarmPost, {
     payload: Schema.Struct({
@@ -884,5 +909,6 @@ export const PM_READ_RPC_SCOPES = {
   [PM_WS_METHODS.settingsGet]: AuthOrchestrationReadScope,
   [PM_WS_METHODS.t3Status]: AuthSettingsWriteScope,
   [PM_WS_METHODS.swarmGet]: AuthOrchestrationReadScope,
+  [PM_WS_METHODS.swarmSubscribe]: AuthOrchestrationReadScope,
   [PM_WS_METHODS.pipelinesGet]: AuthOrchestrationReadScope,
 } as const;

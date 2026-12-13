@@ -2,6 +2,7 @@ import type {
   EnvironmentId,
   PmSwarmMember,
   PmSwarmMemberState,
+  PmSwarmPost,
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -33,6 +34,9 @@ const MEMBER_STATE_TONE: Record<PmSwarmMemberState, string> = {
   killed: "bg-muted text-muted-foreground line-through",
 };
 
+/** Posts shown at first, and how many more each "Show older" adds or fetches. */
+const FEED_PAGE = 60;
+
 const STAGE_STATUS_TONE: Record<StageStatus, string> = {
   "not-started": "text-muted-foreground",
   running: "text-emerald-600 dark:text-emerald-400",
@@ -54,23 +58,39 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   const feedRef = useRef<HTMLDivElement | null>(null);
   const stuckToBottomRef = useRef(true);
 
+  const [visibleCount, setVisibleCount] = useState(FEED_PAGE);
+  const [older, setOlder] = useState<{
+    readonly swarmId: string;
+    readonly posts: ReadonlyArray<PmSwarmPost>;
+    readonly hasMore: boolean;
+  } | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+
   const swarmStatus = board?.swarm.status ?? null;
   const refresh = query.refresh;
+  const live = query.live;
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls the active swarm board on a 3s interval while mounted and clears the timer on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- servers without pm.swarm.subscribe are polled every 3s while the swarm is active; the timer clears on unmount
   useEffect(() => {
-    if (swarmStatus !== "active") return;
+    if (live || swarmStatus !== "active") return;
     const timer = window.setInterval(() => {
       refresh();
     }, 3_000);
     return () => window.clearInterval(timer);
-  }, [swarmStatus, refresh]);
+  }, [live, swarmStatus, refresh]);
 
   const channels = (board?.channels ?? []).filter((channel) => !channel.archived);
   const mainChannel = channels.find((channel) => channel.name === "main");
   const boundPipelineName =
     board?.pipeline?.name ?? mainChannel?.topic.match(/^pipeline:([a-z0-9_-]+)/i)?.[1] ?? null;
-  const allPosts = board?.posts ?? [];
+  const livePosts = board?.posts ?? [];
+  const olderPosts =
+    older !== null && older.swarmId === board?.swarm.swarmId
+      ? older.posts.filter((post) => post.seq < (livePosts[0]?.seq ?? Infinity))
+      : [];
+  const allPosts = olderPosts.length === 0 ? livePosts : [...olderPosts, ...livePosts];
+  const canFetchOlder =
+    olderPosts.length > 0 ? older?.hasMore === true : board?.hasOlderPosts === true;
   const flaggedScreenshots = allPosts.flatMap((post) => {
     const found: Array<{
       readonly seq: number;
@@ -91,11 +111,12 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
     }
     return found;
   });
-  const posts = (
+  const channelPosts =
     selectedChannel === "all"
       ? allPosts
-      : allPosts.filter((post) => post.channel === selectedChannel)
-  ).slice(-60);
+      : allPosts.filter((post) => post.channel === selectedChannel);
+  const posts = channelPosts.slice(-visibleCount);
+  const hasOlderToShow = channelPosts.length > posts.length || canFetchOlder;
   const latestPostSeq = posts.at(-1)?.seq ?? 0;
 
   const scrollKey = `${selectedChannel}:${latestPostSeq}`;
@@ -163,6 +184,32 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
       ? selectedChannel
       : "main";
 
+  const showOlder = async () => {
+    if (channelPosts.length > posts.length) {
+      setVisibleCount((count) => count + FEED_PAGE);
+      return;
+    }
+    const oldestSeq = allPosts[0]?.seq;
+    if (oldestSeq === undefined || loadingOlder) return;
+    setLoadingOlder(true);
+    const page = await runPmCommand(
+      pmCommands.swarmPostsBefore,
+      {
+        environmentId: props.threadRef.environmentId,
+        input: { threadId: props.threadRef.threadId, beforeSeq: oldestSeq, postLimit: FEED_PAGE },
+      },
+      gt`Could not load older swarm posts`,
+    ).catch(() => null);
+    setLoadingOlder(false);
+    if (page === null || page.swarm.swarmId !== board.swarm.swarmId) return;
+    setOlder({
+      swarmId: page.swarm.swarmId,
+      posts: [...page.posts.filter((post) => post.seq < oldestSeq), ...olderPosts],
+      hasMore: page.hasOlderPosts === true,
+    });
+    setVisibleCount((count) => count + FEED_PAGE);
+  };
+
   const sendPost = async () => {
     const text = draft.trim();
     if (!text || posting) return;
@@ -182,7 +229,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
     setPosting(false);
     if (ok) {
       setDraft("");
-      refresh();
+      if (!live) refresh();
     }
   };
 
@@ -302,6 +349,18 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           }}
           className="flex max-h-56 flex-col gap-1.5 overflow-y-auto rounded-md border border-border/60 bg-background/50 p-2"
         >
+          {hasOlderToShow ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost-muted"
+              className="self-center"
+              disabled={loadingOlder}
+              onClick={() => void showOlder()}
+            >
+              {gt`Show older messages`}
+            </Button>
+          ) : null}
           {posts.length === 0 ? (
             <div className="text-muted-foreground">{gt`No board messages yet.`}</div>
           ) : (

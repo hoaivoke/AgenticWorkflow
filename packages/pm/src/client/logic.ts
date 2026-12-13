@@ -1,4 +1,12 @@
-import type { EnvironmentId, PmAsk, PmItem, PmShownItemStatus, ThreadId } from "@t3tools/contracts";
+import type {
+  EnvironmentId,
+  PmAsk,
+  PmItem,
+  PmShownItemStatus,
+  PmSwarmBoard,
+  PmSwarmBoardEvent,
+  ThreadId,
+} from "@t3tools/contracts";
 import { PM_SHOWN_STATUS_ORDER } from "../work.ts";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 
@@ -202,4 +210,27 @@ export function pmWaitTarget(
   const text = wait.onRef.trim();
   const stripped = text.replace(WAIT_LEAD, "").trim();
   return { kind: "text", text: stripped.length > 0 ? stripped : text };
+}
+
+/** Newest posts a live board keeps; older ones stay reachable through `pm.swarm.get` pages. */
+export const LIVE_SWARM_BOARD_POSTS = 300;
+
+/** Folds one `pm.swarm.subscribe` value into the board it updates. */
+export function applySwarmBoardEvent(
+  previous: PmSwarmBoard | null,
+  event: PmSwarmBoardEvent | null,
+): PmSwarmBoard | null {
+  if (event === null) return null;
+  const { postsAfter, ...board } = event;
+  if (postsAfter === undefined || previous === null) return board;
+  const merged = [
+    ...previous.posts.filter((post) => post.seq <= postsAfter),
+    ...board.posts.filter((post) => post.seq > postsAfter),
+  ];
+  const trimmed = merged.length > LIVE_SWARM_BOARD_POSTS;
+  return {
+    ...board,
+    posts: trimmed ? merged.slice(-LIVE_SWARM_BOARD_POSTS) : merged,
+    hasOlderPosts: trimmed || previous.hasOlderPosts === true,
+  };
 }

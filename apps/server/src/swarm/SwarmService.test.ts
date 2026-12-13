@@ -4,6 +4,7 @@ import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
@@ -551,6 +552,53 @@ describe("Swarm mode MCP toolkit & service", () => {
       }).pipe(Effect.provide(harness(world)));
     },
   );
+
+  it.effect("streams the board once, then only the posts after the last one sent", () => {
+    const world = makeWorld();
+    const coordId = ThreadId.make("thread:coord-stream");
+    world.shells.set(
+      coordId,
+      shellFor(coordId, {
+        projectId: ProjectId.make(PROJECT),
+        title: "Live board",
+        status: "running",
+        activeRunId: RunId.make("run:coord-stream"),
+      }),
+    );
+    return Effect.gen(function* () {
+      const service = yield* SwarmService.SwarmService;
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+      for (let index = 1; index <= 120; index++) {
+        yield* service.postFromUser(coordId, `note ${index}`);
+      }
+      const values = yield* Queue.unbounded<unknown>();
+      yield* service.subscribeBoard(coordId).pipe(
+        Stream.runForEach((value) => Queue.offer(values, value)),
+        Effect.forkScoped,
+      );
+      const first = (yield* Queue.take(values)) as SwarmService.SwarmBoardSnapshot;
+      expect(first.posts).toHaveLength(100);
+      expect(first.hasOlderPosts).toBe(true);
+      expect("postsAfter" in first).toBe(false);
+      const lastSeq = first.posts.at(-1)!.seq;
+
+      yield* service.postFromUser(coordId, "newest note");
+      yield* TestClock.adjust("200 millis");
+      const next = (yield* Queue.take(values)) as SwarmService.SwarmBoardSnapshot & {
+        readonly postsAfter: number;
+      };
+      expect(next.postsAfter).toBe(lastSeq);
+      expect(next.posts.map((post) => post.text)).toEqual(["newest note"]);
+
+      const older = yield* service.getBoardForThread(coordId, {
+        beforeSeq: first.posts[0]!.seq,
+        postLimit: 50,
+      });
+      expect(older?.posts).toHaveLength(21);
+      expect(older?.posts.at(-1)!.seq).toBe(first.posts[0]!.seq - 1);
+      expect(older?.hasOlderPosts).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(harness(world)));
+  });
 
   it.effect("routes a reviewer to another model family, not Claude through Antigravity", () => {
     const world = makeWorld();

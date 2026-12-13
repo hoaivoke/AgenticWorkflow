@@ -1,3 +1,5 @@
+import * as NodeUtil from "node:util";
+
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -60,6 +62,9 @@ const SWARM_STALL_AFTER_MS = 8 * 60_000;
 const FORK_CONTEXT_CHAR_LIMIT = 6_000;
 /** Posts scanned for one wakeup; older unseen ones are named so the member can `read_board`. */
 const WAKE_POST_LIMIT = 40;
+/** Posts in one `pm.swarm.get` page, and in the first value of a board subscription. */
+const BOARD_PAGE_POSTS = 300;
+const LIVE_BOARD_POSTS = 100;
 /** How much of a worker's last reply goes into an idle notice to the coordinator. */
 const NOTICE_TAIL_CHARS = 800;
 const NUDGE_MEMORY_MS = 24 * 60 * 60_000;
@@ -100,6 +105,7 @@ export interface SwarmBoardSnapshot {
   } | null;
   readonly viewerRole: "coordinator" | "member";
   readonly viewerName: string;
+  readonly hasOlderPosts: boolean;
 }
 
 export interface SwarmManageInput {
@@ -1307,8 +1313,23 @@ const make = Effect.gen(function* () {
     }));
   });
 
-  const getBoardForThread = Effect.fn("SwarmService.getBoardForThread")(function* (
+  /** The newest `limit` posts before `beforeSeq`, and whether older ones exist. */
+  const newestPosts = (swarmId: string, limit: number, beforeSeq?: number) =>
+    store.listPosts({ swarmId, since: 0, before: beforeSeq, limit: limit + 1, newest: true }).pipe(
+      Effect.map((rows) => ({
+        posts: rows.length > limit ? rows.slice(1) : rows,
+        hasOlderPosts: rows.length > limit,
+      })),
+    );
+
+  const boardFor = Effect.fn("SwarmService.boardFor")(function* (
     threadId: string,
+    readPosts: (
+      swarmId: string,
+    ) => Effect.Effect<
+      { readonly posts: ReadonlyArray<SwarmPostRow>; readonly hasOlderPosts: boolean },
+      PmError
+    >,
   ): Effect.fn.Return<SwarmBoardSnapshot | null, PmError> {
     const ctx = yield* store.findSwarmForThread(threadId);
     if (ctx === null) return null;
@@ -1346,12 +1367,7 @@ const make = Effect.gen(function* () {
       }),
     );
     const channels = yield* store.listChannels(ctx.swarm.swarmId);
-    const posts = yield* store.listPosts({
-      swarmId: ctx.swarm.swarmId,
-      since: 0,
-      limit: 300,
-      newest: true,
-    });
+    const { posts, hasOlderPosts } = yield* readPosts(ctx.swarm.swarmId);
     const boundName = extractBoundPipeline(channels);
     let pipeline: SwarmBoardSnapshot["pipeline"] = null;
     if (boundName !== null) {
@@ -1377,8 +1393,85 @@ const make = Effect.gen(function* () {
       pipeline,
       viewerRole: ctx.member === null ? "coordinator" : "member",
       viewerName: ctx.memberName,
+      hasOlderPosts,
     };
   });
+
+  const getBoardForThread = (
+    threadId: string,
+    options?: { readonly beforeSeq?: number | undefined; readonly postLimit?: number | undefined },
+  ) =>
+    boardFor(threadId, (swarmId) =>
+      newestPosts(
+        swarmId,
+        Math.min(Math.max(Math.floor(options?.postLimit ?? BOARD_PAGE_POSTS), 1), BOARD_PAGE_POSTS),
+        options?.beforeSeq,
+      ),
+    );
+
+  /**
+   * The board, then one value per change to its swarm: the whole board with its newest posts
+   * first, then the same board with only posts after the last one sent (`postsAfter`).
+   */
+  const subscribeBoard = (threadId: string) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Subscribe before the first read so no change between the two is missed.
+        const subscription = yield* PubSub.subscribe(changes);
+        let started = false;
+        let sent: {
+          readonly swarmId: string;
+          readonly active: boolean;
+          readonly lastSeq: number;
+          readonly rest: Omit<SwarmBoardSnapshot, "posts" | "hasOlderPosts">;
+        } | null = null;
+        // `undefined` means nothing changed for this viewer.
+        const next = Effect.gen(function* () {
+          const previous = sent;
+          const first = !started;
+          started = true;
+          let appended = false;
+          const board = yield* boardFor(threadId, (swarmId) => {
+            if (previous === null || previous.swarmId !== swarmId) {
+              return newestPosts(swarmId, LIVE_BOARD_POSTS);
+            }
+            return store
+              .listPosts({ swarmId, since: previous.lastSeq, limit: LIVE_BOARD_POSTS })
+              .pipe(
+                Effect.flatMap((posts) => {
+                  // Too far behind to append: start over from the newest posts.
+                  if (posts.length >= LIVE_BOARD_POSTS)
+                    return newestPosts(swarmId, LIVE_BOARD_POSTS);
+                  appended = true;
+                  return Effect.succeed({ posts, hasOlderPosts: false });
+                }),
+              );
+          });
+          sent = null;
+          if (board === null) return first || previous !== null ? null : undefined;
+          const { posts, hasOlderPosts: _hasOlderPosts, ...rest } = board;
+          sent = {
+            swarmId: board.swarm.swarmId,
+            active: board.swarm.status === "active",
+            lastSeq: posts.at(-1)?.seq ?? (appended && previous !== null ? previous.lastSeq : 0),
+            rest,
+          };
+          if (!appended || previous === null) return board;
+          if (posts.length === 0 && NodeUtil.isDeepStrictEqual(rest, previous.rest))
+            return undefined;
+          return { ...rest, posts, postsAfter: previous.lastSeq };
+        });
+        return Stream.concat(
+          Stream.fromEffect(next),
+          Stream.fromSubscription(subscription).pipe(
+            // A coordinator whose swarm ended may get a new swarm under another id.
+            Stream.filter((swarmId) => sent === null || !sent.active || swarmId === sent.swarmId),
+            Stream.debounce("100 millis"),
+            Stream.mapEffect(() => next),
+          ),
+        ).pipe(Stream.filter((value) => value !== undefined));
+      }),
+    );
 
   const postFromUser = Effect.fn("SwarmService.postFromUser")(function* (
     threadId: string,
@@ -1605,6 +1698,7 @@ const make = Effect.gen(function* () {
     readBoard,
     swarmWait,
     getBoardForThread,
+    subscribeBoard,
     listSidebarSummaries,
     postFromUser,
     syncMemberOnThreadShell,

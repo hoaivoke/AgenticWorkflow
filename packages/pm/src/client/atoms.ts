@@ -2,6 +2,7 @@ import {
   type EnvironmentId,
   PM_WS_METHODS,
   type PmSummary,
+  type PmSwarmBoard,
   type ThreadId,
 } from "@t3tools/contracts";
 import type { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
@@ -11,8 +12,10 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
+import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 
+import { applySwarmBoardEvent } from "./logic.ts";
 import { EMPTY_PM_INDEX, type PmIndex, pmIndexSnapshot, pmKey } from "./pmIndex.ts";
 
 type ServerConfigs = ReadonlyMap<
@@ -51,6 +54,22 @@ export function createPmClient<R, ER>(
     tag: PM_WS_METHODS.swarmGet,
     staleTimeMs: 0,
     idleTtlMs: 30_000,
+  });
+  /** The board pushed on change, for servers with `pmSwarmSubscribe`; others poll `swarmBoard`. */
+  const swarmBoardLive = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    label: "environment-data:pm:swarm-subscribe",
+    tag: PM_WS_METHODS.swarmSubscribe,
+    idleTtlMs: 30_000,
+    transform: (stream) =>
+      stream.pipe(
+        Stream.mapAccum(
+          (): PmSwarmBoard | null => null,
+          (previous, event) => {
+            const board = applySwarmBoardEvent(previous, event);
+            return [board, [board]] as const;
+          },
+        ),
+      ),
   });
   const pipelinesSnapshot = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:pm:pipelines-get",
@@ -151,6 +170,10 @@ export function createPmClient<R, ER>(
       label: "environment-data:pm:t3-import",
       tag: PM_WS_METHODS.t3Import,
     }),
+    swarmPostsBefore: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:pm:swarm-posts-before",
+      tag: PM_WS_METHODS.swarmGet,
+    }),
     swarmPost: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pm:swarm-post",
       tag: PM_WS_METHODS.swarmPost,
@@ -214,6 +237,7 @@ export function createPmClient<R, ER>(
     settingsQuery,
     t3StatusQuery,
     swarmBoard,
+    swarmBoardLive,
     pipelinesSnapshot,
     commands,
     indexAtom,

@@ -9,6 +9,7 @@ import {
 import { asPmIndex, createPmClient, type PmIndex, pmKey } from "@t3tools/pm/client";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { useServerConfigs } from "../state/entities";
 import { environmentPresentations } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
 import { useEnvironmentScope } from "../state/session";
@@ -25,6 +26,7 @@ export const {
 } = pmClient;
 const pmThreadDetail = pmClient.threadDetail;
 const pmSwarmBoardQuery = pmClient.swarmBoard;
+const pmSwarmBoardLive = pmClient.swarmBoardLive;
 const pmPipelinesSnapshotQuery = pmClient.pipelinesSnapshot;
 
 /** Upstream tests that mock `useAtomValue` hand back their own values; those read as no PMs. */
@@ -54,18 +56,27 @@ export function usePmThreadDetail(
   return query.data ?? null;
 }
 
-/** Shared Swarm board for either the coordinator thread or one of its member threads. */
+/**
+ * Shared Swarm board for either the coordinator thread or one of its member threads. Pushed on
+ * change where the server streams it; `live: false` means the caller has to poll `refresh`.
+ */
 export function useSwarmBoard(
   environmentId: EnvironmentId | null,
   threadId: ThreadId | string | null,
   enabled = true,
 ) {
   const canRead = useEnvironmentScope(environmentId, AuthOrchestrationReadScope);
-  return useEnvironmentQuery(
+  const configs = useServerConfigs();
+  const live =
+    environmentId !== null &&
+    configs.get(environmentId)?.environment.capabilities.pmSwarmSubscribe === true;
+  const target =
     environmentId === null || threadId === null || !enabled || !canRead
       ? null
-      : pmSwarmBoardQuery({ environmentId, input: { threadId: threadId as ThreadId } }),
-  );
+      : { environmentId, input: { threadId: threadId as ThreadId } };
+  const pushed = useEnvironmentQuery(target !== null && live ? pmSwarmBoardLive(target) : null);
+  const polled = useEnvironmentQuery(target !== null && !live ? pmSwarmBoardQuery(target) : null);
+  return { ...(live ? pushed : polled), live };
 }
 
 /** Project roles, pipelines, live providers and discovered skills, for Pipelines Studio and the mode menu. */

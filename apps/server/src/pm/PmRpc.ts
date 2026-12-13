@@ -60,6 +60,7 @@ const unavailableHandlers = PmServerRpcGroup.of({
   [PM_WS_METHODS.t3SetSync]: refuse,
   [PM_WS_METHODS.t3Import]: refuse,
   [PM_WS_METHODS.swarmGet]: () => Effect.succeed(null),
+  [PM_WS_METHODS.swarmSubscribe]: () => Stream.succeed(null),
   [PM_WS_METHODS.swarmPost]: refuse,
   [PM_WS_METHODS.pipelinesGet]: refuse,
   [PM_WS_METHODS.roleSave]: refuse,
@@ -141,8 +142,12 @@ export const makePmRpcHandlers = Effect.gen(function* () {
     [PM_WS_METHODS.t3SetSync]: ({ enabled }) =>
       t3Call((service) => service.setSyncEnabled(enabled)),
     [PM_WS_METHODS.t3Import]: ({ mode }) => t3Call((service) => service.importThreads(mode)),
-    [PM_WS_METHODS.swarmGet]: ({ threadId }) =>
-      swarm === undefined ? Effect.succeed(null) : swarm.getBoardForThread(threadId),
+    [PM_WS_METHODS.swarmGet]: ({ threadId, beforeSeq, postLimit }) =>
+      swarm === undefined
+        ? Effect.succeed(null)
+        : swarm.getBoardForThread(threadId, { beforeSeq, postLimit }),
+    [PM_WS_METHODS.swarmSubscribe]: ({ threadId }) =>
+      swarm === undefined ? Stream.succeed(null) : swarm.subscribeBoard(threadId),
     [PM_WS_METHODS.swarmPost]: ({ threadId, text, channel }) =>
       swarmCall((service) => service.postFromUser(threadId, text, channel)),
     [PM_WS_METHODS.pipelinesGet]: ({ projectId }) =>
