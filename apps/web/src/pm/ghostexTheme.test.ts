@@ -71,12 +71,12 @@ describe("PM_GHOSTEX_THEME", () => {
     for (const preset of PM_END4_THEMES.filter((theme) => theme.id !== PM_END4_THEME.id)) {
       expect(end4ArtPending(preset.id)).toBe(true);
       expect(preset.css).toContain("--pm-page-art: none;");
-      expect(preset.css).not.toContain("data:image/webp");
+      expect(preset.css).not.toContain("data:image/");
       expect(getThemeDefinition(preset.id)).toBe(preset);
 
       const loaded = await loadEnd4ThemeArt(preset.id);
       expect(end4ArtPending(preset.id)).toBe(false);
-      expect(loaded?.css).toContain('--pm-page-art: url("data:image/webp;base64,');
+      expect(loaded?.css).toMatch(/--pm-page-art: url\("data:image\/(?:webp|avif);base64,/);
       expect(themeCssLoadsRemoteFiles(loaded?.css ?? "")).toBe(false);
       expect(getThemeDefinition(preset.id)).toBe(loaded);
       // Palette and variables are unchanged; only the art line differs.
@@ -92,7 +92,7 @@ describe("PM_GHOSTEX_THEME", () => {
   it("carries the wallpaper into an exported or duplicated preset", async () => {
     const loaded = await loadEnd4ThemeArt("pm-end4-frieren");
     const exported = serializeThemeFile(getThemeDefinition("pm-end4-frieren") ?? PM_END4_THEME);
-    expect(exported).toContain("data:image/webp;base64,");
+    expect(exported).toContain("data:image/avif;base64,");
     expect(parseThemeFile(JSON.parse(exported)).css).toBe(loaded?.css);
   });
 });

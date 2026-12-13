@@ -14,8 +14,10 @@ type ArtModule = { readonly default: string };
 interface End4PresetSpec {
   readonly id: string;
   readonly label: string;
-  /** Base64 WebP wallpaper: inline for the default preset, a chunk fetched on first use otherwise. */
+  /** Base64 wallpaper: inline for the default preset, a chunk fetched on first use otherwise. */
   readonly art: string | (() => Promise<ArtModule>);
+  /** AVIF fits a sharper picture under THEME_CSS_MAX_LENGTH, so an exported copy still imports. */
+  readonly artType?: "webp" | "avif";
   readonly colors: Partial<ThemeColors>;
   readonly vars: Readonly<Record<string, string>>;
 }
@@ -36,7 +38,8 @@ function buildEnd4Theme(spec: End4PresetSpec): ThemeDefinition {
   const withArt = (artB64: string): ThemeDefinition => {
     const art = artB64.trim();
     // Without a value the layout sheet's body background is invalid and drops its scrim and fill.
-    const artValue = art.length > 0 ? `url("data:image/webp;base64,${art}")` : "none";
+    const artValue =
+      art.length > 0 ? `url("data:image/${spec.artType ?? "webp"};base64,${art}")` : "none";
     const css = [
       end4LayoutCss,
       "",
@@ -523,7 +526,8 @@ const PM_END4_FRIEREN_THEME: ThemeDefinition = buildEnd4Theme({
   id: "pm-end4-frieren",
   // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
   label: "end4 Frieren",
-  art: () => import("../../../../docs/pm/theme/end4/frieren.webp.b64?raw"),
+  art: () => import("../../../../docs/pm/theme/end4/frieren.avif.b64?raw"),
+  artType: "avif",
   colors: {
     canvas: "#10122a",
     chrome: "#10122a",
