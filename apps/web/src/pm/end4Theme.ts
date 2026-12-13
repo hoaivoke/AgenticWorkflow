@@ -1,4 +1,4 @@
-// t3code-pm: end4-pC preset suite (layout/palettes adapted from pctrade/end4-pC; backgrounds from ahmad9059/HyprFlux).
+// t3code-pm: end4-pC preset suite (layout/palettes adapted from pctrade/end4-pC; original five backgrounds from ahmad9059/HyprFlux).
 import {
   T3_CODE_DARK_THEME_COLORS,
   type ThemeColors,
@@ -7,6 +7,7 @@ import {
 
 import defaultArtB64 from "../../../../docs/pm/theme/end4/default.webp.b64?raw";
 import everforestArtB64 from "../../../../docs/pm/theme/end4/everforest.webp.b64?raw";
+import frierenArtB64 from "../../../../docs/pm/theme/end4/frieren.webp.b64?raw";
 import glassArtB64 from "../../../../docs/pm/theme/end4/glass.webp.b64?raw";
 import sakuraArtB64 from "../../../../docs/pm/theme/end4/sakura.webp.b64?raw";
 import tokyoArtB64 from "../../../../docs/pm/theme/end4/tokyo.webp.b64?raw";
@@ -480,10 +481,98 @@ const PM_END4_TOKYO_THEME: ThemeDefinition = buildEnd4Theme({
   },
 });
 
+const PM_END4_FRIEREN_THEME: ThemeDefinition = buildEnd4Theme({
+  id: "pm-end4-frieren",
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- theme name, like T3's built-in theme labels
+  label: "end4 Frieren",
+  artB64: frierenArtB64,
+  colors: {
+    canvas: "#10122a",
+    chrome: "#10122a",
+    toolbar: "#191c3a",
+    toolbarForeground: "#f6f2ff",
+    toolbarBorder: "#383960",
+    toolbarControl: "#292c50",
+    toolbarControlForeground: "#f6f2ff",
+    toolbarControlHover: "#393b66",
+    surface: "#191c3a",
+    surfaceRaised: "#26294b",
+    surfaceOverlay: "#202342",
+    text: "#f6f2ff",
+    textMuted: "#d5d1ed",
+    border: "#41436a",
+    input: "#4a4d77",
+    focus: "#ffc9a9",
+    accent: "#decaff",
+    accentForeground: "#23173d",
+    secondary: "#30325a",
+    secondaryForeground: "#f6f2ff",
+    muted: "#212443",
+    mutedForeground: "#d5d1ed",
+    placeholder: "#b2afd2",
+    secondaryLabel: "#ddd8f5",
+    iconMuted: "#c4bee6",
+    error: "#ff97ad",
+    errorForeground: "#ffbac8",
+    errorSurface: "#411f39",
+    warning: "#ffbe93",
+    warningForeground: "#ffdbba",
+    warningSurface: "#402936",
+    update: "#ffc9a9",
+    updateForeground: "#ffdcc6",
+    updateSurface: "#422b40",
+    accentSurface: "#433765",
+    accentSurfaceForeground: "#f2e6ff",
+    messageSurface: "#38325f",
+    messageForeground: "#faf4ff",
+    messageAction: "#decaff",
+    messageActionForeground: "#23173d",
+    messageActionHover: "#ffc9a9",
+    codeBackground: "#14162f",
+    codeForeground: "#f6f2ff",
+    sidebar: "#171a36",
+    sidebarForeground: "#f6f2ff",
+    sidebarMutedForeground: "#c4bee6",
+    sidebarControlSurface: "#252849",
+    sidebarRowHover: "#31335b",
+    sidebarRowActive: "#483d70",
+    sidebarRowSelected: "#393562",
+    sidebarBorder: "#383960",
+    terminalBackground: "#10122a",
+    terminalCursor: "#ffc9a9",
+    terminalSelection: "rgb(222 202 255 / 0.28)",
+    searchMatchBackground: "rgb(222 202 255 / 0.32)",
+    searchMatchForeground: "#faf4ff",
+    searchMatchActiveBackground: "#ffc9a9",
+    searchMatchActiveForeground: "#23173d",
+  },
+  vars: {
+    "--end4-scrim": "rgb(11 12 36 / 0.68)",
+    "--end4-surface-lowest": "#10122a",
+    "--end4-sidebar-bg": "rgb(23 26 54 / 0.76)",
+    "--end4-header-bg": "rgb(25 28 58 / 0.72)",
+    "--end4-composer-bg": "rgb(32 35 66 / 0.84)",
+    "--end4-card-bg": "rgb(32 35 66 / 0.78)",
+    "--end4-overlay-bg": "rgb(27 30 58 / 0.94)",
+    "--end4-usage-bg": "rgb(38 41 75 / 0.82)",
+    "--end4-outline": "rgb(222 202 255 / 0.2)",
+    "--end4-outline-subtle": "rgb(222 202 255 / 0.12)",
+    "--end4-primary-wash": "rgb(222 202 255 / 0.16)",
+    "--end4-primary-container": "rgb(56 50 95 / 0.84)",
+    "--end4-primary-bubble-border": "rgb(222 202 255 / 0.26)",
+    "--end4-accent": "#decaff",
+    "--end4-accent-hover": "#ffc9a9",
+    "--end4-accent-fg": "#23173d",
+    "--end4-update-fg": "#ffdcc6",
+    "--end4-thumb": "rgb(222 202 255 / 0.3)",
+  },
+});
+
 export const PM_END4_THEMES: ReadonlyArray<ThemeDefinition> = [
   PM_END4_THEME,
   PM_END4_GLASS_THEME,
   PM_END4_SAKURA_THEME,
   PM_END4_EVERFOREST_THEME,
   PM_END4_TOKYO_THEME,
+  PM_END4_FRIEREN_THEME,
 ];

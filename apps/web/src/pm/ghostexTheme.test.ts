@@ -37,13 +37,14 @@ describe("PM_GHOSTEX_THEME", () => {
     expect(PM_GHOSTEX_THEME.appearance).toBe("dark");
   });
 
-  it("registers all 5 end4-pC presets with embedded wallpaper art and keeps Ghostex reserved", () => {
+  it("registers the end4-pC presets with embedded wallpaper art and keeps Ghostex reserved", () => {
     const end4Css = NodeFS.readFileSync(
       new URL("../../../../docs/pm/theme/pm3code-end4.css", import.meta.url),
       "utf8",
     );
     expect(themeCssLoadsRemoteFiles(end4Css)).toBe(false);
-    expect(PM_END4_THEMES).toHaveLength(5);
+    expect(PM_END4_THEMES).toHaveLength(6);
+    expect(getThemeDefinition("pm-end4-frieren")?.label).toBe("end4 Frieren");
     for (const preset of PM_END4_THEMES) {
       expect(preset.css).toContain('url("data:image/webp;base64,');
       expect(themeCssLoadsRemoteFiles(preset.css ?? "")).toBe(false);
