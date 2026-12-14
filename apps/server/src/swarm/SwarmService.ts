@@ -47,6 +47,15 @@ import { limitedAccountsFor } from "../pipelines/PmRouting.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import { forkParked } from "../serverActivation.ts";
 import {
+  byteLength,
+  excerptPost,
+  READ_BOARD_MAX_BYTES,
+  READ_BOARD_MAX_POSTS,
+  readBoardCall,
+  sliceBytes,
+  WAKE_TOTAL_BYTES,
+} from "./SwarmBoardText.ts";
+import {
   SwarmStore,
   type SwarmChannelRow,
   type SwarmMemberRow,
@@ -189,11 +198,36 @@ function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
   );
 }
 
+const formatPost = (post: SwarmPostRow, text = post.text) =>
+  `[#${post.seq} #${post.channel} @${post.sender}] ${text}`;
+
 function formatBoardPosts(posts: ReadonlyArray<SwarmPostRow>): string {
   if (posts.length === 0) return "(no new posts)";
-  return posts
-    .map((post) => `[#${post.seq} #${post.channel} @${post.sender}] ${post.text}`)
-    .join("\n\n");
+  return posts.map((post) => formatPost(post)).join("\n\n");
+}
+
+/**
+ * Posts for one wakeup, newest last. Long posts keep their start and end, and the oldest posts
+ * drop first once the wakeup is full; the user's own words are never cut.
+ */
+function formatWakePosts(posts: ReadonlyArray<SwarmPostRow>, member: SwarmMemberRow | null) {
+  const entries = posts.map((post) => {
+    const readsAll =
+      member === null || post.channel === "main" || post.channel === member.primaryChannel;
+    return formatPost(
+      post,
+      post.sender === "user"
+        ? post.text
+        : excerptPost(post.text, post.seq, readsAll ? {} : { channel: "*" }),
+    );
+  });
+  let kept = entries.length - 1;
+  let size = byteLength(entries[kept] ?? "");
+  while (kept > 0 && size + 2 + byteLength(entries[kept - 1]!) <= WAKE_TOTAL_BYTES) {
+    kept -= 1;
+    size += 2 + byteLength(entries[kept]!);
+  }
+  return { text: entries.slice(kept).join("\n\n"), dropped: kept };
 }
 
 function renderSwarmWorkerEnvelope(input: {
@@ -420,7 +454,8 @@ const make = Effect.gen(function* () {
         ? sincePosts.filter((post) => receivesPost(member, post))
         : [input.post];
       const firstScanned = sincePosts[0]?.seq ?? input.post.seq;
-      const skipped = firstScanned - 1 > member.waitSinceSeq;
+      const shown = formatWakePosts(include, member);
+      const skipped = firstScanned - 1 > member.waitSinceSeq || shown.dropped > 0;
       const id = yield* newId;
       const delivered = yield* dispatchWakeup({
         targetThreadId: member.threadId,
@@ -432,11 +467,11 @@ const make = Effect.gen(function* () {
           `Board update on #${input.post.channel}:`,
           ...(skipped
             ? [
-                `(Older posts after #${member.waitSinceSeq} are not shown; call read_board with since ${member.waitSinceSeq} if you need them.)`,
+                `(Older posts after #${member.waitSinceSeq} are not shown; to read them: ${readBoardCall({ since: member.waitSinceSeq, channel: "*" })}.)`,
               ]
             : []),
           "",
-          formatBoardPosts(include),
+          shown.text,
           "</swarm_wakeup>",
         ].join("\n"),
       });
@@ -469,7 +504,7 @@ const make = Effect.gen(function* () {
         senderThreadId: input.senderThreadId,
         text: [
           `<swarm_wakeup swarm="${input.swarm.title || input.swarm.swarmId}" as="@coordinator">`,
-          formatBoardPosts([input.post]),
+          formatWakePosts([input.post], null).text,
           "</swarm_wakeup>",
         ].join("\n"),
       });
@@ -510,31 +545,110 @@ const make = Effect.gen(function* () {
 
   const readBoard = Effect.fn("SwarmService.readBoard")(function* (
     callerThreadId: string,
-    input: { readonly since?: number | undefined; readonly channel?: string | undefined },
+    input: {
+      readonly since?: number | undefined;
+      readonly channel?: string | undefined;
+      readonly seq?: number | undefined;
+      readonly offset?: number | undefined;
+    },
   ) {
     const ctx = yield* store.findSwarmForThread(callerThreadId);
     if (ctx === null) {
       return yield* invalid("This thread is not part of a swarm.");
     }
-    const since = input.since ?? 0;
+    if (input.offset !== undefined && input.seq === undefined) {
+      return yield* invalid("`offset` continues a post read with `seq`.");
+    }
     const channelFilter =
       input.channel !== undefined
         ? input.channel.replace(/^#/, "")
         : ctx.member === null
           ? "*"
           : ctx.member.primaryChannel;
-    const posts = yield* store.listPosts({
+    // The head is the board's last post, whatever the filter or window shows.
+    const headSeq = Math.max(ctx.swarm.nextSeq - 1, 0);
+    const again = (args: Record<string, string | number>) =>
+      readBoardCall({
+        ...args,
+        ...(input.channel === undefined ? {} : { channel: input.channel }),
+      });
+
+    if (input.seq !== undefined) {
+      const [post] = yield* store.listPosts({
+        swarmId: ctx.swarm.swarmId,
+        since: input.seq - 1,
+        before: input.seq + 1,
+        channel: channelFilter,
+        limit: 1,
+      });
+      if (post === undefined) {
+        return {
+          headSeq,
+          result:
+            input.seq > headSeq
+              ? `No post #${input.seq} (head #${headSeq}).`
+              : `Post #${input.seq} is outside ${channelFilter === "main" ? "#main" : `#${channelFilter} and #main`}; add channel "*" to read it.`,
+        };
+      }
+      const header = formatPost(post, "").trimEnd();
+      const offset = input.offset ?? 0;
+      const window = sliceBytes(post.text, offset, offset + READ_BOARD_MAX_BYTES);
+      const partial = window.start > 0 || window.end < window.total;
+      return {
+        headSeq,
+        result: [
+          partial ? `${header} (bytes ${window.start}–${window.end} of ${window.total})` : header,
+          window.text,
+          ...(window.end < window.total
+            ? [`[Continues: ${again({ seq: post.seq, offset: window.end })}]`]
+            : []),
+        ].join("\n"),
+      };
+    }
+
+    const since = input.since ?? 0;
+    const rows = yield* store.listPosts({
       swarmId: ctx.swarm.swarmId,
       since,
       channel: channelFilter,
+      limit: READ_BOARD_MAX_POSTS + 1,
     });
-    const headSeq = posts.at(-1)?.seq ?? Math.max(ctx.swarm.nextSeq - 1, since);
+    if (rows.length === 0) {
+      return { headSeq, result: `No posts after #${since} (head #${headSeq}).` };
+    }
+    const shown: Array<string> = [];
+    let size = 0;
+    let last = since;
+    let continuation: string | null = null;
+    for (const post of rows.slice(0, READ_BOARD_MAX_POSTS)) {
+      const entry = formatPost(post);
+      const entrySize = byteLength(entry) + (shown.length > 0 ? 2 : 0);
+      if (size + entrySize <= READ_BOARD_MAX_BYTES) {
+        shown.push(entry);
+        size += entrySize;
+        last = post.seq;
+        continue;
+      }
+      if (shown.length === 0) {
+        const header = formatPost(post, "").trimEnd();
+        const window = sliceBytes(post.text, 0, READ_BOARD_MAX_BYTES);
+        shown.push(`${header} (bytes 0–${window.end} of ${window.total})\n${window.text}`);
+        last = post.seq;
+        continuation = `The rest of #${post.seq}: ${again({ seq: post.seq, offset: window.end })}, then continue with ${again({ since: post.seq })}`;
+      }
+      break;
+    }
+    const more = rows.length > shown.length;
     return {
       headSeq,
-      result:
-        posts.length === 0
-          ? `No posts after #${since} (head #${headSeq}).`
-          : `Board posts (${posts.length}, head #${headSeq}):\n\n${formatBoardPosts(posts)}`,
+      result: [
+        `Board posts (${shown.length}, head #${headSeq}):\n\n${shown.join("\n\n")}`,
+        ...(continuation !== null
+          ? [`\n[${continuation}]`]
+          : more
+            ? [`\n[More posts follow: ${again({ since: last })}]`]
+            : []),
+      ].join(""),
     };
   });
 

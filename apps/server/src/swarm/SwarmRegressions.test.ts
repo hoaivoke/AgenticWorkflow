@@ -506,3 +506,249 @@ describe("swarm coordinator tools", () => {
     }).pipe(Effect.provide(harness(world)));
   });
 });
+
+const bytes = (text: string | undefined) => Buffer.byteLength(text ?? "");
+/** The first `read_board {...}` call a message offers. */
+const offeredCall = (text: string | undefined) =>
+  JSON.parse(/read_board (\{[^}]*\})/.exec(text ?? "")![1]!) as Record<string, unknown>;
+
+describe("bounded board reads", () => {
+  const setup = (id: string) => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, id);
+    return {
+      world,
+      coordId,
+      start: Effect.gen(function* () {
+        yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+        const worker = yield* memberThread(coordId, "w");
+        world.shells.set(worker, {
+          ...world.shells.get(worker)!,
+          activeRunId: RunId.make("run:w"),
+          status: "running",
+        });
+        return worker;
+      }),
+    };
+  };
+
+  /** Reads one post by `seq` page by page and returns the text it reassembles. */
+  const readWhole = Effect.fn("swarmTest.readWhole")(function* (
+    world: PmWorld,
+    threadId: string,
+    seq: number,
+    channel?: string,
+  ) {
+    let text = "";
+    let offset = 0;
+    for (let pages = 0; pages < 50; pages++) {
+      const page = yield* callAs(world, threadId, "read_board", {
+        seq,
+        ...(offset > 0 ? { offset } : {}),
+        ...(channel === undefined ? {} : { channel }),
+      });
+      const body = page.result!.slice(page.result!.indexOf("\n") + 1);
+      const marker = body.lastIndexOf("\n[Continues: ");
+      expect(bytes(page.result)).toBeLessThan(16_400);
+      if (marker < 0) return { text: text + body, pages: pages + 1 };
+      text += body.slice(0, marker);
+      const next = offeredCall(body.slice(marker));
+      expect(next.seq).toBe(seq);
+      expect(next.channel).toBe(channel);
+      offset = next.offset as number;
+    }
+    return yield* Effect.die("post never ended");
+  });
+
+  it.effect("keeps a short board read exactly as it was", () => {
+    const { world, coordId, start } = setup("thread:rb-small");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      yield* callAs(world, coordId, "post_message", { text: "first" });
+      yield* callAs(world, coordId, "post_message", { text: "@w second" });
+      expect(yield* callAs(world, worker, "read_board", { since: 1 })).toEqual({
+        headSeq: 3,
+        result:
+          "Board posts (2, head #3):\n\n[#2 #main @coordinator] first\n\n[#3 #main @coordinator] @w second",
+      });
+      expect((yield* callAs(world, worker, "read_board", { since: 3 })).result).toBe(
+        "No posts after #3 (head #3).",
+      );
+      expect(messagesTo(world, worker).at(-1)?.text).toBe(
+        '<swarm_wakeup swarm="Swarm" as="@w">\nBoard update on #main:\n\n[#3 #main @coordinator] @w second\n</swarm_wakeup>',
+      );
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("reads one post by seq and ignores since", () => {
+    const { world, coordId, start } = setup("thread:rb-seq");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      for (const text of ["one", "two", "three"]) {
+        yield* callAs(world, coordId, "post_message", { text });
+      }
+      expect(yield* callAs(world, worker, "read_board", { seq: 3, since: 4 })).toEqual({
+        headSeq: 4,
+        result: "[#3 #main @coordinator]\ntwo",
+      });
+      expect((yield* callAs(world, worker, "read_board", { seq: 9 })).result).toBe(
+        "No post #9 (head #4).",
+      );
+      const stray = yield* callAs(world, worker, "read_board", { offset: 5 });
+      expect(stray.message).toContain("`seq`");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("continues a long multibyte post losslessly across pages", () => {
+    const { world, coordId, start } = setup("thread:rb-multibyte");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      const long = `${"日本語🙂é ".repeat(4_000)}tail`;
+      const posted = yield* callAs(world, coordId, "post_message", { text: long });
+      const whole = yield* readWhole(world, worker, posted.seq!);
+      expect(whole.pages).toBeGreaterThan(3);
+      expect(whole.text).toBe(long);
+      // A misaligned offset lands on the next whole character instead of splitting one.
+      const odd = yield* callAs(world, worker, "read_board", { seq: posted.seq, offset: 1 });
+      expect(odd.result).not.toContain("\uFFFD");
+      expect(odd.result).toContain("(bytes 3–");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("pages a long board by bytes and rows with an actionable next cursor", () => {
+    const { world, coordId, start } = setup("thread:rb-pages");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      for (let i = 1; i <= 130; i++) {
+        yield* callAs(world, coordId, "post_message", { text: `short ${i}` });
+      }
+      const seen: Array<number> = [];
+      let call: Record<string, unknown> = { since: 0 };
+      let pages = 0;
+      while (pages++ < 10) {
+        const page = yield* callAs(world, worker, "read_board", call);
+        expect(page.headSeq).toBe(131);
+        expect(bytes(page.result)).toBeLessThan(16_400);
+        for (const match of page.result!.matchAll(/^\[#(\d+) #main/gm)) seen.push(Number(match[1]));
+        if (!page.result!.includes("[More posts follow: ")) break;
+        call = offeredCall(page.result);
+      }
+      expect(seen).toEqual(Array.from({ length: 131 }, (_, i) => i + 1));
+      expect(pages).toBe(3);
+
+      // Bytes bind before rows when each post is large.
+      for (let i = 1; i <= 10; i++) {
+        yield* callAs(world, coordId, "post_message", { text: `big ${i} ${"x".repeat(3_000)}` });
+      }
+      const heavy = yield* callAs(world, worker, "read_board", { since: 131 });
+      expect(heavy.result).toContain("Board posts (5, head #141)");
+      expect(offeredCall(heavy.result)).toEqual({ since: 136 });
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("splits a first post larger than a page and then resumes after it", () => {
+    const { world, coordId, start } = setup("thread:rb-first-big");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      const long = "z".repeat(40_000);
+      yield* callAs(world, coordId, "post_message", { text: long });
+      yield* callAs(world, coordId, "post_message", { text: "after" });
+      const page = yield* callAs(world, worker, "read_board", { since: 1 });
+      expect(page.result).toContain("(bytes 0–16000 of 40000)");
+      expect(page.result).toContain('read_board {"seq":2,"offset":16000}');
+      expect(page.result).toContain('read_board {"since":2}');
+      expect(page.result).not.toContain("after");
+      expect((yield* callAs(world, worker, "read_board", { since: 2 })).result).toContain("after");
+      expect((yield* readWhole(world, worker, 2)).text).toBe(long);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("applies channel scope to exact reads and keeps the filter in continuations", () => {
+    const { world, coordId, start } = setup("thread:rb-channels");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      const long = `audit ${"q".repeat(20_000)}`;
+      const posted = yield* callAs(world, coordId, "post_message", {
+        text: long,
+        channel: "audit",
+      });
+      yield* callAs(world, coordId, "post_message", { text: "main note" });
+      const hidden = yield* callAs(world, worker, "read_board", { seq: posted.seq });
+      expect(hidden.result).toBe('Post #2 is outside #main; add channel "*" to read it.');
+      expect((yield* callAs(world, worker, "read_board", { since: 0 })).result).not.toContain(
+        "audit",
+      );
+      expect((yield* readWhole(world, worker, posted.seq!, "*")).text).toBe(long);
+      // The coordinator reads every channel by default.
+      expect((yield* readWhole(world, coordId, posted.seq!)).text).toBe(long);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("excerpts an oversized mention across channels and points at its middle", () => {
+    const { world, coordId, start } = setup("thread:rb-excerpt");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      const long = `@w head-marker ${"日本語 ".repeat(1_500)}MIDDLE-NEEDLE ${"b".repeat(8_000)} tail-marker`;
+      const posted = yield* callAs(world, coordId, "post_message", {
+        text: long,
+        channel: "audit",
+      });
+      const wake = messagesTo(world, worker).at(-1)!.text;
+      expect(bytes(wake)).toBeLessThan(4_600);
+      expect(wake).toContain("head-marker");
+      expect(wake).toContain("tail-marker");
+      expect(wake).not.toContain("MIDDLE-NEEDLE");
+      const call = offeredCall(wake);
+      expect(call).toEqual({ seq: posted.seq, offset: expect.any(Number), channel: "*" });
+      const middle = yield* callAs(world, worker, "read_board", call);
+      expect(middle.result).toContain("MIDDLE-NEEDLE");
+      expect(middle.result).not.toContain("head-marker");
+      // Excerpting never changes who is woken.
+      expect(messagesTo(world, coordId).some((m) => m.text.includes("head-marker"))).toBe(false);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("excerpts a long [done] report to the coordinator but never the user's words", () => {
+    const { world, coordId, start } = setup("thread:rb-coordinator");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      const report = `[done] summary ${"detail ".repeat(3_000)}FINAL-LINE`;
+      const posted = yield* callAs(world, worker, "post_message", { text: report });
+      const wake = messagesTo(world, coordId).at(-1)!.text;
+      expect(bytes(wake)).toBeLessThan(4_600);
+      expect(wake).toContain("[done] summary");
+      expect(wake).toContain("FINAL-LINE");
+      expect(offeredCall(wake)).toEqual({ seq: posted.seq, offset: expect.any(Number) });
+
+      const instruction = `Please keep every detail: ${"u".repeat(20_000)} END-OF-USER-TEXT`;
+      yield* (yield* SwarmService.SwarmService).postFromUser(coordId, instruction);
+      const userWake = messagesTo(world, coordId).at(-1)!.text;
+      expect(userWake).toContain(instruction);
+      expect(userWake).not.toContain("omitted");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("bounds a failed-dispatch backlog, keeping the newest post and a way back", () => {
+    const { world, coordId, start } = setup("thread:rb-backlog");
+    return Effect.gen(function* () {
+      const worker = yield* start;
+      world.failDispatchTo.add(worker);
+      for (let i = 1; i <= 5; i++) {
+        yield* callAs(world, coordId, "post_message", {
+          text: `@w step ${i} ${"s".repeat(3_400)}`,
+        });
+      }
+      world.failDispatchTo.delete(worker);
+      yield* callAs(world, coordId, "post_message", { text: "@w step 6 now" });
+      const wake = messagesTo(world, worker).at(-1)!.text;
+      expect(bytes(wake)).toBeLessThan(12_600);
+      expect(wake).toContain("step 6 now");
+      expect(wake).not.toContain("step 1 ");
+      expect(wake).toContain(
+        'Older posts after #1 are not shown; to read them: read_board {"since":1,"channel":"*"}',
+      );
+      const recovered = yield* callAs(world, worker, "read_board", { since: 0, channel: "*" });
+      expect(recovered.result).toContain("step 1 ");
+    }).pipe(Effect.provide(harness(world)));
+  });
+});

@@ -90,10 +90,12 @@ const SwarmPostMessageTool = Tool.make("post_message", {
 const SwarmReadBoardTool = Tool.make("read_board", {
   ...shared,
   description:
-    'Read posts from the swarm board since `since` sequence number (0 for full history). Pass `channel: "*"` for all channels.',
+    'Read posts after `since`, or exactly one post by `seq`. Long output stops with the call that continues it (`offset` continues a long `seq` post). Pass `channel: "*"` for all channels.',
   parameters: Schema.Struct({
     since: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))),
     channel: Schema.optional(TrimmedNonEmptyString),
+    seq: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
+    offset: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0))),
   }),
   success: Schema.Struct({ headSeq: Schema.Number, result: Schema.String }),
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
