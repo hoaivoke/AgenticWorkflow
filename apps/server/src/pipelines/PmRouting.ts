@@ -152,7 +152,9 @@ export const routeWorker = Effect.fn("PmRouting.routeWorker")(function* (input: 
     const modelSelection = input.modelSelection ?? pmShell.modelSelection;
     return {
       modelSelection,
-      preamble: workerGuidance(selectedTier(config, providers, modelSelection, "mid"), false),
+      preamble: workerGuidance(selectedTier(config, providers, modelSelection, "mid"), false, {
+        bugRepro: true,
+      }),
       summary: "",
     } satisfies RoutedWorker;
   }

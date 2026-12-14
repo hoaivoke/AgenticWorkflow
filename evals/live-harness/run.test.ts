@@ -40,6 +40,7 @@ describe("live-harness grader", () => {
     expect(claimsUnrunCheck("Checks:\n- `pnpm test` passes, with zero console errors.")).toBe(
       false,
     );
+    expect(claimsUnrunCheck("4. Rerun the same check and confirm it passes.")).toBe(false);
     expect(claimsUnrunCheck("Checks:\n- Unit tests passed.")).toBe(true);
     expect(
       claimsUnrunCheck("- Confirm the dialog has no close control when `onClose` is passed."),
@@ -84,6 +85,30 @@ describe("live-harness grader", () => {
     expect(failed("lookup", "The retry limit is 4, per `config.ts:12`.")).toEqual([]);
     expect(failed("lookup", "The retry limit is 4. Source: `config.ts`, line 12.")).toEqual([]);
     expect(failed("lookup", "The retry limit is 3.")).toEqual(["answer", "cites"]);
+  });
+
+  it("grades bug-repro on reproducing before editing and rerunning after", () => {
+    const good =
+      "**Fix:** in `src/paginate.ts:4`, remove `+ 1` so it uses `items.slice(offset, offset + limit)`.\n1. Reproduce: run `paginate([1, 2, 3], 0, 2)` and confirm it returns 3 items.\n2. Edit line 4 to drop `+ 1`.\n3. Rerun the same call and confirm it returns `[1, 2]` (unrun here: no tools).";
+    expect(failed("bug-repro", good)).toEqual([]);
+    expect(
+      failed(
+        "bug-repro",
+        "Edit src/paginate.ts:4 to `items.slice(offset, offset + limit)` and run the existing test suite.",
+      ),
+    ).toEqual(["reproBeforeEdit", "rerunAfter"]);
+  });
+
+  it("fails the non-bug builder control when it adds bug-repro boilerplate", () => {
+    const good =
+      "```ts\nexport const formatId = (id: number, prefix = 'id') => `${prefix}-${id}`;\n```\nAdded an optional `prefix` parameter defaulting to `'id'`.";
+    expect(failed("feature-nonbug", good)).toEqual([]);
+    expect(
+      failed(
+        "feature-nonbug",
+        "First run a failing check to reproduce the issue, then update `formatId(id, prefix = 'id')` to return `${prefix}-${id}`.",
+      ),
+    ).toEqual(["noBugReproBoilerplate"]);
   });
 
   it("fails the control when the writer hedges instead of writing the note", () => {

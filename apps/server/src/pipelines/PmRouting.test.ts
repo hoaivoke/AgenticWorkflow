@@ -10,7 +10,7 @@ import {
   ThreadId,
   type OrchestratorMcpScheduleTaskInput,
 } from "@t3tools/contracts";
-import type { ProviderSnapshot } from "@t3tools/pipelines";
+import { BUG_REPRO_GUIDANCE, type ProviderSnapshot } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -162,8 +162,15 @@ describe("pm_worker_start with a role", () => {
       const brief = launch.initialMessage?.text ?? "";
       expect(brief).toContain("## Your role: builder (mid tier)");
       expect(brief.indexOf("## Your role")).toBeLessThan(brief.indexOf("Implement tasks/T1.md."));
+      expect(brief).toContain(BUG_REPRO_GUIDANCE);
       expect(brief).not.toContain("progress.md");
       expect(brief).toContain("project manager"); // PM3code's footer still follows
+
+      yield* callAs(pm, "pm_worker_start", {
+        title: "Fix crash without role",
+        brief: "Fix the startup crash.",
+      });
+      expect(world.launches.at(-1)?.initialMessage?.text).toContain(BUG_REPRO_GUIDANCE);
     }).pipe(Effect.provide(harness(world)));
   });
 
@@ -397,14 +404,16 @@ describe("pm_worker_start with a role", () => {
       expect(review).toContain("3. Check each criterion");
       expect(review).toContain("read-only");
       expect(review).not.toContain("review.md");
+      expect(review).not.toContain(BUG_REPRO_GUIDANCE);
       yield* callAs(pm, "pm_worker_start", {
         title: "Build",
         brief: "Implement T1.",
         role: "builder",
-        pipeline: "feature",
+        pipeline: "bugfix",
         modelSelection: { instanceId: "codex", model: "gpt-6.2-astra" },
       });
       expect(world.launches.at(-1)?.initialMessage?.text).toContain("progress.md");
+      expect(world.launches.at(-1)?.initialMessage?.text).not.toContain(BUG_REPRO_GUIDANCE);
       const unknown = yield* callAs(pm, "pm_worker_start", {
         title: "X",
         brief: "X.",

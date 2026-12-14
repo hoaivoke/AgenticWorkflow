@@ -7,6 +7,7 @@ import {
 } from "./builtin/skills.ts";
 import { loadPipelineConfig } from "./load.ts";
 import {
+  BUG_REPRO_GUIDANCE,
   renderPipeline,
   renderPipelineList,
   renderRoleBrief,
@@ -422,6 +423,7 @@ describe("loadPipelineConfig", () => {
       expect(brief).toContain("Build it.");
       expect(brief).toContain("Report results in JSON.");
       expect(brief).not.toContain("progress.md");
+      expect(brief).not.toContain(BUG_REPRO_GUIDANCE);
     }
     expect(custom.tiers.mid).toHaveLength(1);
     expect(custom.tiers.frontier.length).toBeGreaterThan(0);
@@ -589,6 +591,17 @@ describe("render", () => {
     const brief = renderRoleBrief(config.roles.get("reviewer")!, "mid");
     expect(brief).toContain("## Your role: reviewer (mid tier)");
     expect(brief).toContain("read-only");
+    expect(brief).not.toContain(BUG_REPRO_GUIDANCE);
+
+    expect(renderRoleBrief(config.roles.get("builder")!, "mid")).toContain(BUG_REPRO_GUIDANCE);
+    expect(renderRoleBrief(config.roles.get("ui-builder")!, "frontier")).toContain(
+      BUG_REPRO_GUIDANCE,
+    );
+    // Explicit pipelines (like bugfix) own their own reproduction stages.
+    expect(renderRoleBrief(config.roles.get("builder")!, "mid", undefined, true)).not.toContain(
+      BUG_REPRO_GUIDANCE,
+    );
+    expect(renderRoleBrief(config.roles.get("writer")!, "small")).not.toContain(BUG_REPRO_GUIDANCE);
   });
 
   it("loads scorched-earth cleanly with 9 stages, resolvable roles, Big-3 QA skill, and capped loops", () => {

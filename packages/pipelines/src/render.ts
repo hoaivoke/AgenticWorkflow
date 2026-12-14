@@ -176,17 +176,27 @@ export interface ResolvedRoleHarness {
   readonly contextFiles?: ReadonlyArray<string>;
 }
 
-export function workerGuidance(tier: Tier, pipeline: boolean): string {
-  if (pipeline || tier === "small") {
-    return [
-      "1. Identify the acceptance criteria, constraints and required outputs.",
-      "2. Inspect relevant sources and complete the assignment within scope.",
-      "3. Check each criterion. Report evidence, gaps and blockers. Never claim an unrun check passed.",
-    ].join("\n");
-  }
-  return tier === "frontier"
-    ? "Choose your approach. Verify the outcome against the acceptance criteria."
-    : "Inspect the relevant sources and constraints, complete the task, then verify the acceptance criteria and report evidence or blockers.";
+const ORDINARY_CODING_ROLES = new Set(["builder", "ui-builder"]);
+
+export const BUG_REPRO_GUIDANCE =
+  "For bug fixes only: run the smallest safe check that reproduces the bug before editing, rerun that same check after, and report observed evidence (or why reproduction was blocked) without inventing results. Keep temporary repros out unless a permanent test is warranted; skip this for non-bug work.";
+
+export function workerGuidance(
+  tier: Tier,
+  pipeline: boolean,
+  options?: { readonly bugRepro?: boolean },
+): string {
+  const base =
+    pipeline || tier === "small"
+      ? [
+          "1. Identify the acceptance criteria, constraints and required outputs.",
+          "2. Inspect relevant sources and complete the assignment within scope.",
+          "3. Check each criterion. Report evidence, gaps and blockers. Never claim an unrun check passed.",
+        ].join("\n")
+      : tier === "frontier"
+        ? "Choose your approach. Verify the outcome against the acceptance criteria."
+        : "Inspect the relevant sources and constraints, complete the task, then verify the acceptance criteria and report evidence or blockers.";
+  return options?.bugRepro ? `${base}\n${BUG_REPRO_GUIDANCE}` : base;
 }
 
 /** Only built-in pipeline procedures can be elided. Project overrides own their entire contract. */
@@ -214,7 +224,11 @@ export function renderRoleBrief(
   }
   if (role.toolkits?.length)
     lines.push(`Suggested tools within your permissions: ${role.toolkits.join(", ")}.`);
-  lines.push(workerGuidance(tier, pipeline));
+  lines.push(
+    workerGuidance(tier, pipeline, {
+      bugRepro: ordinary && ORDINARY_CODING_ROLES.has(role.name),
+    }),
+  );
   if (harness?.contextFiles?.length)
     lines.push(`Project references: ${harness.contextFiles.join(", ")}.`);
   const skills = harness?.skills ?? [];

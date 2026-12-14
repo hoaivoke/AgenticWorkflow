@@ -1348,7 +1348,7 @@ const make = Effect.gen(function* () {
         routedModel ?? callerShell.modelSelection,
         "mid",
       );
-      rolePreamble = workerGuidance(tier, inPipeline);
+      rolePreamble = workerGuidance(tier, inPipeline, { bugRepro: !inPipeline });
     }
 
     const memberChannels =

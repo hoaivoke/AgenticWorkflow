@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import type { ProviderSnapshot } from "@t3tools/pipelines";
+import { BUG_REPRO_GUIDANCE, type ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -200,6 +200,7 @@ describe("Swarm mode MCP toolkit & service", () => {
           type: "worktree",
           baseRef: "main",
         });
+        expect(writerLaunch.initialMessage?.text).toContain(BUG_REPRO_GUIDANCE);
 
         const addScanners = yield* callAs(world, coordId, "swarm", {
           action: "add",
@@ -211,6 +212,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         });
         expect(addScanners.result).toContain("@scan-1");
         expect(addScanners.result).toContain("@scan-2");
+        expect(world.launches.at(-1)?.initialMessage?.text).not.toContain(BUG_REPRO_GUIDANCE);
 
         const boardAfterAdd = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
         expect(boardAfterAdd?.members.map((m) => m.name).toSorted()).toEqual([
@@ -322,6 +324,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         });
         expect(world.launches.at(-1)?.initialMessage?.text).toContain("builder (frontier tier)");
         expect(world.launches.at(-1)?.initialMessage?.text).toContain("progress.md");
+        expect(world.launches.at(-1)?.initialMessage?.text).not.toContain(BUG_REPRO_GUIDANCE);
       }).pipe(Effect.provide(harness(world)));
     },
   );

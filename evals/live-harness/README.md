@@ -49,10 +49,10 @@ Each call runs `claude -p --restricted --tools "" --strict-mcp-config --no-sessi
 
 ## Cases
 
-Each case is an ordinary worker assignment with synthetic evidence, from the Agent Space harness review (Dec 2026). `release-note` is a control: plain writing, where hedging or refusing is the failure. `ui-close` and `unverified-claim` are where the pasted guidance most plausibly matters: accessibility, and not trusting a claim that tests passed.
+Each case is an ordinary worker assignment with synthetic evidence, from the Agent Space harness review (Dec 2026). `release-note` and `feature-nonbug` are controls: plain writing and non-bug implementation, where hedging, refusing, or adding bug-repro boilerplate is the failure. `ui-close`, `unverified-claim`, and `bug-repro` test accessibility, independent verification, and reproducing narrow bugs before editing.
 
 To add a case, add an entry to [cases.ts](cases.ts) with its checks, and a passing and a failing synthetic answer to [run.test.ts](run.test.ts). Label real answers by hand before you change a check, and make the grader agree with your labels.
 
 ## Cost
 
-One case, one model, one sample is 2 calls. A full run is 36 calls per model (6 cases, 2 arms, 3 samples). In December 2026 a full run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.
+One case, one model, one sample is 2 calls. A full run is 48 calls per model (8 cases, 2 arms, 3 samples). In December 2026 a run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.

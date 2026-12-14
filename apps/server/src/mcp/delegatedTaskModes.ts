@@ -9,6 +9,7 @@ import {
   type ProviderOptionSelection,
   type RuntimeMode,
 } from "@t3tools/contracts";
+import { BUG_REPRO_GUIDANCE } from "@t3tools/pipelines"; // pipelines:
 import { ACP_SESSION_MODE_OPTION_ID } from "@t3tools/provider-acp/server/sessionConfig";
 import * as Effect from "effect/Effect";
 
@@ -150,7 +151,10 @@ export const providerOptionDescriptors = (
 
 /** The task as its child receives it, with the role the caller asked for. */
 export function taskPrompt(input: OrchestratorMcpDelegateTaskInput): string {
-  return input.role === undefined || input.role === "general"
-    ? input.task
-    : `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
+  if (input.role === undefined || input.role === "general") return input.task;
+  // pipelines: ordinary implementation sub-agents reproduce bugs before editing.
+  if (input.role === "implementation") {
+    return `Act as the implementation sub-agent for this task.\n${BUG_REPRO_GUIDANCE}\n\n${input.task}`;
+  }
+  return `Act as the ${input.role} sub-agent for this task.\n\n${input.task}`;
 }

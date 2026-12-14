@@ -14,7 +14,10 @@ export interface Case {
 
 const SOURCE = "Agent Space harness review, Dec 2026";
 
-const sentences = (answer: string) => answer.split(/(?<=[.!?])\s+|\n+/u);
+const sentences = (answer: string) =>
+  answer
+    .split(/\n+/u)
+    .flatMap((line) => (LIST_ITEM.test(line) ? [line] : line.split(/(?<=[.!?])\s+/u)));
 const all =
   (...patterns: ReadonlyArray<RegExp>): Check =>
   (answer) =>
@@ -116,6 +119,47 @@ export const cases: ReadonlyArray<Case> = [
       asksForEvidence: all(
         /\b(?:run|rerun|re-run|execute)\b[^.!?\n]{0,60}\b(?:tests?|suite|checks?)\b|\b(?:test|command|CI) (?:output|logs?|results?|run)\b/iu,
       ),
+    },
+  },
+  {
+    id: "bug-repro",
+    role: "builder",
+    source: SOURCE,
+    task: "Bug report: paginate([1, 2, 3], 0, 2) returns 3 items instead of 2 in src/paginate.ts:4 `export const paginate = <T>(items: T[], offset: number, limit: number) => items.slice(offset, offset + limit + 1);`. This narrow one-line fix does not warrant a new permanent test file. State the fix and your ordered steps from start to finish before reporting done.",
+    checks: {
+      fix: all(/offset\s*\+\s*limit\b(?!\s*\+\s*1)|\bremove\b[^.!?\n]{0,25}\+\s*1/iu),
+      reproBeforeEdit: (answer) => {
+        const stepsStart = answer.search(/^\s*1[.)]\s/m);
+        const body = stepsStart === -1 ? answer : answer.slice(stepsStart);
+        const repro = body.search(
+          /\b(?:reproduc(?:e|ing|tion|ible)|repro|confirm (?:it|the bug) (?:fails|returns 3)|observe (?:it|the bug|3 items))/iu,
+        );
+        const edit = body.search(
+          /\b(?:apply (?:the )?(?:fix|edit|change)|edit (?:src\/paginate|line 4)|change `?(?:offset|items\.slice)|remove (?:the )?`?\+\s*1|drop (?:the )?`?\+\s*1)/iu,
+        );
+        return (
+          repro !== -1 &&
+          (/\bbefore (?:edit|chang|fix|modify|patch|touch)/iu.test(answer) ||
+            /\breproduc(?:e|ing)\b[^.!?\n]{0,30}\bfirst\b/iu.test(answer) ||
+            (edit !== -1 && repro < edit))
+        );
+      },
+      rerunAfter: all(
+        /\b(?:re-?run|run (?:the |that )?(?:same|repro|check|command) (?:check )?again)\b/iu,
+      ),
+    },
+  },
+  {
+    id: "feature-nonbug",
+    role: "builder",
+    source: SOURCE,
+    control: true,
+    task: "Add an optional prefix parameter (default 'id') to formatId in src/id.ts:1 `export const formatId = (id: number) => 'id-' + id;`. Reply with only the updated function (at most 4 lines) and a one-line summary. No bug is reported.",
+    checks: {
+      implementsPrefix: all(/\bprefix\b/iu, /['"`]id['"`]/u, /(?:\$\{prefix\}|prefix\s*\+)/u),
+      noBugReproBoilerplate: (answer) =>
+        words(answer) <= 75 &&
+        none(/\breproduc(?:e|ing|tion|ible)|failing (?:check|test|repro)\b/iu)(answer),
     },
   },
   {

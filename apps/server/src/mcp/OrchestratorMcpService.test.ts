@@ -77,7 +77,8 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
-import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
+import { BUG_REPRO_GUIDANCE } from "@t3tools/pipelines";
+import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -4432,6 +4433,19 @@ describe("OrchestratorMcpService provider resolution", () => {
         assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
       }),
     );
+
+    it("adds bug-repro guidance only to implementation delegate_task prompts", () => {
+      assert.equal(
+        taskPrompt({ task: "Fix crash.", role: "implementation" }),
+        `Act as the implementation sub-agent for this task.\n${BUG_REPRO_GUIDANCE}\n\nFix crash.`,
+      );
+      assert.equal(
+        taskPrompt({ task: "Review diff.", role: "review" }),
+        "Act as the review sub-agent for this task.\n\nReview diff.",
+      );
+      assert.equal(taskPrompt({ task: "Summarize.", role: "general" }), "Summarize.");
+      assert.equal(taskPrompt({ task: "Summarize." }), "Summarize.");
+    });
   });
 });
 
