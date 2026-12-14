@@ -13,6 +13,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [test-signal](test-signal/)               | Whether a cheap model running the test-signal check flags low-signal tests.                          |
 | [workflow-authoring](workflow-authoring/) | Whether a model writes a working workflow file from the `t3-workflows` skill alone.                  |
 | [live-harness](live-harness/)             | How a Swarm worker brief at two commits changes answer quality, disclosure, tokens and time.         |
+| [swarm-sizing](swarm-sizing/)             | Outcome-based single vs adaptive-parallel Swarm sizing on isolated synthetic coding fixtures.        |
 
 ## Run an eval
 

@@ -6,6 +6,11 @@ import * as SqlError from "effect/sql/SqlError";
 import { PmError } from "@t3tools/contracts";
 
 import { runPmMigrations } from "../pm/PmMigrations.ts";
+import type {
+  SwarmProgressSource,
+  SwarmVerificationEntry,
+  SwarmWorkerProgressRow,
+} from "./SwarmProgress.ts";
 
 export type SwarmMemberState = "working" | "waiting" | "stopped" | "killed";
 export type SwarmWorkspaceMode = "inherit" | "worktree";
@@ -112,6 +117,22 @@ const toPostRow = (row: Row): SwarmPostRow => ({
   createdAt: String(row.created_at),
 });
 
+const toProgressRow = (row: Row): SwarmWorkerProgressRow => ({
+  swarmId: String(row.swarm_id),
+  memberName: String(row.member_name),
+  threadId: String(row.thread_id),
+  assignment: String(row.assignment ?? ""),
+  completed: parseJson<Array<string>>(row.completed_json, []),
+  verification: parseJson<Array<SwarmVerificationEntry>>(row.verification_json, []),
+  nextAction: String(row.next_action ?? ""),
+  blockers: parseJson<Array<string>>(row.blockers_json, []),
+  source: (["initial", "checkpoint", "auto_fallback"].includes(String(row.source))
+    ? String(row.source)
+    : "initial") as SwarmProgressSource,
+  revision: Number(row.revision ?? 1),
+  updatedAt: String(row.updated_at),
+});
+
 const wrapSql = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
   effect.pipe(
     Effect.mapError(
@@ -210,6 +231,20 @@ export class SwarmStore extends Context.Service<
     }) => Effect.Effect<ReadonlyArray<SwarmPostRow>, PmError>;
     /** Remove a member whose worker thread never started. */
     readonly deleteMember: (swarmId: string, name: string) => Effect.Effect<void, PmError>;
+    readonly getWorkerProgress: (
+      swarmId: string,
+      memberName: string,
+    ) => Effect.Effect<SwarmWorkerProgressRow | null, PmError>;
+    readonly listWorkerProgress: (
+      swarmId: string,
+    ) => Effect.Effect<ReadonlyArray<SwarmWorkerProgressRow>, PmError>;
+    readonly upsertWorkerProgress: (
+      progress: SwarmWorkerProgressRow,
+    ) => Effect.Effect<void, PmError>;
+    readonly deleteWorkerProgress: (
+      swarmId: string,
+      memberName: string,
+    ) => Effect.Effect<void, PmError>;
   }
 >()("t3/swarm/SwarmStore") {}
 
@@ -517,6 +552,57 @@ const make = Effect.gen(function* () {
       ),
     );
 
+  const getWorkerProgress = (swarmId: string, memberName: string) =>
+    wrapSql(
+      sql`
+        SELECT * FROM pm_swarm_worker_progress
+        WHERE swarm_id = ${swarmId} AND member_name = ${memberName}
+        LIMIT 1
+      `.pipe(Effect.map((rows) => (rows[0] ? toProgressRow(rows[0] as Row) : null))),
+    );
+
+  const listWorkerProgress = (swarmId: string) =>
+    wrapSql(
+      sql`
+        SELECT * FROM pm_swarm_worker_progress
+        WHERE swarm_id = ${swarmId}
+        ORDER BY updated_at DESC, member_name ASC
+      `.pipe(Effect.map((rows) => rows.map((row) => toProgressRow(row as Row)))),
+    );
+
+  const upsertWorkerProgress = (progress: SwarmWorkerProgressRow) =>
+    wrapSql(
+      sql`
+        INSERT INTO pm_swarm_worker_progress (
+          swarm_id, member_name, thread_id, assignment, completed_json, verification_json,
+          next_action, blockers_json, source, revision, updated_at
+        ) VALUES (
+          ${progress.swarmId}, ${progress.memberName}, ${progress.threadId}, ${progress.assignment},
+          ${JSON.stringify(progress.completed)}, ${JSON.stringify(progress.verification)},
+          ${progress.nextAction}, ${JSON.stringify(progress.blockers)},
+          ${progress.source}, ${progress.revision}, ${progress.updatedAt}
+        )
+        ON CONFLICT (swarm_id, member_name) DO UPDATE SET
+          thread_id = excluded.thread_id,
+          assignment = excluded.assignment,
+          completed_json = excluded.completed_json,
+          verification_json = excluded.verification_json,
+          next_action = excluded.next_action,
+          blockers_json = excluded.blockers_json,
+          source = excluded.source,
+          revision = excluded.revision,
+          updated_at = excluded.updated_at
+      `.pipe(Effect.asVoid),
+    );
+
+  const deleteWorkerProgress = (swarmId: string, memberName: string) =>
+    wrapSql(
+      sql`
+        DELETE FROM pm_swarm_worker_progress
+        WHERE swarm_id = ${swarmId} AND member_name = ${memberName}
+      `.pipe(Effect.asVoid),
+    );
+
   return {
     getSwarm,
     listActiveSwarms,
@@ -538,6 +624,10 @@ const make = Effect.gen(function* () {
     appendPost,
     listPosts,
     deleteMember,
+    getWorkerProgress,
+    listWorkerProgress,
+    upsertWorkerProgress,
+    deleteWorkerProgress,
   };
 });
 

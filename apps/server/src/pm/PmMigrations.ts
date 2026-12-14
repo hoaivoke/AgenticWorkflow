@@ -366,6 +366,27 @@ const createOrchestrationStudioTables = Effect.gen(function* () {
   yield* sql`CREATE INDEX IF NOT EXISTS pm_harness_learnings_project ON pm_harness_learnings (project_id, status, created_at)`;
 });
 
+const createSwarmProgressTable = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS pm_swarm_worker_progress (
+      swarm_id TEXT NOT NULL,
+      member_name TEXT NOT NULL,
+      thread_id TEXT NOT NULL,
+      assignment TEXT NOT NULL DEFAULT '',
+      completed_json TEXT NOT NULL DEFAULT '[]',
+      verification_json TEXT NOT NULL DEFAULT '[]',
+      next_action TEXT NOT NULL DEFAULT '',
+      blockers_json TEXT NOT NULL DEFAULT '[]',
+      source TEXT NOT NULL DEFAULT 'initial',
+      revision INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (swarm_id, member_name)
+    ) WITHOUT ROWID
+  `;
+  yield* sql`CREATE INDEX IF NOT EXISTS pm_swarm_worker_progress_thread ON pm_swarm_worker_progress (thread_id)`;
+});
+
 const pmMigrationEntries = [
   [1, "PmTables", createTables],
   [2, "PmInbox", addInboxColumns],
@@ -376,6 +397,7 @@ const pmMigrationEntries = [
   [100, "PmSwarm", createSwarmTables],
   [101, "PmThreadHarness", createThreadHarnessTable],
   [102, "PmOrchestrationStudio", createOrchestrationStudioTables],
+  [103, "PmSwarmProgress", createSwarmProgressTable],
 ] as const;
 
 const run = Migrator.make({});

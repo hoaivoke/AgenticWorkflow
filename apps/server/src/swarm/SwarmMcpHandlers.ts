@@ -29,12 +29,12 @@ const asCaller = Effect.fn("SwarmMcp.asCaller")(function* <A, R = never>(
 export const layer = McpToolAccess.toLayer(SwarmToolkit, {
   swarm: McpToolAccess.startsThreads(
     () => ({}),
-    ({ run_folder, ...input }, { runtimeMode, interactionMode, linkOrigin }) =>
+    ({ run_folder, next_action, ...input }, { runtimeMode, interactionMode, linkOrigin }) =>
       asCaller((service, threadId) =>
         service.swarmAction(
           threadId,
           { runtimeMode, interactionMode, linkOrigin },
-          { ...input, runFolder: run_folder },
+          { ...input, runFolder: run_folder, nextAction: next_action },
         ),
       ),
     "stamped",

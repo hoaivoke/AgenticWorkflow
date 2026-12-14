@@ -71,6 +71,28 @@ export interface ResolvedSelection {
   readonly options: ReadonlyArray<OptionSelection>;
 }
 
+export interface EligibleRoleOption {
+  readonly tier: Tier;
+  readonly candidate: Candidate;
+  readonly selection: ResolvedSelection;
+  readonly remainingPercent: number | undefined;
+}
+
+export type RolePoolResolution =
+  | {
+      readonly ok: true;
+      readonly role: Role;
+      readonly options: ReadonlyArray<EligibleRoleOption>;
+      /** Plain-language notes on any compromise the router made. */
+      readonly notes: ReadonlyArray<string>;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: string;
+      /** Why each candidate was passed over. */
+      readonly tried: ReadonlyArray<string>;
+    };
+
 export type Resolution =
   | {
       readonly ok: true;
@@ -290,12 +312,10 @@ const tierWalk = (role: Role, escalate: number): ReadonlyArray<Tier> => {
 };
 
 /**
- * Pick the model for a worker in `role`. Walks the role's own candidates, then its tier's,
- * across every signed-in account; skips accounts at their usage limit; prefers a model family
- * other than `avoidFamilies`, then a vendor other than `avoidDrivers`, but takes the same family
- * or vendor rather than nothing.
+ * Eligible models for a worker in `role`, ordered best first using the same tier, usage-limit,
+ * family/vendor avoidance and remaining-quota rules as `resolveRole`.
  */
-export function resolveRole(input: ResolveInput): Resolution {
+export function resolveRolePool(input: ResolveInput): RolePoolResolution {
   const role = input.config.roles.get(input.role);
   if (role === undefined) {
     return {
@@ -400,24 +420,21 @@ export function resolveRole(input: ResolveInput): Resolution {
   const rolePinnedPool = pool.filter((option) => option.isRoleCandidate);
   const selectionPool = rolePinnedPool.length > 0 ? rolePinnedPool : pool;
 
-  const pickByRemainingUsage = (candidates: ReadonlyArray<Option>): Option => {
-    const hasKnownUsage = candidates.some((option) => option.remainingPercent !== undefined);
-    if (!hasKnownUsage) return candidates[0]!;
-    let best = candidates[0]!;
-    let bestScore = best.remainingPercent ?? -1;
-    for (let index = 1; index < candidates.length; index++) {
-      const current = candidates[index]!;
-      const score = current.remainingPercent ?? -1;
-      if (score > bestScore) {
-        best = current;
-        bestScore = score;
-      }
-    }
-    return best;
-  };
+  const hasKnownUsage = selectionPool.some((option) => option.remainingPercent !== undefined);
+  const ranked = hasKnownUsage
+    ? selectionPool.toSorted((a, b) => (b.remainingPercent ?? -1) - (a.remainingPercent ?? -1))
+    : selectionPool;
 
-  const preferred = nonAvoided.length > 0 ? pickByRemainingUsage(selectionPool) : undefined;
-  const chosen = preferred ?? pickByRemainingUsage(selectionPool);
+  const seen = new Set<string>();
+  const deduped: Array<Option> = [];
+  for (const option of ranked) {
+    const key = `${option.provider.instanceId}\0${option.model.slug}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(option);
+  }
+
+  const chosen = deduped[0]!;
   const notes: Array<string> = [];
   const target = walk[0]!;
   if (chosen.tier !== target) {
@@ -432,7 +449,7 @@ export function resolveRole(input: ResolveInput): Resolution {
     notes.push(
       `Same model family as the work it checks (${chosenFamily}): no other family has quota at this tier, so it is a fresh session rather than a second family.`,
     );
-  } else if (preferred === undefined && avoid.size > 0 && avoidFamilies.size === 0) {
+  } else if (nonAvoided.length === 0 && avoid.size > 0 && avoidFamilies.size === 0) {
     notes.push(
       `Same vendor as the work it checks (${chosen.provider.driver}): no other vendor's account is available, so it is a fresh session rather than a second vendor.`,
     );
@@ -440,34 +457,60 @@ export function resolveRole(input: ResolveInput): Resolution {
   const skippedLimited = tried.filter((line) => line.includes("usage limit"));
   if (skippedLimited.length > 0) notes.push(`Skipped: ${skippedLimited.join(" ")}`);
 
-  const effort = chosen.candidate.effort ?? role.effort;
-  const selections: Array<OptionSelection> = [];
-  if (effort !== undefined && chosen.model.reasoning !== undefined) {
-    const value = pickEffort(chosen.model.reasoning.choices, effort);
-    if (value !== undefined) selections.push({ id: chosen.model.reasoning.id, value });
-  }
-  for (const [id, value] of Object.entries(chosen.candidate.options ?? {})) {
-    if (!selections.some((selection) => selection.id === id)) selections.push({ id, value });
-  }
+  const toResolved = (option: Option): EligibleRoleOption => {
+    const effort = option.candidate.effort ?? role.effort;
+    const selections: Array<OptionSelection> = [];
+    if (effort !== undefined && option.model.reasoning !== undefined) {
+      const value = pickEffort(option.model.reasoning.choices, effort);
+      if (value !== undefined) selections.push({ id: option.model.reasoning.id, value });
+    }
+    for (const [id, value] of Object.entries(option.candidate.options ?? {})) {
+      if (!selections.some((selection) => selection.id === id)) selections.push({ id, value });
+    }
+    return {
+      tier: role.candidates?.includes(option.candidate)
+        ? selectedTier(
+            input.config,
+            input.providers,
+            { instanceId: option.provider.instanceId, model: option.model.slug },
+            option.tier,
+          )
+        : option.tier,
+      candidate: option.candidate,
+      selection: {
+        instanceId: option.provider.instanceId,
+        driver: option.provider.driver,
+        model: option.model.slug,
+        options: selections,
+      },
+      remainingPercent: option.remainingPercent,
+    };
+  };
 
   return {
     ok: true,
     role,
-    tier: role.candidates?.includes(chosen.candidate)
-      ? selectedTier(
-          input.config,
-          input.providers,
-          { instanceId: chosen.provider.instanceId, model: chosen.model.slug },
-          chosen.tier,
-        )
-      : chosen.tier,
-    candidate: chosen.candidate,
-    selection: {
-      instanceId: chosen.provider.instanceId,
-      driver: chosen.provider.driver,
-      model: chosen.model.slug,
-      options: selections,
-    },
+    options: deduped.map(toResolved),
     notes,
+  };
+}
+
+/**
+ * Pick the model for a worker in `role`. Walks the role's own candidates, then its tier's,
+ * across every signed-in account; skips accounts at their usage limit; prefers a model family
+ * other than `avoidFamilies`, then a vendor other than `avoidDrivers`, but takes the same family
+ * or vendor rather than nothing.
+ */
+export function resolveRole(input: ResolveInput): Resolution {
+  const pool = resolveRolePool(input);
+  if (!pool.ok) return pool;
+  const chosen = pool.options[0]!;
+  return {
+    ok: true,
+    role: pool.role,
+    tier: chosen.tier,
+    candidate: chosen.candidate,
+    selection: chosen.selection,
+    notes: pool.notes,
   };
 }
