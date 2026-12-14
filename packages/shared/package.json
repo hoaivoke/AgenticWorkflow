@@ -316,6 +316,10 @@
       "types": "./src/path.ts",
       "import": "./src/path.ts"
     },
+    "./sessionRootProvenance": {
+      "types": "./src/sessionRootProvenance.ts",
+      "import": "./src/sessionRootProvenance.ts"
+    },
     "./keybindings": {
       "types": "./src/keybindings.ts",
       "import": "./src/keybindings.ts"

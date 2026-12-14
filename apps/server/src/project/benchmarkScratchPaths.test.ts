@@ -1,6 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { makeBenchmarkPathMatcher } from "./benchmarkScratchPaths.ts";
+import {
+  isSyntheticProbeBelow,
+  makeBenchmarkPathMatcher,
+  makeOwnableSessionRootMatcher,
+} from "./benchmarkScratchPaths.ts";
 
 const isBenchmarkPath = makeBenchmarkPathMatcher([
   "/var/folders/ab/c1d2e3f4/T",
@@ -37,6 +41,25 @@ describe("makeBenchmarkPathMatcher", () => {
     }
   });
 
+  it("matches external agent-repro trial folders, in both macOS spellings", () => {
+    for (const candidate of [
+      "/private/tmp/agent-repro.7BbRERzq/gemini-4-hydrogen-medium-1797249732976/trial-iZibMu",
+      "/tmp/agent-repro.7BbRERzq/gpt-6-sol-1797249732976/trial-Ab12/sub/dir",
+      "/var/folders/ab/c1d2e3f4/T/agent-repro.Xy/m-1797249732976/trial-q/",
+    ]) {
+      expect(isBenchmarkPath(candidate), candidate).toBe(true);
+    }
+    for (const candidate of [
+      "/private/tmp/agent-repro.7BbRERzq",
+      "/private/tmp/agent-repro.7BbRERzq/notes",
+      "/private/tmp/agent-repro.7BbRERzq/gemini-medium/trial-iZibMu",
+      "/private/tmp/agent-repro-tool/gemini-1797249732976/trial-iZibMu",
+      "/Users/hoai/agent-repro.x/m-1797249732976/trial-a",
+    ]) {
+      expect(isBenchmarkPath(candidate), candidate).toBe(false);
+    }
+  });
+
   it("keeps genuine projects and user temp repos importable", () => {
     for (const candidate of [
       "/Users/hoai/cwd",
@@ -54,5 +77,38 @@ describe("makeBenchmarkPathMatcher", () => {
     ]) {
       expect(isBenchmarkPath(candidate), candidate).toBe(false);
     }
+  });
+});
+
+describe("makeOwnableSessionRootMatcher", () => {
+  const isOwnable = makeOwnableSessionRootMatcher(["/var/folders/ab/c1d2e3f4/T", "/private/tmp"]);
+
+  it("lets only benchmark folders claim ownership", () => {
+    expect(isOwnable("/private/var/folders/ab/c1d2e3f4/T/live-harness-v63P8D/cwd")).toBe(true);
+    expect(isOwnable("/var/folders/ab/c1d2e3f4/T/swarm-sizing-cli-cwd-Ab12")).toBe(true);
+  });
+
+  it("refuses the temp root, user repos, real folders, and synthetic probes", () => {
+    for (const candidate of [
+      "/var/folders/ab/c1d2e3f4/T",
+      "/private/tmp/my-repo",
+      "/Users/hoai/work",
+      "/Users/hoai/work/live-harness-notes",
+      "/private/tmp/live-harness-x/probe-UXyH54/cwd",
+    ]) {
+      expect(isOwnable(candidate), candidate).toBe(false);
+    }
+  });
+});
+
+describe("isSyntheticProbeBelow", () => {
+  it("flags probe folders below a root only", () => {
+    expect(isSyntheticProbeBelow("/tmp/live-harness-a", "/tmp/live-harness-a/probe-x/cwd")).toBe(
+      true,
+    );
+    expect(isSyntheticProbeBelow("/tmp/live-harness-a", "/tmp/live-harness-a/cwd")).toBe(false);
+    expect(
+      isSyntheticProbeBelow("/tmp/probe-a/live-harness-a", "/tmp/probe-a/live-harness-a/cwd"),
+    ).toBe(false);
   });
 });

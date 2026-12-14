@@ -8,6 +8,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 
+import { recordSessionRoot } from "../shared/sessionRoots.ts";
 import { planSwarmSizing } from "../../apps/server/src/swarm/SwarmSizing.ts";
 import { cases, type BenchmarkCase, type TaskCategory } from "./cases.ts";
 import {
@@ -574,6 +575,7 @@ async function main() {
   const resultsPath = NodePath.join(out, "results.ndjson");
   NodeFS.writeFileSync(resultsPath, "", { flag: "wx" });
   const emptyCwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swarm-sizing-cli-cwd-"));
+  const recording = recordSessionRoot(emptyCwd);
   try {
     const rows: Array<BenchmarkRow> = [];
     for (const model of models) {
@@ -622,7 +624,11 @@ async function main() {
     NodeFS.writeFileSync(NodePath.join(out, "summary.md"), md);
     console.log("\n" + md);
   } finally {
-    NodeFS.rmSync(emptyCwd, { recursive: true, force: true });
+    try {
+      NodeFS.rmSync(emptyCwd, { recursive: true, force: true });
+    } finally {
+      recording.complete();
+    }
   }
 }
 

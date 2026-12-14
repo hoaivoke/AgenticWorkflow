@@ -102,6 +102,7 @@ const setup = Effect.fn(function* (filePath: string) {
       ],
     },
     worktree: null,
+    archived: false,
   };
   const orchestrator = Layer.mock(Orchestrator.OrchestratorV2)({
     getThreadRecords: (id, fields) =>

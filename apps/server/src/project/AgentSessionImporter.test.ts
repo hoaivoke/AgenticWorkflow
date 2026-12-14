@@ -93,6 +93,7 @@ function candidate(
       ],
     },
     worktree: null as { path: string; branch: string | null } | null,
+    archived: false as boolean,
   } satisfies AgentSessionScanner.AgentSessionRecentThread;
 }
 
@@ -471,6 +472,50 @@ it.effect("counts only new threads when re-importing cached and recovered transc
     ).toMatchObject({
       runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
     });
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("files a finished benchmark run archived once and leaves a running one for later", () =>
+  Effect.gen(function* () {
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const sink = yield* EventSink.EventSinkV2;
+    const finished = { ...candidate(CODEX_MODEL_SELECTION, "finished"), archived: true };
+    const ordinary = candidate(CODEX_MODEL_SELECTION, "ordinary");
+    const archivedAt = (source: ReturnType<typeof candidate>) =>
+      projections
+        .getThreadRecords(importId(source), [])
+        .pipe(Effect.map(({ thread }) => thread.archivedAt));
+
+    // Mid-run the scanner holds the chat back: nothing is created or counted as skipped.
+    const midRun = yield* makeImporter([{ _tag: "InProgress" }, ordinary]);
+    expect(yield* midRun.run).toEqual({ importedCount: 1, skippedCount: 0 });
+    expect(yield* archivedAt(ordinary)).toBeNull();
+
+    const first = yield* makeImporter([finished]);
+    expect(yield* first.run).toEqual({ importedCount: 1, skippedCount: 0 });
+    expect(yield* archivedAt(finished)).not.toBeNull();
+
+    // The user unarchives it. Later scans, even of a changed transcript, never archive it again.
+    const thread = (yield* projections.getThreadRecords(importId(finished), [])).thread;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make("manual-unarchive"),
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          providerInstanceId: thread.providerInstanceId,
+          occurredAt: now,
+          payload: { ...thread, archivedAt: null },
+        },
+      ],
+    });
+    const changed = candidate(CODEX_MODEL_SELECTION, "finished");
+    changed.source.size += 100;
+    changed.source.mtimeMs += 1;
+    changed.thread.messages.push({ role: "user", text: "More", createdAt: timestamp });
+    const repeated = yield* makeImporter([{ ...changed, archived: true }]);
+    yield* repeated.run;
+    expect(yield* archivedAt(finished)).toBeNull();
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

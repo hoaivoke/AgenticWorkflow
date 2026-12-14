@@ -224,6 +224,7 @@ const make = Effect.gen(function* () {
 
     yield* Stream.runForEach(outcomes, (outcome) =>
       Effect.gen(function* () {
+        if (outcome._tag === "InProgress") return;
         if (outcome._tag === "Skipped") {
           skippedCount += 1;
           return;
@@ -361,6 +362,9 @@ const make = Effect.gen(function* () {
           });
           const createdAt = dateTime(thread.createdAt);
           const updatedAt = dateTime(thread.updatedAt);
+          // Only creation files a finished benchmark run archived, so a thread the user
+          // unarchives or continues is never archived again by a later scan.
+          const archivedAt = outcome.archived ? yield* DateTime.now : null;
           const appThread: OrchestrationV2AppThread = {
             createdBy: "system",
             creationSource: "server",
@@ -385,7 +389,7 @@ const make = Effect.gen(function* () {
             forkedFrom: null,
             createdAt,
             updatedAt,
-            archivedAt: null,
+            archivedAt,
             settledOverride: "settled",
             settledAt: updatedAt,
             unsettledAt: null,

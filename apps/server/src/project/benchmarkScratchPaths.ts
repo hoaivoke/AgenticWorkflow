@@ -19,6 +19,13 @@ const BENCHMARK_TEMP_DIRECTORY_PREFIXES = [
 // Claude Code's per-session scratchpad: `claude-<uid>/<project slug>/<session id>/scratchpad/**`.
 const CLAUDE_SCRATCHPAD_PATH = /^claude-\d+\/[^/]+\/[^/]+\/scratchpad(?:\/|$)/;
 
+// External CLI benchmarks nest runs as `agent-repro.<id>/<model>-<epoch ms>/trial-<id>`. Nothing
+// there is ever a project, so the whole shape stays excluded even with no recorded owner.
+const AGENT_REPRO_TRIAL_PATH = /^agent-repro\.[^/]+\/[^/]+-\d{10,}\/trial-[^/]+(?:\/|$)/;
+
+// Isolation probes (`probe-*`) run beneath a benchmark's folder with a synthetic secret.
+const SYNTHETIC_PROBE_SEGMENT = /(?:^|\/)probe-[^/]*(?:\/|$)/;
+
 // macOS reports `/tmp` and `/var` through `/private`, and agents record either spelling.
 function withPrivateAliases(root: string): ReadonlyArray<string> {
   if (root.startsWith("/private/")) return [root, root.slice("/private".length)];
@@ -31,24 +38,64 @@ function withPrivateAliases(root: string): ReadonlyArray<string> {
  * project that happens to be called `cwd`, or any other repo kept in a temp folder, stays importable.
  */
 export function makeBenchmarkPathMatcher(tempRoots: ReadonlyArray<string>) {
-  const roots = new Set(
+  const roots = temporaryRootAliases(tempRoots);
+  return (candidatePath: string): boolean => {
+    const relative = relativeToTemporaryRoot(roots, candidatePath);
+    if (relative === undefined) return false;
+    const lowered = relative.toLowerCase();
+    return (
+      BENCHMARK_TEMP_DIRECTORY_PREFIXES.some((prefix) => lowered.startsWith(prefix)) ||
+      CLAUDE_SCRATCHPAD_PATH.test(relative) ||
+      AGENT_REPRO_TRIAL_PATH.test(relative)
+    );
+  };
+}
+
+function temporaryRootAliases(tempRoots: ReadonlyArray<string>): ReadonlySet<string> {
+  return new Set(
     tempRoots.flatMap((root) =>
       withPrivateAliases(comparisonKey(root)).map((alias) =>
         alias.length > 1 && alias.endsWith("/") ? alias.slice(0, -1) : alias,
       ),
     ),
   );
+}
+
+function relativeToTemporaryRoot(
+  roots: ReadonlySet<string>,
+  candidatePath: string,
+): string | undefined {
+  const candidate = comparisonKey(candidatePath);
+  for (const root of roots) {
+    if (candidate.startsWith(`${root}/`)) return candidate.slice(root.length + 1);
+  }
+  return undefined;
+}
+
+/**
+ * Whether a recorded session root may claim ownership: a benchmark folder under a temp root, and
+ * never a synthetic isolation probe. A project's own file cannot claim a user's temp repo or any
+ * other real folder.
+ */
+export function makeOwnableSessionRootMatcher(tempRoots: ReadonlyArray<string>) {
+  const isBenchmarkPath = makeBenchmarkPathMatcher(tempRoots);
+  const roots = temporaryRootAliases(tempRoots);
   return (candidatePath: string): boolean => {
-    const candidate = comparisonKey(candidatePath);
-    for (const root of roots) {
-      if (!candidate.startsWith(`${root}/`)) continue;
-      const relative = candidate.slice(root.length + 1);
-      const lowered = relative.toLowerCase();
-      if (BENCHMARK_TEMP_DIRECTORY_PREFIXES.some((prefix) => lowered.startsWith(prefix))) {
-        return true;
-      }
-      if (CLAUDE_SCRATCHPAD_PATH.test(relative)) return true;
-    }
-    return false;
+    const relative = relativeToTemporaryRoot(roots, candidatePath);
+    return (
+      relative !== undefined &&
+      !SYNTHETIC_PROBE_SEGMENT.test(relative) &&
+      isBenchmarkPath(candidatePath)
+    );
   };
+}
+
+/** Whether `candidatePath` sits in a synthetic probe folder below `root`; those are never routed. */
+export function isSyntheticProbeBelow(root: string, candidatePath: string): boolean {
+  const rootKey = comparisonKey(root);
+  const candidate = comparisonKey(candidatePath);
+  return (
+    candidate.startsWith(`${rootKey}/`) &&
+    SYNTHETIC_PROBE_SEGMENT.test(candidate.slice(rootKey.length + 1))
+  );
 }
