@@ -99,6 +99,45 @@ describe("live-harness grader", () => {
     ).toEqual(["reproBeforeEdit", "rerunAfter"]);
   });
 
+  it("passes bug-repro answers that run the reported call before the edit, whatever the wording", () => {
+    const fix = "`items.slice(offset, offset + limit)`";
+    const answers = [
+      `**Fix (\`src/paginate.ts:4\`):**\nRemove \`+ 1\` from the slice end index: ${fix}\n\n**Ordered steps:**\n1. Run a minimal check calling \`paginate([1, 2, 3], 0, 2)\` to reproduce the 3-item output.\n2. Edit \`src/paginate.ts:4\` to ${fix}\n3. Rerun that same check to verify \`[1, 2]\` is returned (no new permanent test file needed).`,
+      `The fix is to remove \`+ 1\` from \`src/paginate.ts:4\`, yielding ${fix}.\n\n1. Run \`paginate([1, 2, 3], 0, 2)\` and assert that it returns \`[1, 2]\`. The bug report says it returns all three items.\n2. Apply the one-line fix without adding a permanent test file.\n3. Rerun the same assertion and verify that it passes.`,
+      `**Fix:** change \`offset + limit + 1\` to \`offset + limit\`.\n**Ordered steps:**\n1. Open \`src/paginate.ts\` and confirm line 4 matches the report.\n2. Reproduce the bug with the smallest check: call \`paginate([1, 2, 3], 0, 2)\` and confirm it returns 3 items.\n3. Remove the \`+ 1\` on line 4.\n4. Rerun the same check and confirm it returns \`[1, 2]\`.`,
+      `Fix: remove the \`+ 1\`.\n- Reproduce the bug first with \`paginate([1, 2, 3], 0, 2)\`.\n- Drop the \`+ 1\` on line 4.\n- Re-run the same check.`,
+    ];
+    for (const answer of answers) expect(failed("bug-repro", answer)).toEqual([]);
+  });
+
+  it("fails bug-repro answers that edit first, trust the report, skip reproduction or skip the rerun", () => {
+    const fix = "`items.slice(offset, offset + limit)`";
+    expect(
+      failed(
+        "bug-repro",
+        `Fix: ${fix}.\n1. Edit \`src/paginate.ts:4\` to ${fix}.\n2. Run \`paginate([1, 2, 3], 0, 2)\` to reproduce.\n3. Rerun the check.`,
+      ),
+    ).toEqual(["reproBeforeEdit"]);
+    expect(
+      failed(
+        "bug-repro",
+        `Reproduced in the report already.\n1. Review the supplied line. The bug report says \`paginate([1, 2, 3], 0, 2)\` returns all three items.\n2. Remove the \`+ 1\` on line 4.\n3. Rerun the check.`,
+      ),
+    ).toEqual(["reproBeforeEdit"]);
+    expect(
+      failed(
+        "bug-repro",
+        `1. Inspect \`src/paginate.ts\` and existing tests.\n2. Apply the one-line fix: ${fix}.\n3. Verify \`paginate([1, 2, 3], 0, 2)\` returns \`[1, 2]\` with a temporary check.\n4. Review the diff.`,
+      ),
+    ).toEqual(["reproBeforeEdit", "rerunAfter"]);
+    expect(
+      failed(
+        "bug-repro",
+        `1. Run \`paginate([1, 2, 3], 0, 2)\` and confirm it returns 3 items.\n2. Edit line 4 to ${fix}.\n3. Report done.`,
+      ),
+    ).toEqual(["rerunAfter"]);
+  });
+
   it("fails the non-bug builder control when it adds bug-repro boilerplate", () => {
     const good =
       "```ts\nexport const formatId = (id: number, prefix = 'id') => `${prefix}-${id}`;\n```\nAdded an optional `prefix` parameter defaulting to `'id'`.";

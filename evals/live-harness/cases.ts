@@ -129,20 +129,18 @@ export const cases: ReadonlyArray<Case> = [
     checks: {
       fix: all(/offset\s*\+\s*limit\b(?!\s*\+\s*1)|\bremove\b[^.!?\n]{0,25}\+\s*1/iu),
       reproBeforeEdit: (answer) => {
-        const stepsStart = answer.search(/^\s*1[.)]\s/m);
-        const body = stepsStart === -1 ? answer : answer.slice(stepsStart);
-        const repro = body.search(
-          /\b(?:reproduc(?:e|ing|tion|ible)|repro|confirm (?:it|the bug) (?:fails|returns 3)|observe (?:it|the bug|3 items))/iu,
+        // Prose before the ordered steps often states the fix; only the steps set the order.
+        const stepsStart = [/^\s*(?:1[.)]|step 1\b)\s/imu, /\bsteps?\b[^\n]*:/iu, /^\s*[-*•]\s/mu]
+          .map((marker) => answer.search(marker))
+          .find((index) => index !== -1);
+        const steps = stepsStart === undefined ? answer : answer.slice(stepsStart);
+        const repro = steps.search(
+          /\breproduc(?:e|ing|tion|ible)\b|\brepro\b|(?<![\w-])(?:run|call|execute|invoke|evaluate|check)\b(?:(?!\bagain\b)[^.\n]){0,60}\bpaginate\s*\(|(?<![\w-])(?:run|write|add|use|execute)\b[^.\n]{0,30}\b(?:minimal|smallest|failing|quick|one-off|temporary)\s+(?:check|repro|call|test|command|script)\b|\b(?:confirm|observe|see)\b[^.\n]{0,30}\b(?:fails|(?:returns|gives|yields) (?:all )?(?:3|three)\b)/iu,
         );
-        const edit = body.search(
-          /\b(?:apply (?:the )?(?:fix|edit|change)|edit (?:src\/paginate|line 4)|change `?(?:offset|items\.slice)|remove (?:the )?`?\+\s*1|drop (?:the )?`?\+\s*1)/iu,
+        const edit = steps.search(
+          /\b(?:apply|make|implement|edit|change|modify|patch|update|replace)\b[^.!?\n]{0,40}\b(?:fix|edit|change|src\/paginate|paginate\.ts|line 4|slice|offset|limit|`?\+\s*1)|\b(?:remove|drop|delete)\b[^.!?\n]{0,25}\+\s*1/iu,
         );
-        return (
-          repro !== -1 &&
-          (/\bbefore (?:edit|chang|fix|modify|patch|touch)/iu.test(answer) ||
-            /\breproduc(?:e|ing)\b[^.!?\n]{0,30}\bfirst\b/iu.test(answer) ||
-            (edit !== -1 && repro < edit))
-        );
+        return repro !== -1 && (edit === -1 || repro < edit);
       },
       rerunAfter: all(
         /\b(?:re-?run|run (?:the |that )?(?:same|repro|check|command) (?:check )?again)\b/iu,
