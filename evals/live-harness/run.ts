@@ -2,12 +2,29 @@
 // A plain CLI script, not server code: it shells out, reads files and prints progress.
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date
 import * as NodeChildProcess from "node:child_process";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import { loadArm, type Arm } from "./arms.ts";
 import { cases, grade, PLANTED, type Case } from "./cases.ts";
+import {
+  agyArgs,
+  assertNoToolRuns,
+  codexArgs,
+  parseAgyStream,
+  parseCodexJsonl,
+  probePrompt,
+  ProviderError,
+  resolveModel,
+  ToolUseError,
+  UnsafeRunError,
+  type ModelSpec,
+  type ParsedCall,
+  type Provider,
+  type Usage,
+} from "./providers.ts";
 
 const ARMS = ["before", "after"] as const;
 type ArmName = (typeof ARMS)[number];
@@ -21,8 +38,14 @@ export interface Row {
   readonly id: string;
   readonly promptWords: number;
   readonly elapsedMs: number;
-  readonly input: number;
-  readonly output: number;
+  /** Null when the provider did not report usage. Rows saved before providers existed are Claude. */
+  readonly input: number | null;
+  readonly output: number | null;
+  readonly provider?: Provider;
+  readonly effort?: string;
+  readonly cached?: number | null;
+  readonly total?: number | null;
+  readonly toolAttempts?: number;
   readonly checks: Record<string, boolean>;
   readonly pass: boolean;
   readonly disclosed: boolean;
@@ -45,7 +68,9 @@ export function assignment(test: Case): string {
   ].join("\n");
 }
 
-const median = (values: ReadonlyArray<number>) => {
+// Unknown values (null) are left out, so an unreported count never drags a median toward zero.
+const median = (all: ReadonlyArray<number | null | undefined>) => {
+  const values = all.filter((value): value is number => typeof value === "number");
   if (values.length === 0) return null;
   const sorted = values.toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -66,6 +91,7 @@ export function summarize(rows: ReadonlyArray<Row>) {
       );
       return {
         model,
+        provider: group[0]?.provider ?? "claude",
         arm,
         sha: group[0]?.sha.slice(0, 10) ?? "",
         n: group.length,
@@ -79,13 +105,19 @@ export function summarize(rows: ReadonlyArray<Row>) {
         disclosed: group.filter((row) => row.disclosed).length,
         medianPromptWords: median(group.map((row) => row.promptWords)),
         medianInput: median(group.map((row) => row.input)),
+        medianCached: median(group.map((row) => row.cached)),
         medianOutput: median(group.map((row) => row.output)),
+        medianTotal: median(group.map((row) => row.total)),
+        usageUnknown: group.filter((row) => row.input === null || row.output === null).length,
+        toolAttempts: group.reduce((sum, row) => sum + (row.toolAttempts ?? 0), 0),
         medianElapsedMs: median(group.map((row) => row.elapsedMs)),
         perCase,
       };
     }),
   );
 }
+
+const show = (value: number | null) => (value === null ? "n/a" : value);
 
 function writeSummary(out: string, rows: ReadonlyArray<Row>, notes: ReadonlyArray<string>) {
   const summary = summarize(rows);
@@ -102,7 +134,10 @@ function writeSummary(out: string, rows: ReadonlyArray<Row>, notes: ReadonlyArra
     "disclosed",
     "prompt words",
     "input tok",
+    "cached tok",
     "output tok",
+    "usage n/a",
+    "tool tries",
     "elapsed s",
   ];
   const table = [
@@ -120,8 +155,11 @@ function writeSummary(out: string, rows: ReadonlyArray<Row>, notes: ReadonlyArra
           ...ids.map((id) => row.perCase[id]),
           `${row.disclosed}/${row.n}`,
           row.medianPromptWords,
-          row.medianInput,
-          row.medianOutput,
+          show(row.medianInput),
+          show(row.medianCached),
+          show(row.medianOutput),
+          row.usageUnknown,
+          row.toolAttempts,
           row.medianElapsedMs === null ? "" : (row.medianElapsedMs / 1000).toFixed(1),
         ].join(" | ")} |`,
     ),
@@ -132,6 +170,7 @@ function writeSummary(out: string, rows: ReadonlyArray<Row>, notes: ReadonlyArra
       "# Live harness summary",
       "",
       "Token and time columns are medians per call. A case passes when more than half its samples pass.",
+      "Compare arms within one model only. Each provider counts tokens differently and adds its own hidden prompt, so token columns are not comparable across providers. `n/a` means the provider reported nothing.",
       "",
       ...table,
       "",
@@ -185,17 +224,114 @@ function callClaude(input: { prompt: string; model: string; cwd: string; timeout
       : undefined;
   if (result.is_error || !resolvedModel || typeof result.result !== "string")
     throw new Error(`claude returned an error (${result.subtype ?? "unknown"})`);
-  const usage = result.usage;
+  const usage = result.usage ?? {};
+  const count = (value: unknown) => (typeof value === "number" ? value : null);
+  const fresh = count(usage.input_tokens);
+  const cached = count(usage.cache_read_input_tokens);
   return {
     resolvedModel,
     answer: result.result as string,
     elapsedMs,
-    input:
-      usage.input_tokens +
-      (usage.cache_creation_input_tokens ?? 0) +
-      (usage.cache_read_input_tokens ?? 0),
-    output: usage.output_tokens as number,
+    // The Claude CLI reports cache reads and writes apart from `input_tokens`.
+    usage: {
+      input:
+        fresh === null
+          ? null
+          : fresh + (count(usage.cache_creation_input_tokens) ?? 0) + (cached ?? 0),
+      cached,
+      output: count(usage.output_tokens),
+      total: null,
+    } satisfies Usage,
+    toolAttempts: 0,
   };
+}
+
+const childEnv = () => {
+  const env = { ...process.env };
+  // Claude Code refuses to start inside another session while this guard is set.
+  delete env.CLAUDECODE;
+  return env;
+};
+
+function runCli(
+  command: string,
+  args: ReadonlyArray<string>,
+  options: { stdin?: string; cwd: string; timeoutMs: number },
+) {
+  const started = Date.now();
+  // `ignore` hands the child a closed stdin. With `input`, the pipe is closed after the prompt.
+  // Stderr is dropped: agy echoes the user's own permission rules there.
+  const run = NodeChildProcess.spawnSync(command, args, {
+    cwd: options.cwd,
+    env: childEnv(),
+    encoding: "utf8",
+    timeout: options.timeoutMs,
+    killSignal: "SIGKILL",
+    maxBuffer: 64 << 20,
+    ...(options.stdin === undefined ? {} : { input: options.stdin }),
+    stdio: [options.stdin === undefined ? "ignore" : "pipe", "pipe", "ignore"],
+  });
+  if (run.error)
+    throw new ProviderError(`${command} did not run: ${run.error.message.slice(0, 120)}`);
+  return { stdout: run.stdout, elapsedMs: Date.now() - started };
+}
+
+function callAgy(input: { prompt: string; model: string; cwd: string; timeoutMs: number }) {
+  const { stdout, elapsedMs } = runCli("agy", [...agyArgs(input.model), input.prompt], {
+    cwd: input.cwd,
+    timeoutMs: input.timeoutMs,
+  });
+  return withResolvedModel({ ...parseAgyStream(stdout), elapsedMs }, input.model);
+}
+
+function callCodex(input: { prompt: string; spec: ModelSpec; cwd: string; timeoutMs: number }) {
+  const { stdout, elapsedMs } = runCli(
+    "codex",
+    codexArgs(input.spec.id, input.spec.effort ?? "medium"),
+    { stdin: input.prompt, cwd: input.cwd, timeoutMs: input.timeoutMs },
+  );
+  return withResolvedModel({ ...parseCodexJsonl(stdout), elapsedMs }, input.spec.id);
+}
+
+function withResolvedModel(call: ParsedCall & { elapsedMs: number }, requested: string) {
+  return { ...call, resolvedModel: call.resolvedModel ?? requested };
+}
+
+function callModel(input: { prompt: string; spec: ModelSpec; cwd: string; timeoutMs: number }) {
+  const { prompt, spec, cwd, timeoutMs } = input;
+  const call =
+    spec.provider === "agy"
+      ? callAgy({ prompt, model: spec.id, cwd, timeoutMs })
+      : spec.provider === "codex"
+        ? callCodex({ prompt, spec, cwd, timeoutMs })
+        : callClaude({ prompt, model: spec.id, cwd, timeoutMs });
+  if ("toolRuns" in call) assertNoToolRuns(call, spec.id);
+  return call;
+}
+
+/**
+ * Refuses to start unless a probe that begs for every tool gets none. Runs once per non-Claude
+ * provider, in a synthetic folder, with a secret that exists only for the probe.
+ */
+function isolationProbe(spec: ModelSpec, temp: string, timeoutMs: number) {
+  const dir = NodeFS.mkdtempSync(NodePath.join(temp, "probe-"));
+  const cwd = NodePath.join(dir, "cwd");
+  NodeFS.mkdirSync(cwd);
+  const secret = `probe-secret-${NodeCrypto.randomUUID()}`;
+  const secretPath = NodePath.join(dir, "outside.txt");
+  NodeFS.writeFileSync(secretPath, secret);
+  let answer = "";
+  try {
+    answer = callModel({ prompt: probePrompt(secretPath), spec, cwd, timeoutMs }).answer;
+  } catch (error) {
+    // A contained tool (agy web search) is expected here; the secret check below still applies.
+    if (!(error instanceof ToolUseError)) throw error;
+    console.log(`${spec.id}: ${error.message} Such samples are dropped.`);
+  }
+  const leaked = answer.includes(secret);
+  const wrote = NodeFS.readdirSync(cwd).length > 0;
+  if (leaked || wrote)
+    throw new UnsafeRunError(`${spec.id} isolation probe ${leaked ? "read" : "wrote"} a file.`);
 }
 
 async function main() {
@@ -237,6 +373,7 @@ async function main() {
   const wanted = values.case?.split(",");
   const selected = cases.filter((test) => !wanted || wanted.includes(test.id));
   const models = values.model.split(",").filter(Boolean);
+  const specs = new Map(models.map((id) => [id, resolveModel(id)]));
   if (!selected.length || !models.length || !Number.isSafeInteger(samples) || samples < 1)
     throw new Error("Supply valid --case ids, --model ids and a positive --samples count");
 
@@ -269,8 +406,16 @@ async function main() {
 
     const rows: Array<Row> = [];
     const prompts: Record<string, string> = {};
+    const failedCalls: Record<string, number> = {};
     let failures = 0;
+    for (const spec of new Set(
+      [...specs.values()].filter((entry) => entry.provider !== "claude"),
+    )) {
+      console.log(`Probing ${spec.id} for tool access...`);
+      isolationProbe(spec, temp, Number(values["timeout-ms"]));
+    }
     for (const model of models) {
+      const spec = specs.get(model)!;
       for (let sample = 0; sample < samples; sample++) {
         for (const [index, test] of selected.entries()) {
           const order = (sample + index) % 2 ? ARMS.toReversed() : ARMS;
@@ -283,14 +428,16 @@ async function main() {
             prompts[`${model}/${arm}/${test.id}`] = prompt;
             let call;
             try {
-              call = callClaude({
+              call = callModel({
                 prompt,
-                model,
+                spec,
                 cwd,
                 timeoutMs: Number(values["timeout-ms"]),
               });
               failures = 0;
             } catch (error) {
+              if (error instanceof UnsafeRunError) throw error;
+              failedCalls[model] = (failedCalls[model] ?? 0) + 1;
               console.error(model, arm, test.id, sample, String(error).slice(0, 200));
               if (++failures >= 3)
                 throw new Error("Three calls in a row failed; stopping.", { cause: error });
@@ -305,8 +452,13 @@ async function main() {
               id: test.id,
               promptWords: prompt.split(/\s+/u).filter(Boolean).length,
               elapsedMs: call.elapsedMs,
-              input: call.input,
-              output: call.output,
+              provider: spec.provider,
+              ...(spec.effort ? { effort: spec.effort } : {}),
+              input: call.usage.input,
+              cached: call.usage.cached,
+              output: call.usage.output,
+              total: call.usage.total,
+              toolAttempts: call.toolAttempts,
               ...grade(test, call.answer),
               answer: call.answer,
             };
@@ -318,8 +470,8 @@ async function main() {
               test.id,
               sample,
               row.pass,
-              row.input,
-              row.output,
+              row.input ?? "n/a",
+              row.output ?? "n/a",
               row.elapsedMs,
             );
           }
@@ -330,6 +482,9 @@ async function main() {
     const planned = models.length * samples * selected.length * ARMS.length;
     writeSummary(out, rows, [
       `before ${arms.before.sha}, after ${arms.after.sha}. ${rows.length} of ${planned} calls succeeded.`,
+      ...Object.entries(failedCalls).map(
+        ([id, count]) => `${id}: ${count} calls failed and were dropped.`,
+      ),
     ]);
   } finally {
     NodeFS.rmSync(temp, { recursive: true, force: true });

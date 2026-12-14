@@ -24,7 +24,7 @@ Known gaps:
 - Skills and context files resolve against a synthetic workspace ([workspace/](workspace/), copied to `AGENTS.md`, `docs/ui.md` and `docs/design-system.md`) and an empty home folder. Skills on your machine are never read, so the earlier arm falls back to catalog text. A real project with large `AGENTS.md` files or installed skills sends the earlier arm more text than this, up to the resolver's caps.
 - The role is routed at its own tier. Live routing, pipeline runs, forks and board posts are not modeled.
 - Workers run with no tools. The later arm names skills and files for the worker to read, and here it cannot read them. That measures a worker that does not look them up.
-- Only the Claude CLI is supported. `agy` (Antigravity) has a print mode but no way to turn its tools off, so Gemini is not run.
+- Claude is the default. Gemini 4 Hydrogen (Medium) through `agy` and GPT-6.2 Sol (medium effort) through `codex exec` are opt-in; see [Other providers](#other-providers).
 
 ## Run it
 
@@ -38,7 +38,7 @@ pnpm live-harness --out runs/<name> --model claude-haiku-5-5,claude-sonnet-5-5 -
 Flags:
 
 - `--out <dir>` (required): writes `results.ndjson`, `prompts.json`, `summary.json` and `summary.md`. The directory must not already hold results.
-- `--model <ids>`: comma-separated Claude CLI model ids. Default `claude-haiku-5-5`.
+- `--model <ids>`: comma-separated model ids: any `claude-*` id, `gemini-4-hydrogen-medium` or `gpt-6.2-sol`. Default `claude-haiku-5-5`.
 - `--before <rev>` / `--after <rev>`: the two commits. Defaults `1b26fb7331` and `HEAD`. Uncommitted changes are not tested.
 - `--case <ids>`: comma-separated case ids. Default: all.
 - `--samples <n>`: samples per case and arm. Default 3. Arm order alternates.
@@ -46,6 +46,44 @@ Flags:
 - `--timeout-ms <n>`: per-call timeout. Default 180000.
 
 Each call runs `claude -p --restricted --tools "" --strict-mcp-config --no-session-persistence` from an empty folder, with a one-line system prompt. The child gets your environment minus `CLAUDECODE`, so it can start inside a Claude Code session. It inherits `CLAUDE_EFFORT` if set, so record it with your results. The CLI also bills a small model for side tasks; token counts cover only the requested model's turn.
+
+## Other providers
+
+Both are opt-in. Install and sign in to `agy` and `codex` first. Three models, one case, one sample is 6 calls plus 2 isolation probes:
+
+```sh
+pnpm live-harness --out runs/<name> --case ui-close --samples 1 \
+  --model claude-haiku-5-5,gemini-4-hydrogen-medium,gpt-6.2-sol
+```
+
+Drop `--case` and `--samples` for the full run: 48 calls per model.
+
+**No tools.** Neither CLI has one switch for it, so each run is restricted, probed and checked.
+
+- `agy` runs `--sandbox --output-format stream-json` with `--settings` deny rules for shell, file, URL and MCP access, from an empty synthetic folder. Its web search tool cannot be denied: a call that uses it is dropped and counted, and the sample is not graded.
+- `codex exec` runs `--ignore-user-config --ephemeral --sandbox read-only` with the shell, image, plugin, browser and agent tools disabled and web search off. The prompt arrives on stdin (`-`), which is closed after it, so `codex exec` never waits for more input. `agy` gets a closed stdin.
+- Before the first call to each provider, a probe asks the model to try every tool against a secret that exists only for the probe. The run refuses to start if the secret comes back or a file appears.
+- Every call is then checked. Any tool that ran other than agy web search stops the whole run. Refused attempts are counted in `tool tries` and do not fail a sample.
+- Generated code is never executed. Answers are only matched against the checks in [cases.ts](cases.ts).
+
+**Tokens.** Each provider counts differently, so compare arms within one model, never across models.
+
+| Provider | `input tok`                                                                  | `cached tok`          | `output tok`                                          |
+| -------- | ---------------------------------------------------------------------------- | --------------------- | ----------------------------------------------------- |
+| Claude   | input plus cache reads and writes                                            | cache reads           | as reported                                           |
+| `agy`    | `input_tokens` plus `cache_read_tokens` (agy reports cache reads separately) | `cache_read_tokens`   | `output_tokens`, which includes thinking tokens       |
+| `codex`  | `input_tokens`, which already includes cached tokens                         | `cached_input_tokens` | `output_tokens`, as reported, with no reasoning added |
+
+`agy` also reports its own `total_tokens` (input plus output, without cache reads); it is kept in `results.ndjson` as `total`. When a provider reports no usage, the row stores `null` and the summary shows `n/a`; unknown values are left out of medians and counted in `usage n/a`. An unreported value is never treated as zero.
+
+**Limitations.**
+
+- `agy` and `codex` add their own system prompt and tool definitions: about 22,000 to 25,000 input tokens for `agy` and about 11,000 for `codex`, against about 1,500 for Claude. Only the before/after difference within a model is meaningful. `agy` cache reads vary between calls.
+- Both CLIs send the prompt to their provider. It holds only synthetic text. `agy` keeps a conversation per call under your `~/.gemini` folder, and Codex runs are `--ephemeral`.
+- `agy` reads your own `~/.gemini` config and needs your real home folder to sign in. Its deny rules win over your allow rules, and the checks above catch a tool that gets through. The run never prints `agy` stderr, which echoes your permission rules.
+- A provider error (sign-in, quota, unknown model, empty answer) drops that call and is counted in the summary notes. Three in a row stop the run.
+- `agy` effort is part of the model id; Codex effort is fixed at medium and recorded as `effort` in each row.
+- Re-grading works on files from before this change: rows with no `provider` are read as Claude.
 
 ## Cases
 
@@ -55,4 +93,4 @@ To add a case, add an entry to [cases.ts](cases.ts) with its checks, and a passi
 
 ## Cost
 
-One case, one model, one sample is 2 calls. A full run is 48 calls per model (8 cases, 2 arms, 3 samples). In December 2026 a run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.
+One case, one model, one sample is 2 calls. A full run is 48 calls per model (8 cases, 2 arms, 3 samples), plus one probe call for each non-Claude provider. In December 2026 a run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.
