@@ -667,6 +667,73 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         }),
     );
 
+    it.effect(
+      "files recorded benchmark folders under the project that launched them, never as projects",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+          const owner = yield* makeTempDir("t3code-owner-");
+          const harness = yield* fileSystem.makeTempDirectoryScoped({
+            directory: NodeOS.tmpdir(),
+            prefix: "live-harness-",
+          });
+          const unrecorded = yield* fileSystem.makeTempDirectoryScoped({
+            directory: NodeOS.tmpdir(),
+            prefix: "live-harness-",
+          });
+          const external = yield* fileSystem.makeTempDirectoryScoped({
+            directory: NodeOS.tmpdir(),
+            prefix: "agent-repro.",
+          });
+          const genuine = yield* makeTempDir("t3code-genuine-");
+          const cwds = {
+            recorded: path.join(harness, "cwd"),
+            probe: path.join(harness, "probe-UXyH54", "cwd"),
+            unrecorded: path.join(unrecorded, "cwd"),
+            external: path.join(external, "gemini-4-hydrogen-medium-1797249732976", "trial-iZibMu"),
+            genuine,
+          };
+          for (const cwd of Object.values(cwds)) {
+            yield* fileSystem.makeDirectory(cwd, { recursive: true });
+          }
+          yield* fileSystem.makeDirectory(path.join(owner, ".t3"), { recursive: true });
+          yield* fileSystem.writeFileString(
+            path.join(owner, ".t3", "session-roots.jsonl"),
+            [
+              encodeTranscriptRecord({ v: 1, root: harness }),
+              // A project cannot claim folders outside the temp root.
+              encodeTranscriptRecord({ v: 1, root: genuine }),
+              encodeTranscriptRecord({ v: 1, root: path.dirname(owner) }),
+              "{not json",
+            ].join("\n"),
+          );
+          for (const [index, cwd] of Object.values(cwds).entries()) {
+            yield* writeTranscript({
+              filePath: path.join(claudeHomePath, "projects", `-slug-${index}`, "session.jsonl"),
+              contents: claudeSessionLine(cwd),
+              mtimeMs: Date.parse("2026-01-01T00:00:00.000Z") + index,
+            });
+          }
+
+          const result = yield* runScan({
+            claudeHomePath,
+            codexHomePath,
+            importedWorkspaceRoots: [owner],
+          });
+
+          const byPath = new Map(
+            result.candidates.map((candidate) => [candidate.path, candidate] as const),
+          );
+          expect(new Set(byPath.keys())).toEqual(new Set([owner, genuine]));
+          expect(byPath.get(owner)?.threadCount).toBe(1);
+          expect(byPath.get(owner)?.alreadyImported).toBe(true);
+          expect(byPath.get(genuine)?.alreadyImported).toBe(false);
+        }),
+    );
+
     it.effect("excludes T3-managed worktree sandboxes", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -1092,6 +1159,66 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
 
         expect(benchmarkThreads).toEqual([]);
         expect(genuineThreads).toHaveLength(1);
+      }),
+    );
+
+    it.effect("imports a recorded benchmark run into its originating project only", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const owner = yield* makeTempDir("t3code-owner-");
+        const other = yield* makeTempDir("t3code-other-");
+        const harness = yield* fileSystem.makeTempDirectoryScoped({
+          directory: NodeOS.tmpdir(),
+          prefix: "live-harness-",
+        });
+        const runCwd = path.join(harness, "cwd");
+        const probeCwd = path.join(harness, "probe-UXyH54", "cwd");
+        yield* fileSystem.makeDirectory(path.join(owner, ".t3"), { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(owner, ".t3", "session-roots.jsonl"),
+          `${JSON.stringify({ v: 1, root: harness })}\n`,
+        );
+        for (const [index, cwd] of [runCwd, probeCwd].entries()) {
+          yield* fileSystem.makeDirectory(cwd, { recursive: true });
+          yield* writeTranscript({
+            filePath: path.join(
+              codexHomePath,
+              "sessions",
+              "2026",
+              "08",
+              "20",
+              `rollout-${index}.jsonl`,
+            ),
+            contents: [
+              encodeTranscriptRecord({
+                type: "session_meta",
+                payload: { id: `019a5f00-0000-7000-8000-00000000002${index}`, cwd },
+              }),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                timestamp: "2026-08-20T10:00:00.000Z",
+                payload: { type: "user_message", message: "Prompt" },
+              }),
+            ].join("\n"),
+            mtimeMs: nowMs - 60_000,
+          });
+        }
+        const input = { claudeHomePath, codexHomePath, importedWorkspaceRoots: [owner, other] };
+
+        const ownerThreads = yield* runRecentThreads({ ...input, workspaceRoot: owner });
+        const otherThreads = yield* runRecentThreads({ ...input, workspaceRoot: other });
+        const runThreads = yield* runRecentThreads({ ...input, workspaceRoot: runCwd });
+
+        expect(ownerThreads.map((thread) => thread.providerSessionId)).toEqual([
+          "019a5f00-0000-7000-8000-000000000020",
+        ]);
+        expect(otherThreads).toEqual([]);
+        expect(runThreads).toEqual([]);
       }),
     );
 

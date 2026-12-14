@@ -33,6 +33,11 @@ import * as Stream from "effect/Stream";
 import { isBareGitConfig, parseOriginUrlFromGitConfig } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
+import {
+  SESSION_ROOT_PROVENANCE_FILE,
+  decodeSessionRootRecords,
+  findSessionRoot,
+} from "@t3tools/shared/sessionRootProvenance";
 import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server/SourceControlProvider";
 
 import * as ServerConfig from "../config.ts";
@@ -46,7 +51,11 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
-import { makeBenchmarkPathMatcher } from "./benchmarkScratchPaths.ts";
+import {
+  isSyntheticProbeBelow,
+  makeBenchmarkPathMatcher,
+  makeOwnableSessionRootMatcher,
+} from "./benchmarkScratchPaths.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
 import {
   createTranscriptJsonReader,
@@ -1079,12 +1088,9 @@ export const make = Effect.gen(function* () {
       normalizeForWorktreeMatch(t3Dirs.baseDir, foldWorktreeCase),
     ) || isT3ManagedWorktree(candidatePath, t3Dirs.worktreesDir, foldWorktreeCase);
   // Benchmark runs never become projects, even after their thread or project is deleted.
-  const isBenchmarkPath = makeBenchmarkPathMatcher([
-    NodeOS.tmpdir(),
-    yield* realPathOf(NodeOS.tmpdir()),
-    "/tmp",
-    "/var/tmp",
-  ]);
+  const temporaryRoots = [NodeOS.tmpdir(), yield* realPathOf(NodeOS.tmpdir()), "/tmp", "/var/tmp"];
+  const isBenchmarkPath = makeBenchmarkPathMatcher(temporaryRoots);
+  const isOwnableSessionRoot = makeOwnableSessionRootMatcher(temporaryRoots);
   const isExcludedProjectPath = (candidatePath: string, t3Dirs = configuredT3Dirs) =>
     isScratchPath(candidatePath) ||
     isT3OwnedPath(candidatePath, t3Dirs) ||
@@ -1783,13 +1789,48 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.orElseSucceed((): ReadonlyMap<string, ReadonlyArray<string>> => new Map()));
   });
 
-  // Only chats left in a scratch folder, such as Codex's, take their project's root; T3's own stay excluded.
+  interface SessionRootOwners {
+    readonly roots: ReadonlyArray<string>;
+    readonly workspaceRootByRoot: ReadonlyMap<string, string>;
+  }
+
+  // Temp folders our tooling ran agents in are recorded in the project that launched them, so a
+  // session left there still belongs to that project after the folder, a restart, or its thread is gone.
+  const loadSessionRootOwners = Effect.fn("AgentSessionScanner.loadSessionRootOwners")(
+    function* () {
+      const shells = yield* projectStore.listShells().pipe(Effect.orElseSucceed(() => []));
+      const files = shells.map((project) => ({
+        workspaceRoot: path.resolve(expandHomePath(project.workspaceRoot, homeDir)),
+      }));
+      const provenancePaths = files.map(({ workspaceRoot }) =>
+        path.join(workspaceRoot, SESSION_ROOT_PROVENANCE_FILE),
+      );
+      const contents = yield* readGitFiles(provenancePaths);
+      const workspaceRootByRoot = new Map<string, string>();
+      for (const [index, { workspaceRoot }] of files.entries()) {
+        for (const root of decodeSessionRootRecords(contents.get(provenancePaths[index]!) ?? "")) {
+          if (isOwnableSessionRoot(root) && !workspaceRootByRoot.has(root)) {
+            workspaceRootByRoot.set(root, workspaceRoot);
+          }
+        }
+      }
+      return { roots: Array.from(workspaceRootByRoot.keys()), workspaceRootByRoot };
+    },
+  );
+
+  // Chats left in a scratch folder, such as Codex's, take their project's root; T3's own stay excluded.
+  // A recorded benchmark folder takes the root of the project that launched it, never a standalone one.
   const projectCwd = Effect.fnUntraced(function* (
     cwd: string,
     projectRoots: ReadonlyArray<string> | undefined,
+    owners: SessionRootOwners,
   ) {
-    if (projectRoots === undefined) return cwd;
     const resolved = path.resolve(expandHomePath(cwd.trim(), homeDir));
+    const sessionRoot = findSessionRoot(owners.roots, resolved);
+    if (sessionRoot !== undefined && !isSyntheticProbeBelow(sessionRoot, resolved)) {
+      return owners.workspaceRootByRoot.get(sessionRoot) ?? cwd;
+    }
+    if (projectRoots === undefined) return cwd;
     if (!isScratchPath(resolved) || isT3OwnedPath(resolved)) return cwd;
     const realCwd = yield* realPathOf(resolved);
     return isT3OwnedPath(realCwd, realT3Dirs) ? cwd : projectRoots[0]!;
@@ -1998,6 +2039,7 @@ export const make = Effect.gen(function* () {
       string,
       ReadonlyArray<{ readonly cwd: string; readonly source: AgentSessionImportSource }>
     >,
+    owners: SessionRootOwners,
   ) {
     const byOwnerAndCwd = new Map<
       string,
@@ -2024,7 +2066,7 @@ export const make = Effect.gen(function* () {
             sameTranscriptIdentity(imported.source, transcript.identity),
         )?.cwd ?? (yield* readCwd(source, transcript, budget));
       if (rolloutCwd === null || rolloutCwd === false) continue;
-      const cwd = yield* projectCwd(rolloutCwd, transcript.projectRoots);
+      const cwd = yield* projectCwd(rolloutCwd, transcript.projectRoots, owners);
       const key = `${transcript.providerInstanceId}\0${cwd}`;
       const existing = byOwnerAndCwd.get(key);
       if (existing) {
@@ -2073,6 +2115,7 @@ export const make = Effect.gen(function* () {
       }),
       ({ source }) => `${source.providerInstanceId}\0${source.filePath}`,
     );
+    const owners = yield* loadSessionRootOwners();
     const raw: Array<RawCandidate> = [];
     let truncated = false;
     let metadataTruncated = false;
@@ -2240,6 +2283,7 @@ export const make = Effect.gen(function* () {
           selectedTranscripts,
           metadataBudget,
           importedByFile,
+          owners,
         )),
       );
       metadataTruncated ||= metadataBudget.truncated;
@@ -2359,6 +2403,7 @@ export const make = Effect.gen(function* () {
       return Stream.empty;
     }
     const rootIdentity = yield* directoryIdentity(root);
+    const owners = yield* loadSessionRootOwners();
     const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
     const cutoffMs = nowMs - RECENT_THREAD_WINDOW_MS;
 
@@ -2611,7 +2656,7 @@ export const make = Effect.gen(function* () {
               return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
             }
             const expandedCwd = expandHomePath(
-              (yield* projectCwd(parsedDb.cwd, transcript.projectRoots)).trim(),
+              (yield* projectCwd(parsedDb.cwd, transcript.projectRoots, owners)).trim(),
               homeDir,
             );
             if (
@@ -2660,7 +2705,7 @@ export const make = Effect.gen(function* () {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
           }
           const expandedCwd = expandHomePath(
-            (yield* projectCwd(snapshot.cwd.value, transcript.projectRoots)).trim(),
+            (yield* projectCwd(snapshot.cwd.value, transcript.projectRoots, owners)).trim(),
             homeDir,
           );
           if (!path.isAbsolute(expandedCwd) || !(yield* belongsToRoot(path.resolve(expandedCwd)))) {

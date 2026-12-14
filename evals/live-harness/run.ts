@@ -7,6 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { recordSessionRoot } from "../shared/sessionRoots.ts";
 import { loadArm, type Arm } from "./arms.ts";
 import { cases, grade, PLANTED, type Case } from "./cases.ts";
 import {
@@ -434,6 +435,7 @@ async function main() {
     const home = NodePath.join(temp, "home");
     const cwd = NodePath.join(temp, "cwd");
     for (const dir of [home, cwd]) NodeFS.mkdirSync(dir);
+    recordSessionRoot(cwd);
     for (const [target, fixture] of Object.entries(WORKSPACE_FILES)) {
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(workspace, target)), { recursive: true });
       NodeFS.copyFileSync(
