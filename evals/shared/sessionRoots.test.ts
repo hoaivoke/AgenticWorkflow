@@ -23,24 +23,43 @@ afterEach(() => {
     NodeFS.rmSync(directory, { recursive: true, force: true });
 });
 
+const readRecords = (project: string) =>
+  decodeSessionRootRecords(
+    NodeFS.readFileSync(NodePath.join(project, SESSION_ROOT_PROVENANCE_FILE), "utf8"),
+  );
+
 describe("recordSessionRoot", () => {
-  it("records the folder in the originating project, readable after the folder is gone", () => {
+  it("records the folder as running, then completed after the folder is gone", () => {
     const project = makeDirectory("t3-session-roots-project-");
     const run = makeDirectory("live-harness-");
 
-    recordSessionRoot(run, project);
-    recordSessionRoot(run, project);
-    NodeFS.rmSync(run, { recursive: true });
+    const recording = recordSessionRoot(run, project);
+    expect(readRecords(project)).toContainEqual({
+      root: NodePath.resolve(run),
+      state: "running",
+    });
 
-    const contents = NodeFS.readFileSync(
+    NodeFS.rmSync(run, { recursive: true });
+    recording.complete();
+    recording.complete();
+
+    expect(readRecords(project)).toContainEqual({
+      root: NodePath.resolve(run),
+      state: "completed",
+    });
+    const lines = NodeFS.readFileSync(
       NodePath.join(project, SESSION_ROOT_PROVENANCE_FILE),
       "utf8",
+    ).split("\n");
+    // One completion per recorded root, however often it is signalled.
+    expect(lines.filter((line) => line.includes('"completed"'))).toHaveLength(
+      readRecords(project).length,
     );
-    expect(decodeSessionRootRecords(contents)).toContain(NodePath.resolve(run));
   });
 
   it("never throws when the project cannot be written", () => {
     const run = makeDirectory("live-harness-");
-    expect(() => recordSessionRoot(run, "/dev/null/missing")).not.toThrow();
+    const recording = recordSessionRoot(run, "/dev/null/missing");
+    expect(() => recording.complete()).not.toThrow();
   });
 });

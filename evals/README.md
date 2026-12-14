@@ -34,7 +34,7 @@ Every eval follows the same shape, so a new one is easy to write and an old one 
 - Cases are data, in `cases/` or `cases.ts`. Each case has an `id`, says where it came from (a PR, issue, or thread), and has its checks or rubric.
 - The eval imports the code under test from source. Never copy prompts, tool descriptions, or schemas into an eval. Then the eval always tests the current text.
 - Flags: `--out <dir>` (required), `--model <id>`, and `--baseline <earlier results>` to compare. Add `--case <ids>` when a full run is slow or costly.
-- An eval that runs an agent CLI in a temp folder calls `recordSessionRoot(cwd)` from `shared/sessionRoots.ts`, so the session importer files those chats under this project instead of offering the folder as one. Never record a synthetic isolation probe folder.
+- An eval that runs an agent CLI in a temp folder calls `recordSessionRoot(cwd)` from `shared/sessionRoots.ts`, so the session importer files those chats under this project instead of offering the folder as one. Never record a synthetic isolation probe folder. Call the returned `complete()` in a `finally`, after every CLI call has settled and the folder is cleaned up: the importer holds the chats back until then and files them archived.
 - A run writes results rows to `--out`, plus a summary or review file for a person.
 - When the eval grades itself, `run.test.ts` tests the grader, which is plain logic. It runs in CI. When a person grades, the run hides which output is new.
 

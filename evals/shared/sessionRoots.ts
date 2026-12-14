@@ -25,18 +25,58 @@ function originatingProjectRoot() {
   }
 }
 
+export interface SessionRootRecording {
+  /** Marks the folder finished. Safe to call again, and after the folder is gone. */
+  readonly complete: () => void;
+}
+
 /**
- * Records a temp folder an agent CLI will write sessions for, in the project that launched it.
- * The record outlives the folder, so the session importer files those chats under this project
- * instead of offering the folder as one. Best effort: a benchmark never fails over bookkeeping.
+ * Records a temp folder agent CLIs write sessions in, under the project that launched it. The
+ * importer holds its chats back until `complete()`, so call that in a `finally` after every call
+ * has settled and cleanup is done. Best effort: a benchmark never fails over bookkeeping.
  */
-export function recordSessionRoot(directory: string, projectRoot = originatingProjectRoot()) {
+export function recordSessionRoot(
+  directory: string,
+  projectRoot = originatingProjectRoot(),
+): SessionRootRecording {
+  const file = NodePath.join(projectRoot, SESSION_ROOT_PROVENANCE_FILE);
+  let roots: ReadonlyArray<string>;
   try {
-    const file = NodePath.join(projectRoot, SESSION_ROOT_PROVENANCE_FILE);
     NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-    const roots = new Set([NodePath.resolve(directory), NodeFS.realpathSync(directory)]);
-    for (const root of roots) NodeFS.appendFileSync(file, encodeSessionRootRecord(root));
+    roots = Array.from(new Set([NodePath.resolve(directory), NodeFS.realpathSync(directory)]));
+    NodeFS.appendFileSync(
+      file,
+      roots.map((root) => encodeSessionRootRecord(root, "running")).join(""),
+    );
   } catch (error) {
     console.warn(`Could not record session root ${directory}: ${String(error)}`);
+    return { complete: () => {} };
   }
+
+  let completed = false;
+  const interrupted = (code: number) => () => {
+    complete();
+    process.exit(code);
+  };
+  const onSigint = interrupted(130);
+  const onSigterm = interrupted(143);
+  const complete = () => {
+    if (completed) return;
+    completed = true;
+    process.off("exit", complete);
+    process.off("SIGINT", onSigint);
+    process.off("SIGTERM", onSigterm);
+    try {
+      NodeFS.appendFileSync(
+        file,
+        roots.map((root) => encodeSessionRootRecord(root, "completed")).join(""),
+      );
+    } catch (error) {
+      console.warn(`Could not complete session root ${directory}: ${String(error)}`);
+    }
+  };
+  process.once("exit", complete);
+  process.once("SIGINT", onSigint);
+  process.once("SIGTERM", onSigterm);
+  return { complete };
 }

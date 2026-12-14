@@ -575,7 +575,7 @@ async function main() {
   const resultsPath = NodePath.join(out, "results.ndjson");
   NodeFS.writeFileSync(resultsPath, "", { flag: "wx" });
   const emptyCwd = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "swarm-sizing-cli-cwd-"));
-  recordSessionRoot(emptyCwd);
+  const recording = recordSessionRoot(emptyCwd);
   try {
     const rows: Array<BenchmarkRow> = [];
     for (const model of models) {
@@ -624,7 +624,11 @@ async function main() {
     NodeFS.writeFileSync(NodePath.join(out, "summary.md"), md);
     console.log("\n" + md);
   } finally {
-    NodeFS.rmSync(emptyCwd, { recursive: true, force: true });
+    try {
+      NodeFS.rmSync(emptyCwd, { recursive: true, force: true });
+    } finally {
+      recording.complete();
+    }
   }
 }
 

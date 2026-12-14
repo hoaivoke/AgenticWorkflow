@@ -7,7 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
-import { recordSessionRoot } from "../shared/sessionRoots.ts";
+import { recordSessionRoot, type SessionRootRecording } from "../shared/sessionRoots.ts";
 import { loadArm, type Arm } from "./arms.ts";
 import { cases, grade, PLANTED, type Case } from "./cases.ts";
 import {
@@ -430,12 +430,13 @@ async function main() {
   NodeFS.writeFileSync(file, "", { flag: "wx" });
   const repo = NodePath.resolve(import.meta.dirname, "../..");
   const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "live-harness-"));
+  let recording: SessionRootRecording | undefined;
   try {
     const workspace = NodePath.join(temp, "workspace");
     const home = NodePath.join(temp, "home");
     const cwd = NodePath.join(temp, "cwd");
     for (const dir of [home, cwd]) NodeFS.mkdirSync(dir);
-    recordSessionRoot(cwd);
+    recording = recordSessionRoot(cwd);
     for (const [target, fixture] of Object.entries(WORKSPACE_FILES)) {
       NodeFS.mkdirSync(NodePath.dirname(NodePath.join(workspace, target)), { recursive: true });
       NodeFS.copyFileSync(
@@ -537,7 +538,11 @@ async function main() {
       ),
     ]);
   } finally {
-    NodeFS.rmSync(temp, { recursive: true, force: true });
+    try {
+      NodeFS.rmSync(temp, { recursive: true, force: true });
+    } finally {
+      recording?.complete();
+    }
   }
 }
 

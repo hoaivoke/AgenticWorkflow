@@ -8,8 +8,31 @@ import {
 
 describe("sessionRootProvenance", () => {
   it("round-trips roots, newest first, and drops duplicates", () => {
-    const contents = ["/tmp/a", "/tmp/b", "/tmp/a"].map(encodeSessionRootRecord).join("");
-    expect(decodeSessionRootRecords(contents)).toEqual(["/tmp/a", "/tmp/b"]);
+    const contents = ["/tmp/a", "/tmp/b", "/tmp/a"]
+      .map((root) => encodeSessionRootRecord(root))
+      .join("");
+    expect(decodeSessionRootRecords(contents)).toEqual([
+      { root: "/tmp/a", state: undefined },
+      { root: "/tmp/b", state: undefined },
+    ]);
+  });
+
+  it("lets a root's newest record decide its state, and reads stateless records as legacy", () => {
+    const contents = [
+      encodeSessionRootRecord("/tmp/finished", "running"),
+      encodeSessionRootRecord("/tmp/reused", "running"),
+      encodeSessionRootRecord("/tmp/finished", "completed"),
+      encodeSessionRootRecord("/tmp/reused", "completed"),
+      encodeSessionRootRecord("/tmp/reused", "running"),
+      encodeSessionRootRecord("/tmp/legacy"),
+      '{"v":1,"root":"/tmp/unknown","state":"paused"}',
+    ].join("");
+    expect(decodeSessionRootRecords(contents)).toEqual([
+      { root: "/tmp/unknown", state: undefined },
+      { root: "/tmp/legacy", state: undefined },
+      { root: "/tmp/reused", state: "running" },
+      { root: "/tmp/finished", state: "completed" },
+    ]);
   });
 
   it("skips torn, foreign, relative, and traversing lines", () => {
@@ -23,7 +46,7 @@ describe("sessionRootProvenance", () => {
       "null",
       "",
     ].join("\n");
-    expect(decodeSessionRootRecords(contents)).toEqual(["/tmp/ok"]);
+    expect(decodeSessionRootRecords(contents)).toEqual([{ root: "/tmp/ok", state: undefined }]);
   });
 
   it("finds the closest recorded root containing a folder", () => {

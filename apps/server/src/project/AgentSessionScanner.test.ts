@@ -1222,6 +1222,118 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect(
+      "holds back running benchmark runs, files finished ones archived, and leaves other chats alone",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+          yield* TestClock.setTime(nowMs);
+          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+          const owner = yield* makeTempDir("t3code-owner-");
+          const makeRoot = () =>
+            fileSystem.makeTempDirectoryScoped({
+              directory: NodeOS.tmpdir(),
+              prefix: "live-harness-",
+            });
+          const running = yield* makeRoot();
+          const finished = yield* makeRoot();
+          const legacy = yield* makeRoot();
+          const cwds = {
+            running: path.join(running, "cwd"),
+            finished: path.join(finished, "cwd"),
+            // Not a recorded run: a probe below a finished root is never routed or archived.
+            probe: path.join(finished, "probe-UXyH54", "cwd"),
+            legacy: path.join(legacy, "cwd"),
+            ordinary: owner,
+          };
+          const ids = Object.fromEntries(
+            Object.keys(cwds).map((name, index) => [
+              name,
+              `019a5f00-0000-7000-8000-00000000003${index}`,
+            ]),
+          );
+          yield* fileSystem.makeDirectory(path.join(owner, ".t3"), { recursive: true });
+          const provenance = path.join(owner, ".t3", "session-roots.jsonl");
+          yield* fileSystem.writeFileString(
+            provenance,
+            [
+              { v: 1, root: running, state: "running" },
+              { v: 1, root: finished, state: "running" },
+              { v: 1, root: finished, state: "completed" },
+              // Recorded before the completion signal existed, so nothing will complete it.
+              { v: 1, root: legacy },
+            ]
+              .map((record) => `${JSON.stringify(record)}\n`)
+              .join(""),
+          );
+          for (const [index, [name, cwd]] of Object.entries(cwds).entries()) {
+            yield* fileSystem.makeDirectory(cwd, { recursive: true });
+            yield* writeTranscript({
+              filePath: path.join(
+                codexHomePath,
+                "sessions",
+                "2026",
+                "08",
+                "20",
+                `rollout-${name}.jsonl`,
+              ),
+              contents: [
+                encodeTranscriptRecord({
+                  type: "session_meta",
+                  payload: { id: ids[name], cwd },
+                }),
+                encodeTranscriptRecord({
+                  type: "event_msg",
+                  timestamp: "2026-08-20T10:00:00.000Z",
+                  payload: { type: "user_message", message: "Prompt" },
+                }),
+              ].join("\n"),
+              mtimeMs: nowMs - 60_000 - index,
+            });
+          }
+          const input = { claudeHomePath, codexHomePath, importedWorkspaceRoots: [owner] };
+          const states = () =>
+            runRecentThreadOutcomes({ ...input, workspaceRoot: owner }).pipe(
+              Effect.map((outcomes) => ({
+                inProgress: outcomes.filter((outcome) => outcome._tag === "InProgress").length,
+                archived: outcomes
+                  .flatMap((o) => (o._tag === "Importable" && o.archived ? [o.thread] : []))
+                  .map((thread) => thread.providerSessionId)
+                  .toSorted(),
+                active: outcomes
+                  .flatMap((o) => (o._tag === "Importable" && !o.archived ? [o.thread] : []))
+                  .map((thread) => thread.providerSessionId)
+                  .toSorted(),
+              })),
+            );
+
+          // Mid-run: the running chat waits, the finished one is archived, the rest stay as before.
+          const midRun = {
+            inProgress: 1,
+            archived: [ids.finished!],
+            active: [ids.legacy!, ids.ordinary!].toSorted(),
+          };
+          expect(yield* states()).toEqual(midRun);
+          // A repeat scan decides the same, so nothing is imported twice or archived later.
+          expect(yield* states()).toEqual(midRun);
+
+          // After cleanup or a restart the run signals completion, and its chat arrives archived.
+          yield* fileSystem.writeFileString(
+            provenance,
+            `${JSON.stringify({ v: 1, root: running, state: "completed" })}\n`,
+            { flag: "a" },
+          );
+          expect(yield* states()).toEqual({
+            inProgress: 0,
+            archived: [ids.running!, ids.finished!].toSorted(),
+            active: midRun.active,
+          });
+        }),
+    );
+
     it.effect("imports recent Claude, Codex, and Pi sessions for the selected project only", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;

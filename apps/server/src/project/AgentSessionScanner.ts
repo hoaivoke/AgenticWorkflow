@@ -37,6 +37,7 @@ import {
   SESSION_ROOT_PROVENANCE_FILE,
   decodeSessionRootRecords,
   findSessionRoot,
+  type SessionRootState,
 } from "@t3tools/shared/sessionRootProvenance";
 import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server/SourceControlProvider";
 
@@ -262,9 +263,13 @@ export type AgentSessionRecentThread =
       readonly source: AgentSessionImportSource;
       /** The root's linked worktree the session ran in, or null when it ran in the root. */
       readonly worktree: { readonly path: string; readonly branch: string | null } | null;
+      /** A finished benchmark run: its chat is filed archived, never offered as active work. */
+      readonly archived: boolean;
     }
   | { readonly _tag: "AlreadyImported"; readonly source: AgentSessionImportSource }
   | { readonly _tag: "Duplicate"; readonly source: AgentSessionImportSource }
+  /** A benchmark run that has not signalled completion; it is read again once it does. */
+  | { readonly _tag: "InProgress" }
   | { readonly _tag: "Skipped" };
 
 export class AgentSessionScanner extends Context.Service<
@@ -1792,6 +1797,7 @@ export const make = Effect.gen(function* () {
   interface SessionRootOwners {
     readonly roots: ReadonlyArray<string>;
     readonly workspaceRootByRoot: ReadonlyMap<string, string>;
+    readonly stateByRoot: ReadonlyMap<string, SessionRootState | undefined>;
   }
 
   // Temp folders our tooling ran agents in are recorded in the project that launched them, so a
@@ -1807,16 +1813,33 @@ export const make = Effect.gen(function* () {
       );
       const contents = yield* readGitFiles(provenancePaths);
       const workspaceRootByRoot = new Map<string, string>();
+      const stateByRoot = new Map<string, SessionRootState | undefined>();
       for (const [index, { workspaceRoot }] of files.entries()) {
-        for (const root of decodeSessionRootRecords(contents.get(provenancePaths[index]!) ?? "")) {
+        const records = decodeSessionRootRecords(contents.get(provenancePaths[index]!) ?? "");
+        for (const { root, state } of records) {
           if (isOwnableSessionRoot(root) && !workspaceRootByRoot.has(root)) {
             workspaceRootByRoot.set(root, workspaceRoot);
+            stateByRoot.set(root, state);
           }
         }
       }
-      return { roots: Array.from(workspaceRootByRoot.keys()), workspaceRootByRoot };
+      return {
+        roots: Array.from(workspaceRootByRoot.keys()),
+        workspaceRootByRoot,
+        stateByRoot,
+      } satisfies SessionRootOwners;
     },
   );
+
+  // Whether a chat ran in a recorded benchmark folder that is still running or has finished.
+  // Folders recorded before the completion signal, and synthetic probes, have neither state.
+  const benchmarkRunState = (cwd: string, owners: SessionRootOwners) => {
+    const resolved = path.resolve(expandHomePath(cwd.trim(), homeDir));
+    const sessionRoot = findSessionRoot(owners.roots, resolved);
+    return sessionRoot === undefined || isSyntheticProbeBelow(sessionRoot, resolved)
+      ? undefined
+      : owners.stateByRoot.get(sessionRoot);
+  };
 
   // Chats left in a scratch folder, such as Codex's, take their project's root; T3's own stay excluded.
   // A recorded benchmark folder takes the root of the project that launched it, never a standalone one.
@@ -2665,6 +2688,10 @@ export const make = Effect.gen(function* () {
             ) {
               return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
             }
+            const benchmarkState = benchmarkRunState(parsedDb.cwd, owners);
+            if (benchmarkState === "running") {
+              return Option.some<AgentSessionRecentThread>({ _tag: "InProgress" });
+            }
             if (parsedDb.thread === "empty") {
               transcriptsRemaining += 1;
               return Option.none<AgentSessionRecentThread>();
@@ -2689,6 +2716,7 @@ export const make = Effect.gen(function* () {
               thread: parsedDb.thread,
               source,
               worktree,
+              archived: benchmarkState === "completed",
             });
           }
           const snapshot = yield* readTranscript(
@@ -2710,6 +2738,10 @@ export const make = Effect.gen(function* () {
           );
           if (!path.isAbsolute(expandedCwd) || !(yield* belongsToRoot(path.resolve(expandedCwd)))) {
             return Option.some<AgentSessionRecentThread>({ _tag: "Skipped" });
+          }
+          const benchmarkState = benchmarkRunState(snapshot.cwd.value, owners);
+          if (benchmarkState === "running") {
+            return Option.some<AgentSessionRecentThread>({ _tag: "InProgress" });
           }
           const worktree = yield* rootWorktree(path.resolve(expandedCwd));
 
@@ -2779,6 +2811,7 @@ export const make = Effect.gen(function* () {
               savedTitle === undefined ? parsedThread : { ...parsedThread, title: savedTitle },
             source,
             worktree,
+            archived: benchmarkState === "completed",
           });
         }).pipe(importReadLock.withPermits(1)),
       ),
