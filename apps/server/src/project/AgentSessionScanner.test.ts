@@ -628,6 +628,45 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
+    it.effect(
+      "never offers benchmark runs under the temp root, but keeps a project named cwd",
+      () =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+          const harness = yield* fileSystem.makeTempDirectoryScoped({
+            directory: NodeOS.tmpdir(),
+            prefix: "live-harness-",
+          });
+          const genuine = yield* fileSystem.makeTempDirectoryScoped({
+            directory: NodeOS.tmpdir(),
+            prefix: "t3code-genuine-",
+          });
+          const benchmarkCwds = [
+            path.join(harness, "cwd"),
+            path.join(harness, "probe-UXyH54", "cwd"),
+          ];
+          const genuineCwd = path.join(genuine, "cwd");
+          for (const cwd of [...benchmarkCwds, genuineCwd]) {
+            yield* fileSystem.makeDirectory(cwd, { recursive: true });
+          }
+
+          for (const [index, cwd] of [...benchmarkCwds, genuineCwd].entries()) {
+            yield* writeTranscript({
+              filePath: path.join(claudeHomePath, "projects", `-slug-${index}`, "session.jsonl"),
+              contents: claudeSessionLine(cwd),
+              mtimeMs: Date.parse("2026-01-01T00:00:00.000Z") + index,
+            });
+          }
+
+          const result = yield* runScan({ claudeHomePath, codexHomePath });
+
+          expect(result.candidates.map((candidate) => candidate.path)).toEqual([genuineCwd]);
+        }),
+    );
+
     it.effect("excludes T3-managed worktree sandboxes", () =>
       Effect.gen(function* () {
         const path = yield* Path.Path;
@@ -993,6 +1032,66 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             messages: ["Compressed prompt", "Compressed answer"],
           },
         ]);
+      }),
+    );
+
+    it.effect("imports nothing for a benchmark run folder, even with a recent transcript", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+        yield* TestClock.setTime(nowMs);
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const harness = yield* fileSystem.makeTempDirectoryScoped({
+          directory: NodeOS.tmpdir(),
+          prefix: "live-harness-",
+        });
+        const genuine = yield* fileSystem.makeTempDirectoryScoped({
+          directory: NodeOS.tmpdir(),
+          prefix: "t3code-genuine-",
+        });
+        const benchmarkCwd = path.join(harness, "cwd");
+        const genuineCwd = path.join(genuine, "cwd");
+        for (const [index, cwd] of [benchmarkCwd, genuineCwd].entries()) {
+          yield* fileSystem.makeDirectory(cwd, { recursive: true });
+          yield* writeTranscript({
+            filePath: path.join(
+              codexHomePath,
+              "sessions",
+              "2026",
+              "08",
+              "20",
+              `rollout-${index}.jsonl`,
+            ),
+            contents: [
+              encodeTranscriptRecord({
+                type: "session_meta",
+                payload: { id: `019a5f00-0000-7000-8000-00000000001${index}`, cwd },
+              }),
+              encodeTranscriptRecord({
+                type: "event_msg",
+                timestamp: "2026-08-20T10:00:00.000Z",
+                payload: { type: "user_message", message: "Prompt" },
+              }),
+            ].join("\n"),
+            mtimeMs: nowMs - 60_000,
+          });
+        }
+
+        const benchmarkThreads = yield* runRecentThreads({
+          claudeHomePath,
+          codexHomePath,
+          workspaceRoot: benchmarkCwd,
+        });
+        const genuineThreads = yield* runRecentThreads({
+          claudeHomePath,
+          codexHomePath,
+          workspaceRoot: genuineCwd,
+        });
+
+        expect(benchmarkThreads).toEqual([]);
+        expect(genuineThreads).toHaveLength(1);
       }),
     );
 

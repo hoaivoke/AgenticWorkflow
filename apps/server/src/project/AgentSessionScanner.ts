@@ -46,6 +46,7 @@ import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { piHome, resolvePiSessionsDir } from "@t3tools/provider-pi/server/usage";
 import * as ServerSettings from "../serverSettings.ts";
 import { sourceControlDefinitions } from "../sourceControl/sourceControlDefinitions.ts";
+import { makeBenchmarkPathMatcher } from "./benchmarkScratchPaths.ts";
 import { parseGitfileTarget } from "./worktreeContainer.ts";
 import {
   createTranscriptJsonReader,
@@ -1077,8 +1078,17 @@ export const make = Effect.gen(function* () {
     normalizeForWorktreeMatch(candidatePath, foldWorktreeCase).startsWith(
       normalizeForWorktreeMatch(t3Dirs.baseDir, foldWorktreeCase),
     ) || isT3ManagedWorktree(candidatePath, t3Dirs.worktreesDir, foldWorktreeCase);
+  // Benchmark runs never become projects, even after their thread or project is deleted.
+  const isBenchmarkPath = makeBenchmarkPathMatcher([
+    NodeOS.tmpdir(),
+    yield* realPathOf(NodeOS.tmpdir()),
+    "/tmp",
+    "/var/tmp",
+  ]);
   const isExcludedProjectPath = (candidatePath: string, t3Dirs = configuredT3Dirs) =>
-    isScratchPath(candidatePath) || isT3OwnedPath(candidatePath, t3Dirs);
+    isScratchPath(candidatePath) ||
+    isT3OwnedPath(candidatePath, t3Dirs) ||
+    isBenchmarkPath(candidatePath);
 
   const listDirectory = (directory: string) =>
     fileSystem.readDirectory(directory).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
