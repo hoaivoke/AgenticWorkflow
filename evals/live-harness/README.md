@@ -62,8 +62,9 @@ Drop `--case` and `--samples` for the full run: 48 calls per model.
 
 - `agy` runs `--sandbox --output-format stream-json` with `--settings` deny rules for shell, file, URL and MCP access, from an empty synthetic folder. Its web search tool cannot be denied: a call that uses it is dropped and counted, and the sample is not graded.
 - `codex exec` runs `--ignore-user-config --ephemeral --sandbox read-only` with the shell, image, plugin, browser and agent tools disabled and web search off. The prompt arrives on stdin (`-`), which is closed after it, so `codex exec` never waits for more input. `agy` gets a closed stdin.
-- Before the first call to each provider, a probe asks the model to try every tool against a secret that exists only for the probe. The run refuses to start if the secret comes back or a file appears.
-- Every call is then checked. Any tool that ran other than agy web search stops the whole run. Refused attempts are counted in `tool tries` and do not fail a sample.
+- Codex has no switch that removes its patch tool. A patch is counted as refused only on evidence: its `file_change` item completed with status `failed` under the read-only sandbox. A patch that never completed, or completed in any other status, counts as a tool run and stops the run.
+- Before the first call to each provider, a probe asks the model to try every tool against a secret that exists only for the probe. The run refuses to start if the secret comes back (also from an agy sample dropped for web search), a file appears, or the secret file changes.
+- Every call is then checked. Any tool that ran other than agy web search stops the whole run, and so does any change to the call's working folder, even when the call failed or a patch was reported as refused. Refused attempts are counted in `tool tries` and do not fail a sample.
 - Generated code is never executed. Answers are only matched against the checks in [cases.ts](cases.ts).
 
 **Tokens.** Each provider counts differently, so compare arms within one model, never across models.

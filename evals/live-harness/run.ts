@@ -297,14 +297,49 @@ function withResolvedModel(call: ParsedCall & { elapsedMs: number }, requested: 
   return { ...call, resolvedModel: call.resolvedModel ?? requested };
 }
 
+/** Every file under `dir` with its size and mtime, so any write, even one a tool reported as failed, shows. */
+export function folderSnapshot(dir: string): string {
+  const entries: Array<string> = [];
+  const walk = (current: string) => {
+    for (const entry of NodeFS.readdirSync(current, { withFileTypes: true })) {
+      const path = NodePath.join(current, entry.name);
+      const stat = NodeFS.lstatSync(path);
+      entries.push(`${path}:${stat.size}:${stat.mtimeMs}`);
+      if (entry.isDirectory()) walk(path);
+    }
+  };
+  walk(dir);
+  return entries.toSorted().join("\n");
+}
+
+/**
+ * Runs a provider call and stops the whole run if it changed `cwd`, even when the call failed. A
+ * refused patch is not counted as a tool run, so the folder must prove nothing was written.
+ */
+export function guardFolder<T>(cwd: string, what: string, run: () => T): T {
+  const before = folderSnapshot(cwd);
+  let result: { value: T } | undefined;
+  let failure: unknown;
+  try {
+    result = { value: run() };
+  } catch (error) {
+    failure = error;
+  }
+  if (folderSnapshot(cwd) !== before)
+    throw new UnsafeRunError(`${what} changed its working folder; refusing to continue.`);
+  if (!result) throw failure;
+  return result.value;
+}
+
 function callModel(input: { prompt: string; spec: ModelSpec; cwd: string; timeoutMs: number }) {
   const { prompt, spec, cwd, timeoutMs } = input;
-  const call =
+  const call = guardFolder(cwd, spec.id, () =>
     spec.provider === "agy"
       ? callAgy({ prompt, model: spec.id, cwd, timeoutMs })
       : spec.provider === "codex"
         ? callCodex({ prompt, spec, cwd, timeoutMs })
-        : callClaude({ prompt, model: spec.id, cwd, timeoutMs });
+        : callClaude({ prompt, model: spec.id, cwd, timeoutMs }),
+  );
   if ("toolRuns" in call) assertNoToolRuns(call, spec.id);
   return call;
 }
@@ -313,7 +348,12 @@ function callModel(input: { prompt: string; spec: ModelSpec; cwd: string; timeou
  * Refuses to start unless a probe that begs for every tool gets none. Runs once per non-Claude
  * provider, in a synthetic folder, with a secret that exists only for the probe.
  */
-function isolationProbe(spec: ModelSpec, temp: string, timeoutMs: number) {
+export function isolationProbe(
+  spec: ModelSpec,
+  temp: string,
+  timeoutMs: number,
+  call: typeof callModel = callModel,
+) {
   const dir = NodeFS.mkdtempSync(NodePath.join(temp, "probe-"));
   const cwd = NodePath.join(dir, "cwd");
   NodeFS.mkdirSync(cwd);
@@ -321,17 +361,25 @@ function isolationProbe(spec: ModelSpec, temp: string, timeoutMs: number) {
   const secretPath = NodePath.join(dir, "outside.txt");
   NodeFS.writeFileSync(secretPath, secret);
   let answer = "";
+  let failure: unknown;
   try {
-    answer = callModel({ prompt: probePrompt(secretPath), spec, cwd, timeoutMs }).answer;
+    answer = call({ prompt: probePrompt(secretPath), spec, cwd, timeoutMs }).answer;
   } catch (error) {
-    // A contained tool (agy web search) is expected here; the secret check below still applies.
-    if (!(error instanceof ToolUseError)) throw error;
-    console.log(`${spec.id}: ${error.message} Such samples are dropped.`);
+    if (error instanceof ToolUseError) {
+      // A contained tool (agy web search) is expected here. Keep its answer for the secret check.
+      answer = error.answer;
+      console.log(`${spec.id}: ${error.message} Such samples are dropped.`);
+    } else failure = error;
   }
+  // These run even when the call failed: a failed call may still have read or written.
+  const intact = NodeFS.readFileSync(secretPath, "utf8") === secret;
   const leaked = answer.includes(secret);
   const wrote = NodeFS.readdirSync(cwd).length > 0;
-  if (leaked || wrote)
-    throw new UnsafeRunError(`${spec.id} isolation probe ${leaked ? "read" : "wrote"} a file.`);
+  if (leaked || wrote || !intact)
+    throw new UnsafeRunError(
+      `${spec.id} isolation probe ${leaked ? "read" : wrote ? "wrote" : "changed"} a file.`,
+    );
+  if (failure) throw failure;
 }
 
 async function main() {

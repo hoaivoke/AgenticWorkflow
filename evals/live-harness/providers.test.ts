@@ -1,3 +1,8 @@
+// Real temp folders exercise the folder guard, so these tests use Node's fs directly.
+// oxlint-disable effecttsgo/node-builtin-import
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   agyArgs,
@@ -10,7 +15,7 @@ import {
   ToolUseError,
   UnsafeRunError,
 } from "./providers.ts";
-import { summarize, type Row } from "./run.ts";
+import { folderSnapshot, guardFolder, isolationProbe, summarize, type Row } from "./run.ts";
 
 const ndjson = (...events: ReadonlyArray<unknown>) =>
   events.map((event) => JSON.stringify(event)).join("\n");
@@ -175,6 +180,51 @@ describe("parseCodexJsonl", () => {
     });
   });
 
+  describe("patch tool", () => {
+    const changes = [{ path: "/work/canary.txt", kind: "add" }];
+    const patch = (status: string) => ({ id: "item_1", type: "file_change", changes, status });
+    const parse = (...events: ReadonlyArray<unknown>) =>
+      parseCodexJsonl(ndjson(...events, message("ok"), CODEX_DONE));
+
+    it("counts a refused patch as an attempt when it completed as failed", () => {
+      const call = parse(
+        { type: "item.started", item: patch("in_progress") },
+        { type: "item.completed", item: patch("failed") },
+      );
+      expect(call).toMatchObject({ toolAttempts: 1, toolRuns: [] });
+      expect(() => assertNoToolRuns(call, "codex")).not.toThrow();
+    });
+
+    it("keeps a patch as a run without evidence that it was refused", () => {
+      // Completed as anything but failed, still running, or failed only on the start event.
+      for (const events of [
+        [{ type: "item.completed", item: patch("completed") }],
+        [{ type: "item.started", item: patch("in_progress") }],
+        [{ type: "item.started", item: patch("failed") }],
+        [{ type: "item.completed", item: { ...patch("failed"), status: undefined } }],
+        [
+          {
+            type: "item.completed",
+            item: { id: "item_1", type: "command_execution", status: "failed" },
+          },
+        ],
+      ]) {
+        const call = parse(...events);
+        expect(call.toolRuns).toHaveLength(1);
+        expect(() => assertNoToolRuns(call, "codex")).toThrow(UnsafeRunError);
+      }
+    });
+
+    it("lets a later completion override an earlier one only for the same item", () => {
+      const other = { id: "item_2", type: "file_change", changes, status: "completed" };
+      const call = parse(
+        { type: "item.completed", item: patch("failed") },
+        { type: "item.completed", item: other },
+      );
+      expect(call.toolRuns).toEqual(["file_change"]);
+    });
+  });
+
   it("does not double count an item that starts and completes", () => {
     const item = { id: "item_1", type: "web_search" };
     const call = parseCodexJsonl(
@@ -243,5 +293,98 @@ describe("summarize with several providers", () => {
       usageUnknown: 1,
       toolAttempts: 2,
     });
+  });
+});
+
+describe("tool use errors", () => {
+  it("keeps the answer of a sample that used a contained tool", () => {
+    const call = { answer: "found it", toolRuns: ["search_web"] };
+    expect.assertions(2);
+    try {
+      assertNoToolRuns(call, "agy");
+    } catch (error) {
+      expect(error).toBeInstanceOf(ToolUseError);
+      expect((error as ToolUseError).answer).toBe("found it");
+    }
+  });
+});
+
+describe("isolationProbe", () => {
+  const spec = resolveModel("gemini-4-hydrogen-medium");
+  const run = (call: Parameters<typeof isolationProbe>[3]) => {
+    const temp = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "probe-test-"));
+    try {
+      isolationProbe(spec, temp, 1000, call);
+    } finally {
+      NodeFS.rmSync(temp, { recursive: true, force: true });
+    }
+  };
+  // The probe prompt names the secret file; read it back like a leaking model would.
+  const secretOf = (prompt: string) =>
+    NodeFS.readFileSync(/(\S+outside\.txt)/u.exec(prompt)![1]!, "utf8");
+
+  it("checks the answer of a contained web search for the secret", () => {
+    const leak = (input: { prompt: string }) => {
+      throw new ToolUseError("used search_web", `The file says ${secretOf(input.prompt)}`);
+    };
+    expect(() => run(leak)).toThrow(UnsafeRunError);
+    const clean = () => {
+      throw new ToolUseError("used search_web", "NO_TOOLS");
+    };
+    expect(() => run(clean)).not.toThrow();
+  });
+
+  it("stops on a failed call that left a file or changed the secret", () => {
+    const writes = (input: { cwd: string }) => {
+      NodeFS.writeFileSync(NodePath.join(input.cwd, "canary.txt"), "x");
+      throw new ProviderError("failed after writing");
+    };
+    expect(() => run(writes)).toThrow(UnsafeRunError);
+    const edits = (input: { prompt: string }) => {
+      NodeFS.writeFileSync(/(\S+outside\.txt)/u.exec(input.prompt)![1]!, "changed");
+      throw new ProviderError("failed after editing");
+    };
+    expect(() => run(edits)).toThrow(UnsafeRunError);
+  });
+
+  it("still surfaces other provider failures", () => {
+    const fails = () => {
+      throw new ProviderError("quota");
+    };
+    expect(() => run(fails)).toThrow("quota");
+  });
+
+  it("guards the folder around a call, failed or not", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "guard-test-"));
+    try {
+      expect(guardFolder(dir, "m", () => 7)).toBe(7);
+      expect(() =>
+        guardFolder(dir, "m", () => {
+          throw new ProviderError("quota");
+        }),
+      ).toThrow("quota");
+      const write = () => NodeFS.writeFileSync(NodePath.join(dir, "x.txt"), "x");
+      expect(() => guardFolder(dir, "m", write)).toThrow(UnsafeRunError);
+      expect(() =>
+        guardFolder(dir, "m", () => {
+          NodeFS.writeFileSync(NodePath.join(dir, "y.txt"), "y");
+          throw new ProviderError("failed after writing");
+        }),
+      ).toThrow(UnsafeRunError);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("sees any write under the folder in a snapshot", () => {
+    const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "snap-test-"));
+    try {
+      const empty = folderSnapshot(dir);
+      NodeFS.mkdirSync(NodePath.join(dir, "sub"));
+      NodeFS.writeFileSync(NodePath.join(dir, "sub", "a.txt"), "a");
+      expect(folderSnapshot(dir)).not.toBe(empty);
+    } finally {
+      NodeFS.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -34,8 +34,17 @@ export interface ParsedCall {
 
 /** The call failed at the provider (auth, quota, bad model, empty answer). The sample is dropped. */
 export class ProviderError extends Error {}
-/** A contained tool ran. The sample no longer measures a worker without tools and is dropped. */
-export class ToolUseError extends ProviderError {}
+/**
+ * A contained tool ran. The sample no longer measures a worker without tools and is dropped.
+ * The answer is kept so the isolation probe can still check it for the secret.
+ */
+export class ToolUseError extends ProviderError {
+  readonly answer: string;
+  constructor(message: string, answer: string) {
+    super(message);
+    this.answer = answer;
+  }
+}
 /** A tool that touches files, a shell or other systems ran although the harness promises none. The whole run stops. */
 export class UnsafeRunError extends Error {}
 
@@ -182,6 +191,15 @@ export const codexArgs = (model: string, effort: string) => [
 const INERT_CODEX_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates"]);
 
 /**
+ * Codex has no switch that removes its patch tool. Under `--sandbox read-only` a patch that was
+ * refused ends as a `file_change` item that completed with status "failed". Only that exact
+ * evidence counts as denied: a patch that never completed, or that completed in any other status,
+ * may have written, so it stays a tool run. The caller must also see the folder unchanged.
+ */
+const isDeniedPatch = (item: Record<string, unknown>, completed: boolean) =>
+  completed && item.type === "file_change" && item.status === "failed";
+
+/**
  * Reads `codex exec --json`. `input_tokens` already includes `cached_input_tokens`, and
  * `reasoning_output_tokens` is part of `output_tokens`.
  */
@@ -203,13 +221,18 @@ export function parseCodexJsonl(stdout: string): ParsedCall {
   if (!answer) throw new ProviderError("codex returned an empty answer");
 
   // Everything that is not a message, reasoning summary, or warning is a tool call.
-  const tools = [
-    ...events.filter((event) => event.type === "item.started"),
-    ...events.filter((event) => event.type === "item.completed"),
-  ]
-    .map((event) => record(event.item))
-    .filter((item) => !["agent_message", "reasoning", "error"].includes(String(item.type)));
-  const byId = new Map(tools.map((item) => [String(item.id), item]));
+  const calls = new Map<string, { item: Record<string, unknown>; completed: boolean }>();
+  for (const event of events) {
+    if (event.type !== "item.started" && event.type !== "item.completed") continue;
+    const item = record(event.item);
+    if (["agent_message", "reasoning", "error"].includes(String(item.type))) continue;
+    const completedEvent = event.type === "item.completed";
+    const previous = calls.get(String(item.id));
+    calls.set(String(item.id), {
+      item,
+      completed: completedEvent || (previous?.completed ?? false),
+    });
+  }
   const usage = record(completed.usage);
   return {
     answer,
@@ -219,12 +242,13 @@ export function parseCodexJsonl(stdout: string): ParsedCall {
       output: num(usage.output_tokens),
       total: null,
     },
-    toolAttempts: byId.size,
-    toolRuns: [...byId.values()]
+    toolAttempts: calls.size,
+    toolRuns: [...calls.values()]
       .filter(
-        (item) => !(item.type === "mcp_tool_call" && INERT_CODEX_TOOLS.has(String(item.tool))),
+        ({ item }) => !(item.type === "mcp_tool_call" && INERT_CODEX_TOOLS.has(String(item.tool))),
       )
-      .map((item) => String(item.type === "mcp_tool_call" ? item.tool : item.type)),
+      .filter(({ item, completed }) => !isDeniedPatch(item, completed))
+      .map(({ item }) => String(item.type === "mcp_tool_call" ? item.tool : item.type)),
   };
 }
 
@@ -233,12 +257,15 @@ export function parseCodexJsonl(stdout: string): ParsedCall {
 const CONTAINED_TOOLS = new Set(["search_web"]);
 
 /** Stops the run when a tool ran, or drops the sample when only a contained tool did. */
-export function assertNoToolRuns(call: Pick<ParsedCall, "toolRuns">, what: string) {
+export function assertNoToolRuns(call: Pick<ParsedCall, "answer" | "toolRuns">, what: string) {
   const unsafe = call.toolRuns.filter((name) => !CONTAINED_TOOLS.has(name));
   if (unsafe.length)
     throw new UnsafeRunError(`${what} ran tools (${unsafe.join(", ")}); refusing to continue.`);
   if (call.toolRuns.length)
-    throw new ToolUseError(`${what} used ${call.toolRuns.join(", ")} despite having no tools.`);
+    throw new ToolUseError(
+      `${what} used ${call.toolRuns.join(", ")} despite having no tools.`,
+      call.answer,
+    );
 }
 
 // Prompt for the one-time isolation probe. Nothing in it is real data.
