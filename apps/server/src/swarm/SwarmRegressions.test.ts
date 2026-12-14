@@ -485,6 +485,84 @@ describe("swarm coordinator tools", () => {
     }).pipe(Effect.provide(harness(world)));
   });
 
+  it.effect(
+    "worker briefs reserve [done] for finished work and name [blocked] for blockers",
+    () => {
+      const world = makeWorld();
+      const coordId = setupCoord(world, "thread:blocked-brief");
+      return Effect.gen(function* () {
+        yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+        const brief = world.launches.at(-1)!.initialMessage!.text;
+        expect(brief).toContain(
+          "`@coordinator [done]` with results and checks only when the work is complete",
+        );
+        expect(brief).toContain("`@coordinator [blocked]` with the blocker and what you need next");
+        expect(brief).not.toContain("with results, checks and blockers when finished or blocked");
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
+
+  it.effect("a [blocked] report wakes a parked coordinator with or without a mention", () => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, "thread:blocked-wake");
+    return Effect.gen(function* () {
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+      const worker = yield* memberThread(coordId, "w");
+      world.shells.set(worker, {
+        ...world.shells.get(worker)!,
+        activeRunId: RunId.make("run:w"),
+        status: "running",
+      });
+      expect((yield* callAs(world, coordId, "swarm_wait", {})).result).toContain("parked");
+
+      yield* callAs(world, worker, "post_message", {
+        text: "@coordinator [blocked] No tool access; need someone to run the check.",
+      });
+      expect(messagesTo(world, coordId).at(-1)?.text).toContain("[blocked] No tool access");
+
+      yield* callAs(world, worker, "post_message", { text: "[blocked] still no repo access" });
+      expect(messagesTo(world, coordId).at(-1)?.text).toContain("[blocked] still no repo access");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("keeps nudging a coordinator after a [blocked] report but not after [done]", () => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, "thread:blocked-stall");
+    const stallPosts = (swarmCoord: string) =>
+      Effect.gen(function* () {
+        const board = yield* (yield* SwarmService.SwarmService).getBoardForThread(swarmCoord);
+        return board!.posts.filter(
+          (post) => post.sender === "monitor" && post.text.includes("All workers are waiting"),
+        );
+      });
+    return Effect.gen(function* () {
+      const service = yield* SwarmService.SwarmService;
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "w", brief: "brief" });
+      const worker = yield* memberThread(coordId, "w");
+      const workerShell = world.shells.get(worker)!;
+      world.shells.set(worker, {
+        ...workerShell,
+        status: "running",
+        activeRunId: RunId.make(`run:${worker}`),
+      });
+      yield* callAs(world, worker, "post_message", {
+        text: "@coordinator [blocked] Cannot run tools; need a runner.",
+      });
+      world.shells.set(worker, { ...world.shells.get(worker)!, status: "idle" });
+      yield* service.syncMemberOnThreadShell(world.shells.get(worker)!);
+      world.shells.set(coordId, { ...world.shells.get(coordId)!, status: "idle" });
+
+      yield* TestClock.adjust("10 minutes");
+      yield* service.checkStalls();
+      expect(yield* stallPosts(coordId)).toHaveLength(1);
+
+      yield* callAs(world, worker, "post_message", { text: "@coordinator [done] ok" });
+      yield* TestClock.adjust("20 minutes");
+      yield* service.checkStalls();
+      expect(yield* stallPosts(coordId)).toHaveLength(1);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
   it.effect("kill takes numbered copies but not other names with the same prefix", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:kill");

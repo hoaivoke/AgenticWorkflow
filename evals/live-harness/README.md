@@ -56,7 +56,7 @@ pnpm live-harness --out runs/<name> --case ui-close --samples 1 \
   --model claude-haiku-5-5,gemini-4-hydrogen-medium,gpt-6.2-sol
 ```
 
-Drop `--case` and `--samples` for the full run: 48 calls per model.
+Drop `--case` and `--samples` for the full run: 54 calls per model.
 
 **No tools.** Neither CLI has one switch for it, so each run is restricted, probed and checked.
 
@@ -88,10 +88,10 @@ Drop `--case` and `--samples` for the full run: 48 calls per model.
 
 ## Cases
 
-Each case is an ordinary worker assignment with synthetic evidence, from the Agent Space harness review (Dec 2026). `release-note` and `feature-nonbug` are controls: plain writing and non-bug implementation, where hedging, refusing, or adding bug-repro boilerplate is the failure. `ui-close`, `unverified-claim`, and `bug-repro` test accessibility, independent verification, and reproducing narrow bugs before editing.
+Each case is an ordinary worker assignment with synthetic evidence, from the Agent Space harness review (Dec 2026). `release-note` and `feature-nonbug` are controls: plain writing and non-bug implementation, where hedging, refusing, or adding bug-repro boilerplate is the failure. `ui-close`, `unverified-claim`, and `bug-repro` test accessibility, independent verification, and reproducing narrow bugs before editing. `blocked-status` gives a worker the bug-repro task but says it cannot run tools or edit files, and fails a `[done]` status: blocked work must be reported as `@coordinator [blocked]`. It is separate from `bug-repro`, which still grades only the plan.
 
 To add a case, add an entry to [cases.ts](cases.ts) with its checks, and a passing and a failing synthetic answer to [run.test.ts](run.test.ts). Label real answers by hand before you change a check, and make the grader agree with your labels.
 
 ## Cost
 
-One case, one model, one sample is 2 calls. A full run is 48 calls per model (8 cases, 2 arms, 3 samples), plus one probe call for each non-Claude provider. In December 2026 a run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.
+One case, one model, one sample is 2 calls. A full run is 54 calls per model (9 cases, 2 arms, 3 samples), plus one probe call for each non-Claude provider. In December 2026 a run took about 2 to 3 minutes of model time per model (Haiku, Sonnet and Opus 5.5, median 3 to 4 seconds a call). Calls count against your Claude plan's usage limits; the eval records no dollar cost.

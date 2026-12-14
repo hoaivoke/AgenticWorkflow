@@ -269,7 +269,7 @@ function renderSwarmWorkerEnvelope(input: {
       : `Swarm coordinator: ${input.coordinatorThreadId}`,
     `Your primary channel is #${input.primaryChannel}.`,
     "",
-    "Use `post_message` with @names and #seq references. Post `@coordinator [done]` with results, checks and blockers when finished or blocked. Call `swarm_wait` and end your turn when waiting for peers.",
+    "Use `post_message` with @names and #seq references. Post `@coordinator [done]` with results and checks only when the work is complete. If you cannot finish, post `@coordinator [blocked]` with the blocker and what you need next; never mark blocked work `[done]`. Call `swarm_wait` and end your turn when waiting for peers.",
     'Use `swarm` action "progress" to checkpoint or read your own progress, and "recover" for a fresh context.',
     "Never push, delete branches or run destructive commands unless explicitly asked.",
     WORKER_RESOURCES,
@@ -570,7 +570,7 @@ const make = Effect.gen(function* () {
         allBroadcast ||
         channelBroadcast ||
         userPostForCoordinator ||
-        /^\[done\]/i.test(input.post.text) ||
+        /^\[(?:done|blocked)\]/i.test(input.post.text) ||
         /^\[stall\]/i.test(input.post.text));
     if (wakeCoordinator) {
       const id = yield* newId;
@@ -740,7 +740,7 @@ const make = Effect.gen(function* () {
     if (ctx.member === null) {
       return {
         result:
-          "Coordinator is now parked at zero cost. End your turn; new board posts mentioning `@coordinator`, `[done]` reports and worker stop or idle notices will wake this thread.",
+          "Coordinator is now parked at zero cost. End your turn; new board posts mentioning `@coordinator`, `[done]` and `[blocked]` reports and worker stop or idle notices will wake this thread.",
       };
     }
     const parked = ctx.member;
