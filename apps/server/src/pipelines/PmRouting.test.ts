@@ -82,6 +82,7 @@ const layerScheduler = Layer.mock(OrchestratorMcpService.OrchestratorMcpService)
             projectId: ProjectId.make("project-1"),
             boundThreadId: ThreadId.make(scope.thread?.threadId ?? "thread"),
             freshSession: false,
+            sendMode: "queue" as const,
             schedule: { type: "once", runAt: "2026-11-26T09:00:00.000Z" } as never,
             nextRunAt: "2026-11-26T09:00:00.000Z" as never,
             lastRunStatus: "never" as never,
