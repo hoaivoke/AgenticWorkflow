@@ -215,7 +215,11 @@ function parseMentions(text: string): ReadonlyArray<string> {
   return mentions;
 }
 
-function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
+/** `@name` addresses that member alone when one has the exact name; otherwise it is a team prefix. */
+const liveNames = (members: ReadonlyArray<SwarmMemberRow>) =>
+  new Set(members.filter((m) => m.state !== "killed").map((m) => m.name));
+
+function receivesPost(member: SwarmMemberRow, post: SwarmPostRow, exactNames: ReadonlySet<string>) {
   if (member.state === "killed" || member.name === post.sender) return false;
   return (
     (!member.mentionsOnly && (post.channel === "main" || member.channels.includes(post.channel))) ||
@@ -224,7 +228,7 @@ function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
         tag === "all" ||
         (tag.startsWith("#")
           ? member.channels.includes(tag.slice(1))
-          : matchesMember(member.name, tag)),
+          : member.name === tag || (!exactNames.has(tag) && matchesMember(member.name, tag))),
     )
   );
 }
@@ -556,8 +560,10 @@ const make = Effect.gen(function* () {
       ).pipe(Effect.ignore({ log: true }));
     }
 
-    for (const member of peersPaused ? [] : yield* store.listMembers(input.swarm.swarmId)) {
-      if (!receivesPost(member, input.post)) continue;
+    const members = peersPaused ? [] : yield* store.listMembers(input.swarm.swarmId);
+    const exactNames = liveNames(members);
+    for (const member of members) {
+      if (!receivesPost(member, input.post, exactNames)) continue;
       // An earlier wakeup already carried this post (deliveries can run out of order).
       if (member.waitSinceSeq >= input.post.seq) continue;
       // Apply the same delivery rules to backlog and trigger, including cross-channel mentions.
@@ -569,7 +575,7 @@ const make = Effect.gen(function* () {
         newest: true,
       });
       const include = sincePosts.some((post) => post.seq === input.post.seq)
-        ? sincePosts.filter((post) => receivesPost(member, post))
+        ? sincePosts.filter((post) => receivesPost(member, post, exactNames))
         : [input.post];
       const firstScanned = sincePosts[0]?.seq ?? input.post.seq;
       const shown = formatWakePosts(include, member);
@@ -811,7 +817,8 @@ const make = Effect.gen(function* () {
           since: member.waitSinceSeq,
           limit: 500,
         });
-        const unsent = scanned.find((post) => receivesPost(member, post));
+        const exactNames = liveNames(yield* store.listMembers(swarm.swarmId));
+        const unsent = scanned.find((post) => receivesPost(member, post, exactNames));
         since =
           unsent !== undefined
             ? unsent.seq - 1
@@ -1697,18 +1704,27 @@ const make = Effect.gen(function* () {
           shell.archivedAt === null &&
           shell.deletedAt === null &&
           shell.worktreePath === null &&
+          shell.handoff === undefined &&
+          shell.projectId === callerShell.projectId &&
           !STOPPED_STATUSES.has(shell.status) &&
           shell.modelSelection.instanceId === wanted.instanceId &&
           shell.modelSelection.model === wanted.model &&
           shell.runtimeMode === callContext.runtimeMode &&
           shell.interactionMode === callContext.interactionMode,
       );
-      const match = live.find(({ shell }) => !RUNNING_STATUSES.has(shell!.status)) ?? live[0];
+      const stateOf = (shell: OrchestrationV2ThreadShell) =>
+        shell.pendingRuntimeRequest !== null
+          ? "waiting on approval"
+          : RUNNING_STATUSES.has(shell.status) ||
+              shell.activeRunId !== null ||
+              shell.activityRunStatus === "waiting"
+            ? "busy"
+            : "idle";
+      const match = live.find(({ shell }) => stateOf(shell!) === "idle") ?? live[0];
       if (match !== undefined) {
         const { member } = match;
-        const busy = RUNNING_STATUSES.has(match.shell!.status);
         return {
-          result: `Not started: @${member.name} (${role.name}, same model, ${busy ? "busy" : "idle"} on #${member.waitSinceSeq}) already owns this kind of work. Send this brief with post_message @${member.name} so it continues in its existing chat, or add with \`fresh: true\` for a new chat.`,
+          result: `Not started: @${member.name} (${role.name}, same model, ${stateOf(match.shell!)} on #${member.waitSinceSeq}) already owns this kind of work. Send this brief with post_message @${member.name} so it continues in its existing chat, or add with \`fresh: true\` for a new chat.`,
         };
       }
     }

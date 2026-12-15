@@ -611,6 +611,8 @@ describe("Swarm mode MCP toolkit & service", () => {
     const patch = (threadId: string, shell: Partial<OrchestrationV2ThreadShell>) =>
       world.shells.set(threadId, { ...world.shells.get(threadId)!, ...shell });
     return Effect.gen(function* () {
+      // New workers are bound to a worktree so only `coder` can match later adds.
+      const park = () => patch(world.launches.at(-1)!.threadId!, { worktreePath: "/tmp/w" });
       const add = (name: string, role: string, extra = {}) =>
         callAs(world, coordId, "swarm", { action: "add", name, role, brief: "Do it", ...extra });
       yield* add("coder", "builder");
@@ -629,7 +631,12 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(busy.result).toContain("busy");
       expect(world.launches).toHaveLength(1);
       expect(sent()).toBe(before);
-      patch(coder, { status: "idle" });
+
+      // An approval-blocked run is not idle.
+      patch(coder, { status: "idle", pendingRuntimeRequest: {} as never });
+      const approval = yield* add("coder-4", "builder");
+      expect(approval.result).toContain("waiting on approval");
+      patch(coder, { status: "idle", pendingRuntimeRequest: null });
 
       // Reviewers (even a second on the same model), `fresh` and a worktree-bound worker start fresh.
       yield* add("rev", "reviewer");
@@ -638,18 +645,56 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(world.launches).toHaveLength(3);
       patch(coder, { worktreePath: "/tmp/worktree" });
       yield* add("coder-w", "builder");
+      park();
       expect(world.launches).toHaveLength(4);
       patch(coder, { worktreePath: null });
+      // A handed-off worker or one moved to another project cannot take a follow-up.
+      patch(coder, { handoff: { state: "pending" } as never });
+      yield* add("coder-h", "builder");
+      park();
+      expect(world.launches).toHaveLength(5);
+      patch(coder, { handoff: undefined, projectId: ProjectId.make("project:other") });
+      yield* add("coder-p", "builder");
+      park();
+      expect(world.launches).toHaveLength(6);
+      patch(coder, { projectId: ProjectId.make(PROJECT) });
       const fresh = yield* add("coder-b", "builder", { fresh: true });
       expect(fresh.result).toContain("Added @coder-b");
-      expect(world.launches).toHaveLength(5);
+      expect(world.launches).toHaveLength(7);
 
       // A killed worker is never matched.
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
-      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-w" });
       yield* add("coder-c", "builder");
-      expect(world.launches).toHaveLength(6);
+      expect(world.launches).toHaveLength(8);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("`@name` reaches only the member with that exact name, else a team prefix", () => {
+    const world = makeWorld();
+    const coordId = ThreadId.make("thread:coord-exact");
+    world.shells.set(
+      coordId,
+      shellFor(coordId, {
+        projectId: ProjectId.make(PROJECT),
+        title: "Exact",
+        status: "running",
+        activeRunId: RunId.make("run:coord-exact"),
+      }),
+    );
+    return Effect.gen(function* () {
+      const threadOf: Record<string, string> = {};
+      for (const name of ["build", "build-1", "scan-1", "scan-2"]) {
+        yield* callAs(world, coordId, "swarm", { action: "add", name, brief: "Start" });
+        threadOf[name] = world.launches.at(-1)!.threadId!;
+      }
+      const got = (name: string, text: string) =>
+        messagesTo(world, threadOf[name]!).some((m) => m.text.includes(text));
+      yield* callAs(world, coordId, "post_message", { text: "@build only you" });
+      expect(got("build", "only you")).toBe(true);
+      expect(got("build-1", "only you")).toBe(false);
+      yield* callAs(world, coordId, "post_message", { text: "@scan whole team" });
+      expect(got("scan-1", "whole team") && got("scan-2", "whole team")).toBe(true);
     }).pipe(Effect.provide(harness(world)));
   });
 
