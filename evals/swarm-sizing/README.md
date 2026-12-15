@@ -46,7 +46,7 @@ Flags:
 
 ## Add a case
 
-Add an entry to [cases.ts](cases.ts) with synthetic `files`, `testModule` (`behaviorTests` + `regressionTests`), `referenceFiles`, and `regressingFiles`. `run.test.ts` automatically verifies evaluator controls for every case in `cases.ts`.
+Add an entry to [codingCases.ts](../shared/codingCases.ts) with synthetic `files`, `testModule` (`behaviorTests` + `regressionTests`), `referenceFiles`, and `regressingFiles`. `run.test.ts` automatically verifies evaluator controls for every case in `../shared/codingCases.ts`.
 
 ## Cost
 

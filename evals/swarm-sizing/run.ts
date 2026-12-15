@@ -10,13 +10,13 @@ import * as NodeUtil from "node:util";
 
 import { recordSessionRoot } from "../shared/sessionRoots.ts";
 import { planSwarmSizing } from "../../apps/server/src/swarm/SwarmSizing.ts";
-import { cases, type BenchmarkCase, type TaskCategory } from "./cases.ts";
+import { cases, type BenchmarkCase, type TaskCategory } from "../shared/codingCases.ts";
 import {
   applyControlledActions,
   parseControlledActions,
   runIsolatedTests,
   type IsolatedTestResult,
-} from "./sandbox.ts";
+} from "../shared/sandbox.ts";
 
 export const ARMS = ["single", "adaptive"] as const;
 export type ArmName = (typeof ARMS)[number];

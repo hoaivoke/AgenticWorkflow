@@ -1,0 +1,13 @@
+description: Compare Agent Space with the same provider models on isolated coding tasks and identify the next improvement to test.
+when: Only when the user explicitly asks for the stock versus Agent Space benchmark. Never schedule it or run it as a routine verification step.
+stages:
+  - id: measure
+    goal: Run the paired development benchmark once in the current checkout. Set run_folder on the gates call to the pipeline run directory and pass the absolute path of gates.json to the analyst. If any provider is unavailable, report partial results without rerunning or substituting models.
+    produces: [gates.json]
+    run:
+      - pnpm --dir evals benchmark
+  - id: analyze
+    role: benchmark-analyst
+    goal: Inspect the paired results and recommend one controlled experiment. The analyst returns Markdown in chat. The coordinator saves that response as benchmark.md in the pipeline run directory and reports the findings.
+    reads: [gates.json]
+    produces: [benchmark.md]

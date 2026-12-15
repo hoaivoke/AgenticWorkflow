@@ -14,8 +14,9 @@ import {
   resolveModel,
   ToolUseError,
   UnsafeRunError,
-} from "./providers.ts";
-import { folderSnapshot, guardFolder, isolationProbe, summarize, type Row } from "./run.ts";
+} from "../shared/providers.ts";
+import { folderSnapshot, guardFolder, isolationProbe } from "../shared/modelCli.ts";
+import { summarize, type Row } from "./run.ts";
 
 const ndjson = (...events: ReadonlyArray<unknown>) =>
   events.map((event) => JSON.stringify(event)).join("\n");

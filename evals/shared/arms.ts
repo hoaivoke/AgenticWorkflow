@@ -15,9 +15,11 @@ const ENVELOPE = "function renderSwarmWorkerEnvelope(";
 
 export interface Arm {
   readonly sha: string;
+  readonly skill: (model: string, name: string) => string | undefined;
   readonly render: (input: {
     readonly roleName: string;
     readonly model: string;
+    readonly instanceId?: string;
     readonly brief: string;
   }) => Promise<string>;
 }
@@ -85,7 +87,16 @@ export async function loadArm(input: {
 
   return {
     sha,
-    render: async ({ roleName, model, brief }) => {
+    skill: (model, name) => {
+      const entry = config.skills.get(name);
+      if (!entry) return undefined;
+      const family = pipelines.detectModelFamily(model);
+      return [entry.instructions, family && entry.familyGuidance?.[family]]
+        .filter(Boolean)
+        .join("\n")
+        .slice(0, 6000);
+    },
+    render: async ({ roleName, model, brief, instanceId }) => {
       const role = config.roles.get(roleName);
       if (!role) throw new Error(`Unknown role ${roleName} at ${sha}`);
       const harness = await Effect.runPromise(
@@ -101,8 +112,11 @@ export async function loadArm(input: {
             Effect.provide(NodeServices.layer),
           ),
       );
-      // Both commits route a built-in role at its own tier outside pipelines.
-      const rolePreamble = pipelines.renderRoleBrief(role, role.tier, harness, false);
+      // Historical live-harness arms predate selectedTier. A pinned benchmark uses the live tier map.
+      const tier = instanceId
+        ? pipelines.selectedTier(config, [], { instanceId, model }, role.tier)
+        : role.tier;
+      const rolePreamble = pipelines.renderRoleBrief(role, tier, harness, false);
       return renderSwarmWorkerEnvelope({
         swarmTitle: "Synthetic benchmark",
         memberName: roleName,

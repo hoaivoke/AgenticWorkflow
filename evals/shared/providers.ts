@@ -1,5 +1,5 @@
 // Non-Claude providers for the live harness: argument lists, no-tools restrictions, and pure parsers
-// for each CLI's machine output. Process spawning stays in run.ts.
+// for each CLI's machine output. Process spawning stays in modelCli.ts.
 // A plain CLI script, not an Effect program, so native errors are fine.
 // oxlint-disable effecttsgo/extends-native-error
 

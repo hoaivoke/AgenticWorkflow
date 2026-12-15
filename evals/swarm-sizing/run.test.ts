@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { planSwarmSizing } from "../../apps/server/src/swarm/SwarmSizing.ts";
-import { cases } from "./cases.ts";
+import { cases } from "../shared/codingCases.ts";
 import { filesForSlice, renderSummaryMarkdown, summarize, type BenchmarkRow } from "./run.ts";
-import { applyControlledActions, parseControlledActions, runIsolatedTests } from "./sandbox.ts";
+import {
+  applyControlledActions,
+  parseControlledActions,
+  runIsolatedTests,
+} from "../shared/sandbox.ts";
 
 describe("swarm-sizing evaluator controls", () => {
   it("every case starts failing behavior tests while passing regression tests, passes both with reference files, and fails regression tests with regressing files", () => {

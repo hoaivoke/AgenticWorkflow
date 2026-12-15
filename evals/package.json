@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "benchmark": "node benchmark/run.ts",
     "live-harness": "node live-harness/run.ts",
     "swarm-sizing": "node swarm-sizing/run.ts",
     "mcp-tool-use": "node --env-file-if-exists=../.env mcp-tool-use/run.ts",

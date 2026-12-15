@@ -12,7 +12,7 @@ Strong and small models may react to a leaner harness in opposite directions, so
 
 ## What the prompt contains
 
-For each arm, [arms.ts](arms.ts) extracts that commit's `packages/pipelines/src` and `HarnessResolver.ts` with `git archive` and imports them. The brief is the real worker prompt from source:
+For each arm, [arms.ts](../shared/arms.ts) extracts that commit's `packages/pipelines/src` and `HarnessResolver.ts` with `git archive` and imports them. The brief is the real worker prompt from source:
 
 1. `loadPipelineConfig([])` gives the built-in roles and skill catalog.
 2. `resolveRoleHarness` resolves skills and context files for the role and model family. At the earlier commit it pastes their text; at the later one it lists their names or paths.
