@@ -402,6 +402,7 @@ const make = Effect.gen(function* () {
       `.pipe(Effect.asVoid),
     );
 
+  // A killed member stays killed: a delayed wakeup or shell sync must not revive it.
   const updateMemberState = (input: {
     readonly swarmId: string;
     readonly name: string;
@@ -416,17 +417,20 @@ const make = Effect.gen(function* () {
             UPDATE pm_swarm_members
             SET state = ${input.state}, wait_since_seq = ${input.waitSinceSeq}, mentions_only = ${input.mentionsOnly ? 1 : 0}
             WHERE swarm_id = ${input.swarmId} AND name = ${input.name}
+              AND (state != 'killed' OR ${input.state} = 'killed')
           `;
         } else if (input.waitSinceSeq !== undefined) {
           yield* sql`
             UPDATE pm_swarm_members
             SET state = ${input.state}, wait_since_seq = ${input.waitSinceSeq}
             WHERE swarm_id = ${input.swarmId} AND name = ${input.name}
+              AND (state != 'killed' OR ${input.state} = 'killed')
           `;
         } else {
           yield* sql`
             UPDATE pm_swarm_members SET state = ${input.state}
             WHERE swarm_id = ${input.swarmId} AND name = ${input.name}
+              AND (state != 'killed' OR ${input.state} = 'killed')
           `;
         }
       }),

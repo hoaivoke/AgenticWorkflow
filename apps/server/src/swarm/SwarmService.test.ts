@@ -604,64 +604,47 @@ describe("Swarm mode MCP toolkit & service", () => {
     const settle = (threadId: string) =>
       world.shells.set(threadId, { ...world.shells.get(threadId)!, status: "idle" });
     return Effect.gen(function* () {
-      yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder",
-        role: "builder",
-        brief: "Implement feature",
-      });
+      const add = (name: string, role: string, brief: string, extra = {}) =>
+        callAs(world, coordId, "swarm", { action: "add", name, role, brief, ...extra });
+      yield* add("coder", "builder", "Implement feature");
       const coder = world.launches.at(-1)!.threadId!;
       settle(coder);
 
-      const followUp = yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder-2",
-        role: "builder",
-        brief: "Now add the docs",
-      });
+      // A refused dispatch is an error, never a reused worker.
+      world.failDispatchTo.add(coder);
+      const refused = yield* add("coder-2", "builder", "Lost brief");
+      expect(refused.message).toContain("Could not deliver");
+      world.failDispatchTo.delete(coder);
+      expect(world.launches).toHaveLength(1);
+
+      const followUp = yield* add("coder-2", "builder", "Now add the docs");
       expect(world.launches).toHaveLength(1);
       expect(followUp.result).toContain("Reused @coder");
       expect(messagesTo(world, coder).at(-1)?.text).toContain("Now add the docs");
 
-      // A busy builder still takes the brief, queued behind its turn.
+      // A busy builder gets nothing queued and nothing new starts.
       world.shells.set(coder, { ...world.shells.get(coder)!, status: "running" });
-      const queued = yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder-3",
-        role: "builder",
-        brief: "Then fix lint",
-      });
+      const sent = messagesTo(world, coder).length;
+      const busy = yield* add("coder-3", "builder", "Then fix lint");
+      expect(busy.result).toContain("busy");
       expect(world.launches).toHaveLength(1);
-      expect(queued.result).toContain("queued");
+      expect(messagesTo(world, coder)).toHaveLength(sent);
       settle(coder);
 
-      // Independent review, `fresh` and a killed worker each get a new chat.
-      yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "rev",
-        role: "reviewer",
-        brief: "Review the diff",
-      });
-      expect(world.launches).toHaveLength(2);
-      const parallel = yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder-b",
-        role: "builder",
-        fresh: true,
-        brief: "Independent task",
-      });
-      expect(parallel.result).toContain("Added @coder-b");
+      // Reviewers stay independent, even a second one on the same model; `fresh` and a
+      // killed worker also get a new chat.
+      yield* add("rev", "reviewer", "Review the diff");
+      settle(world.launches.at(-1)!.threadId!);
+      yield* add("rev-2", "reviewer", "Review the next diff");
       expect(world.launches).toHaveLength(3);
+      const parallel = yield* add("coder-b", "builder", "Independent task", { fresh: true });
+      expect(parallel.result).toContain("Added @coder-b");
+      expect(world.launches).toHaveLength(4);
 
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
-      yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder-c",
-        role: "builder",
-        brief: "After the kill",
-      });
-      expect(world.launches).toHaveLength(4);
+      yield* add("coder-c", "builder", "After the kill");
+      expect(world.launches).toHaveLength(5);
     }).pipe(Effect.provide(harness(world)));
   });
 
