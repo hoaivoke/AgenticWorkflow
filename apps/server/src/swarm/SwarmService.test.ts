@@ -1,5 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type OrchestrationV2ThreadShell,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { BUG_REPRO_GUIDANCE, type ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -589,7 +596,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   );
 
-  it.effect("sends follow-up work to an idle worker of the same role instead of a new chat", () => {
+  it.effect("points `add` at a matching worker instead of starting a duplicate chat", () => {
     const world = makeWorld();
     const coordId = ThreadId.make("thread:coord-reuse");
     world.shells.set(
@@ -601,50 +608,48 @@ describe("Swarm mode MCP toolkit & service", () => {
         activeRunId: RunId.make("run:coord-reuse"),
       }),
     );
-    const settle = (threadId: string) =>
-      world.shells.set(threadId, { ...world.shells.get(threadId)!, status: "idle" });
+    const patch = (threadId: string, shell: Partial<OrchestrationV2ThreadShell>) =>
+      world.shells.set(threadId, { ...world.shells.get(threadId)!, ...shell });
     return Effect.gen(function* () {
-      const add = (name: string, role: string, brief: string, extra = {}) =>
-        callAs(world, coordId, "swarm", { action: "add", name, role, brief, ...extra });
-      yield* add("coder", "builder", "Implement feature");
+      const add = (name: string, role: string, extra = {}) =>
+        callAs(world, coordId, "swarm", { action: "add", name, role, brief: "Do it", ...extra });
+      yield* add("coder", "builder");
       const coder = world.launches.at(-1)!.threadId!;
-      settle(coder);
+      const sent = () => messagesTo(world, coder).length;
 
-      // A refused dispatch is an error, never a reused worker.
-      world.failDispatchTo.add(coder);
-      const refused = yield* add("coder-2", "builder", "Lost brief");
-      expect(refused.message).toContain("Could not deliver");
-      world.failDispatchTo.delete(coder);
-      expect(world.launches).toHaveLength(1);
-
-      const followUp = yield* add("coder-2", "builder", "Now add the docs");
-      expect(world.launches).toHaveLength(1);
-      expect(followUp.result).toContain("Reused @coder");
-      expect(messagesTo(world, coder).at(-1)?.text).toContain("Now add the docs");
-
-      // A busy builder gets nothing queued and nothing new starts.
-      world.shells.set(coder, { ...world.shells.get(coder)!, status: "running" });
-      const sent = messagesTo(world, coder).length;
-      const busy = yield* add("coder-3", "builder", "Then fix lint");
+      // Idle and busy matches both start nothing and deliver nothing; the result names them.
+      patch(coder, { status: "idle" });
+      const before = sent();
+      const idle = yield* add("coder-2", "builder");
+      expect(idle.result).toContain("Not started: @coder");
+      expect(idle.result).toContain("idle");
+      patch(coder, { status: "running" });
+      const busy = yield* add("coder-3", "builder", { tasks: ["only one"] });
+      expect(busy.result).toContain("Not started: @coder");
       expect(busy.result).toContain("busy");
       expect(world.launches).toHaveLength(1);
-      expect(messagesTo(world, coder)).toHaveLength(sent);
-      settle(coder);
+      expect(sent()).toBe(before);
+      patch(coder, { status: "idle" });
 
-      // Reviewers stay independent, even a second one on the same model; `fresh` and a
-      // killed worker also get a new chat.
-      yield* add("rev", "reviewer", "Review the diff");
-      settle(world.launches.at(-1)!.threadId!);
-      yield* add("rev-2", "reviewer", "Review the next diff");
+      // Reviewers (even a second on the same model), `fresh` and a worktree-bound worker start fresh.
+      yield* add("rev", "reviewer");
+      patch(world.launches.at(-1)!.threadId!, { status: "idle" });
+      yield* add("rev-2", "reviewer");
       expect(world.launches).toHaveLength(3);
-      const parallel = yield* add("coder-b", "builder", "Independent task", { fresh: true });
-      expect(parallel.result).toContain("Added @coder-b");
+      patch(coder, { worktreePath: "/tmp/worktree" });
+      yield* add("coder-w", "builder");
       expect(world.launches).toHaveLength(4);
+      patch(coder, { worktreePath: null });
+      const fresh = yield* add("coder-b", "builder", { fresh: true });
+      expect(fresh.result).toContain("Added @coder-b");
+      expect(world.launches).toHaveLength(5);
 
+      // A killed worker is never matched.
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
-      yield* add("coder-c", "builder", "After the kill");
-      expect(world.launches).toHaveLength(5);
+      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-w" });
+      yield* add("coder-c", "builder");
+      expect(world.launches).toHaveLength(6);
     }).pipe(Effect.provide(harness(world)));
   });
 
