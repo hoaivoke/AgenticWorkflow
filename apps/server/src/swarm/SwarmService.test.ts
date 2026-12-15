@@ -625,6 +625,7 @@ describe("Swarm mode MCP toolkit & service", () => {
       const idle = yield* add("coder-2", "builder");
       expect(idle.result).toContain("Not started: @coder");
       expect(idle.result).toContain("idle");
+      expect(idle.result).not.toContain("also reaches");
       patch(coder, { status: "running" });
       const busy = yield* add("coder-3", "builder", { tasks: ["only one"] });
       expect(busy.result).toContain("Not started: @coder");
@@ -658,43 +659,20 @@ describe("Swarm mode MCP toolkit & service", () => {
       park();
       expect(world.launches).toHaveLength(6);
       patch(coder, { projectId: ProjectId.make(PROJECT) });
+      yield* add("coder-1", "builder", { fresh: true });
+      park();
+      const teamNote = yield* add("coder-n", "builder");
+      expect(teamNote.result).toContain("Note: @coder also reaches @coder-1.");
+      expect(world.launches).toHaveLength(7);
       const fresh = yield* add("coder-b", "builder", { fresh: true });
       expect(fresh.result).toContain("Added @coder-b");
-      expect(world.launches).toHaveLength(7);
+      expect(world.launches).toHaveLength(8);
 
       // A killed worker is never matched.
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
       yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
       yield* add("coder-c", "builder");
-      expect(world.launches).toHaveLength(8);
-    }).pipe(Effect.provide(harness(world)));
-  });
-
-  it.effect("`@name` reaches only the member with that exact name, else a team prefix", () => {
-    const world = makeWorld();
-    const coordId = ThreadId.make("thread:coord-exact");
-    world.shells.set(
-      coordId,
-      shellFor(coordId, {
-        projectId: ProjectId.make(PROJECT),
-        title: "Exact",
-        status: "running",
-        activeRunId: RunId.make("run:coord-exact"),
-      }),
-    );
-    return Effect.gen(function* () {
-      const threadOf: Record<string, string> = {};
-      for (const name of ["build", "build-1", "scan-1", "scan-2"]) {
-        yield* callAs(world, coordId, "swarm", { action: "add", name, brief: "Start" });
-        threadOf[name] = world.launches.at(-1)!.threadId!;
-      }
-      const got = (name: string, text: string) =>
-        messagesTo(world, threadOf[name]!).some((m) => m.text.includes(text));
-      yield* callAs(world, coordId, "post_message", { text: "@build only you" });
-      expect(got("build", "only you")).toBe(true);
-      expect(got("build-1", "only you")).toBe(false);
-      yield* callAs(world, coordId, "post_message", { text: "@scan whole team" });
-      expect(got("scan-1", "whole team") && got("scan-2", "whole team")).toBe(true);
+      expect(world.launches).toHaveLength(9);
     }).pipe(Effect.provide(harness(world)));
   });
 
