@@ -14,11 +14,11 @@ const pathKey = (path: ReadonlyArray<string>) => JSON.stringify(path);
 /** Leaves of plain objects; arrays and scalars are single values. `skip` drops a whole subtree. */
 function leaves(
   value: Json,
-  skip: (value: Json) => boolean,
+  skip: (value: Json, path: ReadonlyArray<string>) => boolean,
   path: Array<string> = [],
   out = new Map<string, ReadonlyArray<string>>(),
 ) {
-  if (skip(value)) return out;
+  if (skip(value, path)) return out;
   if (isObject(value) && (path.length === 0 || Object.keys(value).length > 0)) {
     for (const [key, child] of Object.entries(value)) leaves(child, skip, [...path, key], out);
   } else if (path.length > 0) {
@@ -58,7 +58,7 @@ export function mergeFollowedSettings(input: {
   readonly defaults: Json;
   readonly baseline: SettingsBaseline;
   /** Subtrees never copied, such as secret references that only resolve in T3 Code. */
-  readonly skip?: (value: Json) => boolean;
+  readonly skip?: (value: Json, path: ReadonlyArray<string>) => boolean;
 }): { readonly next: JsonObject; readonly baseline: SettingsBaseline; readonly changed: number } {
   const skip = input.skip ?? (() => false);
   const next = structuredClone(isObject(input.pm) ? input.pm : {});
@@ -75,7 +75,7 @@ export function mergeFollowedSettings(input: {
   for (const [key, path] of paths) {
     const t3Value = normalized(get(input.t3, path), path);
     const pmValue = normalized(get(input.pm, path), path);
-    if (skip(get(input.t3, path))) continue;
+    if (skip(get(input.t3, path), path)) continue;
     if (t3Value !== undefined) baseline[key] = t3Value;
     const follows = NodeUtil.isDeepStrictEqual(pmValue, input.baseline[key]);
     if (follows && !NodeUtil.isDeepStrictEqual(pmValue, t3Value)) {

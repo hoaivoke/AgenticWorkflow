@@ -430,7 +430,7 @@ export const VoiceTranscriptionDestination = Schema.Union([
 ]);
 export type VoiceTranscriptionDestination = typeof VoiceTranscriptionDestination.Type;
 
-export const ClientSettingsSchema = Schema.Struct({
+const ClientSettingsStruct = Schema.Struct({
   notificationMode: NotificationMode.pipe(
     Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
@@ -652,12 +652,28 @@ export const ClientSettingsSchema = Schema.Struct({
   snapShotFlash: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   snapShotAnimations: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   wordWrap: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  // Opt-in TeX typesetting in rendered Markdown. Off keeps math parsing and
-  // KaTeX out of the render path entirely.
-  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  // t3code-pm: TeX typesetting in rendered Markdown defaults on in PM3code; off keeps raw TeX literal.
+  mathRenderingEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  // t3code-pm: distinguishes pre-update saved `mathRenderingEnabled: false` from an explicit opt-out.
+  pmMathDefaultMigrated: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   // t3code-pm: the desktop app's own update checks; off, it checks only when asked.
   pmAutomaticAppUpdateChecks: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
 });
+
+// t3code-pm: one-time migration so existing installs with upstream's saved `mathRenderingEnabled: false`
+// get math rendering on update, while a later explicit opt-out (`pmMathDefaultMigrated: true`) stays off.
+export const ClientSettingsSchema = ClientSettingsStruct.pipe(
+  Schema.decodeTo(
+    Schema.toType(ClientSettingsStruct),
+    SchemaTransformation.transform({
+      decode: (settings) =>
+        settings.pmMathDefaultMigrated
+          ? settings
+          : { ...settings, mathRenderingEnabled: true, pmMathDefaultMigrated: true },
+      encode: (settings) => settings,
+    }),
+  ),
+);
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 export type ClientSettingsPatch = Partial<ClientSettings>;
 

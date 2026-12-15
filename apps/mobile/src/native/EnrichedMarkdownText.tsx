@@ -1,4 +1,5 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
+import { escapeLiteralMathEmphasis } from "@t3tools/shared/markdownMath";
 import {
   markdownForNativeRendering,
   markdownWithFileEmbeds,
@@ -271,11 +272,15 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     [gt],
   );
   const { markdown, fileHrefs } = useMemo(() => {
+    const keepLiteralMath = (value: string) =>
+      mathEnabled ? value : escapeLiteralMathEmphasis(value);
     if (!fileEmbedLabel) {
       return {
-        markdown: markdownWithTextDirection(
-          markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
-          mathEnabled,
+        markdown: keepLiteralMath(
+          markdownWithTextDirection(
+            markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+            mathEnabled,
+          ),
         ),
         fileHrefs: new Set<string>(),
       };
@@ -287,7 +292,9 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
     return {
       ...files,
-      markdown: markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
+      markdown: keepLiteralMath(
+        markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
+      ),
     };
   }, [props.markdown, fileEmbedLabel, mathEnabled]);
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);

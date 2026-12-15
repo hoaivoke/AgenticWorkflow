@@ -1,4 +1,5 @@
 import type { Element, Root } from "hast";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { toHtml } from "hast-util-to-html";
 import { describe, expect, it } from "vite-plus/test";
 import {
@@ -412,6 +413,46 @@ describe("wordsHast", () => {
       expect(userHtml).toBe(expected);
       expect(userHtml).toBe(wordsHtml(source, { extensions: { userMessage: true } }));
     }
+  });
+
+  it("renders inline TeX formulas by default and keeps raw TeX unmangled when math is off", () => {
+    const reply = [
+      "Given a context $x$ (or state $s_t$) and a target $y$ (or future frame $x_{t+1}$):",
+      "1. A **context encoder** maps $s_x = E_\\theta(x)$.",
+      "2. A **predictor** forecasts the target *representation* ($a$, $z$): $\\hat{s}_y = P_\\psi(s_x, a, z)$ and $a*b*c$.",
+      "3. Training minimizes $D(\\hat{s}_y, s_y)$ and costs $5 and $10.",
+    ].join("\n\n");
+
+    const rendered = wordsHtml(reply, { math: DEFAULT_CLIENT_SETTINGS.mathRenderingEnabled });
+    expect(rendered.match(/<svg /g)).toHaveLength(10);
+    expect(rendered).toContain('aria-label="\\hat{s}_y = P_\\psi(s_x, a, z)"');
+    expect(rendered).toContain("and costs $5 and $10.");
+    expect(rendered.match(/<em>[^<]*<\/em>/g)).toEqual(["<em>representation</em>"]);
+
+    const literalTree = wordsHast(reply, { ...ASSISTANT, math: false });
+    const literal = toHtml(literalTree);
+    expect(literal).not.toContain("<svg ");
+    expect(literal).toContain("$\\hat{s}_y = P_\\psi(s_x, a, z)$");
+    expect(literal).toContain("$a*b*c$");
+    expect(literal).toContain("$D(\\hat{s}_y, s_y)$");
+    expect(literal.match(/<em>[^<]*<\/em>/g)).toEqual(["<em>representation</em>"]);
+
+    // Source positions stay mapped to original offsets after escaping literal math markers.
+    const checklist = "- [ ] check $\\hat{s}_y = P_\\psi(s_x, a, z)$\n- [x] next";
+    const listTree = wordsHast(checklist, { ...ASSISTANT, math: false });
+    const list = listTree.children[0];
+    expect(list?.type === "element" && list.tagName === "ul").toBe(true);
+    if (list?.type === "element") {
+      const secondItem = list.children.filter(
+        (child) => child.type === "element" && child.tagName === "li",
+      )[1];
+      expect(secondItem?.position?.start.offset).toBe(checklist.indexOf("- [x]"));
+    }
+
+    // Fenced math code blocks stay literal code without extra backslashes when math is off.
+    expect(wordsHtml("```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```", { math: false })).toBe(
+      '<pre><code class="language-math">\\hat{s}_y = P_\\psi(s_x, a, z)\n</code></pre>',
+    );
   });
 
   it("keeps prose direction separate from inline math", () => {

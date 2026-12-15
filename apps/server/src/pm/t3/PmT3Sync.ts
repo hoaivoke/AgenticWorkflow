@@ -96,6 +96,10 @@ const updateSyncState = Effect.fn("PmT3Sync.updateState")(function* (
 export const setSyncEnabled = (stateDir: string, enabled: boolean) =>
   updateSyncState(stateDir, (state) => ({ ...state, enabled }));
 
+// t3code-pm: upstream T3 Code persists `mathRenderingEnabled: false` as its default; never copy it
+// over PM3code's default-on math rendering or its one-time migration flag.
+const SKIPPED_CLIENT_SYNC_KEYS = new Set(["mathRenderingEnabled", "pmMathDefaultMigrated"]);
+
 /** Merges one settings file and writes it only when it changed and still decodes. */
 const mergeFile = Effect.fn("PmT3Sync.mergeFile")(function* (input: {
   readonly t3Path: string;
@@ -103,6 +107,7 @@ const mergeFile = Effect.fn("PmT3Sync.mergeFile")(function* (input: {
   readonly defaults: unknown;
   readonly baseline: SettingsBaseline;
   readonly validate: (value: unknown) => Effect.Effect<unknown, Schema.SchemaError>;
+  readonly skipPath?: (path: ReadonlyArray<string>) => boolean;
 }) {
   const unchanged = { baseline: input.baseline, changed: 0 };
   const t3 = yield* readJsonFile(input.t3Path);
@@ -115,7 +120,7 @@ const mergeFile = Effect.fn("PmT3Sync.mergeFile")(function* (input: {
     defaults: input.defaults,
     baseline: input.baseline,
     // A secret reference names a secret only T3 Code's store holds.
-    skip: (value) => isSecretReference(value),
+    skip: (value, path) => isSecretReference(value) || input.skipPath?.(path) === true,
   });
   if (merged.changed > 0) {
     if (Option.isNone(yield* Effect.option(input.validate(merged.next)))) return unchanged;
@@ -155,6 +160,7 @@ export const syncSettingsAtLaunch = Effect.fn("PmT3Sync.settingsAtLaunch")(
       defaults: CLIENT_DEFAULTS,
       baseline: state.clientSettings,
       validate: decodeClientSettings,
+      skipPath: (keys) => keys.length === 1 && SKIPPED_CLIENT_SYNC_KEYS.has(keys[0]!),
     });
     yield* updateSyncState(config.stateDir, (current) => ({
       ...current,

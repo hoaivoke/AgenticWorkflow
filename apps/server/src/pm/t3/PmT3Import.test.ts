@@ -306,7 +306,11 @@ describe("launch read", () => {
         yield* fs.makeDirectory(pm.stateDir, { recursive: true });
         yield* fs.writeFileString(
           `${t3}/userdata/client-settings.json`,
-          JSON.stringify({ fontSizeInterface: 15, mathRenderingEnabled: true }),
+          JSON.stringify({
+            fontSizeInterface: 15,
+            boringSidebarEnabled: true,
+            mathRenderingEnabled: false,
+          }),
         );
         // Changed in PM3code before any launch read: PM3code's value stays.
         yield* fs.writeFileString(
@@ -316,17 +320,19 @@ describe("launch read", () => {
         yield* syncSettingsAtLaunch(pm).pipe(withT3Home(t3));
         const merged = JSON.parse(yield* fs.readFileString(`${pm.stateDir}/client-settings.json`));
         assert.strictEqual(merged.fontSizeInterface, 17);
-        assert.strictEqual(merged.mathRenderingEnabled, true);
+        assert.strictEqual(merged.boringSidebarEnabled, true);
+        // Upstream's persisted `mathRenderingEnabled: false` default never overwrites PM3code.
+        assert.isUndefined(merged.mathRenderingEnabled);
 
         // A later launch: T3 Code's new value reaches the setting PM3code never changed.
         yield* fs.writeFileString(
           `${t3}/userdata/client-settings.json`,
-          JSON.stringify({ fontSizeInterface: 15, mathRenderingEnabled: false }),
+          JSON.stringify({ fontSizeInterface: 15, boringSidebarEnabled: false }),
         );
         yield* syncSettingsAtLaunch(pm).pipe(withT3Home(t3));
         const again = JSON.parse(yield* fs.readFileString(`${pm.stateDir}/client-settings.json`));
         assert.strictEqual(again.fontSizeInterface, 17);
-        assert.isUndefined(again.mathRenderingEnabled);
+        assert.isUndefined(again.boringSidebarEnabled);
 
         // No T3 Code at all: nothing is written but the note that it was skipped.
         const missing = { baseDir: pmHome, stateDir: `${pmHome}/other` };
@@ -338,7 +344,7 @@ describe("launch read", () => {
         // The switch: off means T3 Code is not read at all.
         yield* fs.writeFileString(
           `${t3}/userdata/client-settings.json`,
-          JSON.stringify({ mathRenderingEnabled: true, fontSizeInterface: 15 }),
+          JSON.stringify({ boringSidebarEnabled: true, fontSizeInterface: 15 }),
         );
         const state = yield* readSyncState(pm.stateDir);
         yield* fs.writeFileString(
@@ -347,7 +353,7 @@ describe("launch read", () => {
         );
         yield* syncSettingsAtLaunch(pm).pipe(withT3Home(t3));
         const off = JSON.parse(yield* fs.readFileString(`${pm.stateDir}/client-settings.json`));
-        assert.isUndefined(off.mathRenderingEnabled);
+        assert.isUndefined(off.boringSidebarEnabled);
       }).pipe(Effect.scoped, Effect.provide(layerBase)),
   );
 

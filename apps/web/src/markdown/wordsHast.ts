@@ -1472,8 +1472,10 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
         ? { skipHtml: true }
         : { escapeHtml: options.escapeHtml }),
   };
-  const insights = options.insights ? insightSource(text, renderOptions) : null;
-  const source = insights?.source ?? text;
+  const literalMath = !mathEnabled ? literalMathSource(text) : null;
+  const input = literalMath?.source ?? text;
+  const insights = options.insights ? insightSource(input, renderOptions) : null;
+  const source = insights?.source ?? input;
   const tree = insights?.tree ?? parse(source, renderOptions);
   let documentDefinitions: string[] | undefined;
   const walk: Walk = {
@@ -1506,6 +1508,7 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     // Stashed math sits outside the tree, and its wrapper copies the offsets when restored.
     restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
   }
+  if (literalMath) restorePositions(hast, literalMath.toOriginal);
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
   if (extensions.inert) makeInert(hast);
@@ -1629,6 +1632,91 @@ export function markdownMathRanges(text: string): Array<{ start: number; end: nu
   };
   visit(parse(text, { math: true, texDelimiters: true }));
   return ranges;
+}
+
+// Backslashes before `_`, `*`, or `~` are doubled too, or `\\_`/`\\*` would leave the marker unescaped.
+const LITERAL_MATH_EMPHASIS = /(?<!\\)(\\*)([_*~])/g;
+const MATH_CODE_FENCE = /^[ \t]*(?:`{3,}|~{3,})/;
+
+function mayContainDollarMath(text: string): boolean {
+  let opened = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === "\n" || char === "\r") {
+      opened = false;
+    } else if (char === "$") {
+      if (opened && text[index - 1] !== " ") return true;
+      opened = true;
+    }
+  }
+  return false;
+}
+
+interface LiteralMathSource {
+  readonly source: string;
+  readonly toOriginal: (offset: number) => number;
+}
+
+/**
+ * Escapes `_`, `*`, and `~` inside non-fenced TeX spans so Words keeps raw formulas literal
+ * when math rendering is off, while preserving original source positions for read aloud and tasks.
+ */
+function literalMathSource(text: string): LiteralMathSource | null {
+  if (
+    !/[_*~]/.test(text) ||
+    !(mayContainDollarMath(text) || text.includes("\\(") || text.includes("\\["))
+  ) {
+    return null;
+  }
+  const ranges = markdownMathRanges(text);
+  if (ranges.length === 0) return null;
+  const segments: Array<{
+    readonly rewritten: number;
+    readonly original: number;
+    readonly added: number;
+  }> = [{ rewritten: 0, original: 0, added: 0 }];
+  let out = "";
+  let from = 0;
+  let totalAdded = 0;
+  for (const { start, end } of ranges) {
+    const raw = text.slice(start, end);
+    if (MATH_CODE_FENCE.test(raw) || !/[_*~]/.test(raw)) continue;
+    out += text.slice(from, start);
+    let innerFrom = 0;
+    for (const match of raw.matchAll(LITERAL_MATH_EMPHASIS)) {
+      const at = match.index;
+      const slashes = match[1]!;
+      const marker = match[2]!;
+      out += raw.slice(innerFrom, at) + `${slashes}${slashes}\\${marker}`;
+      totalAdded += slashes.length + 1;
+      segments.push({
+        rewritten: out.length,
+        original: start + at + match[0].length,
+        added: totalAdded,
+      });
+      innerFrom = at + match[0].length;
+    }
+    out += raw.slice(innerFrom);
+    from = end;
+  }
+  if (totalAdded === 0) return null;
+  out += text.slice(from);
+  return {
+    source: out,
+    toOriginal: (offset) => {
+      let low = 0;
+      let high = segments.length - 1;
+      while (low < high) {
+        const mid = (low + high + 1) >>> 1;
+        if (segments[mid]!.rewritten <= offset) low = mid;
+        else high = mid - 1;
+      }
+      const segment = segments[low]!;
+      const next = segments[low + 1];
+      const mapped = offset - segment.added;
+      return next ? Math.min(mapped, next.original) : mapped;
+    },
+  };
 }
 
 // Backslashes before a `*` are doubled too, or `\\*` would leave the `*` unescaped.

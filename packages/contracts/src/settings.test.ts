@@ -183,6 +183,23 @@ describe("ClientSettings quit confirmation", () => {
   });
 });
 
+// t3code-pm: math rendering defaults on and migrates once from upstream's persisted false default.
+describe("ClientSettings math rendering migration", () => {
+  it("enables math by default, migrates pre-update false once, and keeps an explicit opt-out", () => {
+    expect(decodeClientSettings({}).mathRenderingEnabled).toBe(true);
+
+    const migrated = decodeClientSettings({ mathRenderingEnabled: false });
+    expect(migrated.mathRenderingEnabled).toBe(true);
+    expect(migrated.pmMathDefaultMigrated).toBe(true);
+
+    const optedOut = decodeClientSettings(
+      encodeClientSettings({ ...migrated, mathRenderingEnabled: false }),
+    );
+    expect(optedOut.mathRenderingEnabled).toBe(false);
+    expect(optedOut.pmMathDefaultMigrated).toBe(true);
+  });
+});
+
 describe("provider enabled defaults", () => {
   it("resolves instance enabled state with explicit false winning", () => {
     const cursor = ProviderDriverKind.make("cursor");

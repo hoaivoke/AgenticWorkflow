@@ -1,8 +1,12 @@
 import type { Nodes } from "mdast";
 import { describe, expect, it } from "vite-plus/test";
 
-import { mathKind } from "./markdownMath.ts";
-import { markdownMathRanges, parseMarkdownWithMath } from "./markdownMath.ts";
+import {
+  escapeLiteralMathEmphasis,
+  markdownMathRanges,
+  mathKind,
+  parseMarkdownWithMath,
+} from "./markdownMath.ts";
 
 const parse = parseMarkdownWithMath;
 
@@ -162,4 +166,21 @@ describe("math in GFM tables", () => {
       expect(checkbox?.position?.start.offset).toBe(source.indexOf("- [ ]"));
     },
   );
+});
+
+describe("escapeLiteralMathEmphasis", () => {
+  it("escapes emphasis markers inside raw TeX spans without touching prose, currency, or code fences", () => {
+    const source = [
+      "Forecast *representation*: $\\hat{s}_y = P_\\psi(s_x, a, z)$ and $a*b*c$ and $a~b~c$.",
+      "Costs $5 and $10 for *two* items.",
+      "```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```",
+    ].join("\n\n");
+    expect(escapeLiteralMathEmphasis(source)).toBe(
+      [
+        "Forecast *representation*: $\\hat{s}\\_y = P\\_\\psi(s\\_x, a, z)$ and $a\\*b\\*c$ and $a\\~b\\~c$.",
+        "Costs $5 and $10 for *two* items.",
+        "```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```",
+      ].join("\n\n"),
+    );
+  });
 });

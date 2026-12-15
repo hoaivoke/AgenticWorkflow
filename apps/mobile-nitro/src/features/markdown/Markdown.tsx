@@ -1,5 +1,7 @@
+import { escapeLiteralMathEmphasis } from "@t3tools/shared/markdownMath";
 import { T3MarkdownView } from "app-t3markdown";
 import { memo, type ReactNode, useCallback, useContext } from "react";
+import { Platform } from "nitro-ui-core";
 import {
   registerView,
   RootLayoutContext,
@@ -73,6 +75,13 @@ const NativeMarkdown = registerView("T3MarkdownView", () => new T3MarkdownView()
 
 let prewarmHost: T3MarkdownView | null = null;
 
+function prepareNitroMarkdown(text: string, literalMath: boolean): string {
+  const prepared = markdownWithMultilineFileLinks(markdownWithHtmlImages(text));
+  // Android's native markdown view does not typeset math, and user bubbles keep math literal;
+  // escape `_`/`*`/`~` inside TeX spans so formulas stay unmangled.
+  return literalMath || Platform.OS === "android" ? escapeLiteralMathEmphasis(prepared) : prepared;
+}
+
 /** Pre-parses and pre-lays out non-streaming markdown off the scroll critical path. */
 export function prewarmMarkdown(
   text: string,
@@ -90,12 +99,12 @@ export function prewarmMarkdown(
     const parts = markdownParts(text);
     for (const part of parts) {
       if (part.kind !== "markdown" || part.text.trim().length === 0) continue;
-      const prepared = markdownWithMultilineFileLinks(markdownWithHtmlImages(part.text));
+      const prepared = prepareNitroMarkdown(part.text, false);
       prewarmHost.prewarm(prepared, styleJson, markdownLinksJson(prepared, fileColor), width);
     }
     return;
   }
-  const prepared = markdownWithMultilineFileLinks(markdownWithHtmlImages(text));
+  const prepared = prepareNitroMarkdown(text, false);
   prewarmHost.prewarm(prepared, styleJson, markdownLinksJson(prepared, fileColor), width);
 }
 
@@ -203,7 +212,8 @@ const MarkdownText = memo(function MarkdownText(props: {
   const requestLayout = useContext(RootLayoutContext);
   const m = useMessages();
   const styleJson = markdownStyleJson(theme, m, typography, props.variant);
-  const preparedText = markdownWithMultilineFileLinks(markdownWithHtmlImages(props.text));
+  const literalMath = props.variant === "userBubble";
+  const preparedText = prepareNitroMarkdown(props.text, literalMath);
   const linksJson = joinLinksJson(
     props.linksJson ?? "",
     markdownLinksJson(preparedText, fileLinkColor(theme)),
@@ -257,7 +267,7 @@ const MarkdownText = memo(function MarkdownText(props: {
       hugsContent={props.variant === "userBubble"}
       // apps/mobile's `preserveSoftBreaks`: a line break the user typed stays a line break.
       preserveSoftBreaks={props.variant === "userBubble"}
-      literalMath={props.variant === "userBubble"}
+      literalMath={literalMath}
       blockSlotsJson={props.blockSlotsJson ?? ""}
       markdown={preparedText}
       streaming={props.streaming ?? false}
