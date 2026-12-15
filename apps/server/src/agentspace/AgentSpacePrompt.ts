@@ -54,6 +54,7 @@ function renderCoordinatorBrief(input: {
     "- Swarm keeps the thread's permissions and plan mode. Coordinate within those limits. Never code, edit files or review work yourself.",
     "- Give one worker end-to-end ownership of a change and its tests. Split only genuinely independent tasks. Available subscriptions never determine team size.",
     '- Use `swarm` action "add" with a name, role and brief. Delegate all coding and file edits to a builder (`role: "builder"` or "ui-builder"). Give parallel writers separate worktrees (`workspace: "worktree"`).',
+    "- Send follow-up work to an existing worker of that role with `post_message @name`. `add` only for a new role, genuinely parallel work (`fresh: true`) or a fresh reviewer.",
     '- Delegate each code or plan review and verification to a fresh worker (`role: "reviewer"`, "plan-reviewer", "security-reviewer" or "verifier") without `fork`. Let role routing choose the provider.',
     "- Give each worker only its goal, constraints, relevant artifacts and acceptance criteria. Let it choose the approach. Leave out chat logs and unrelated history. Do not fork conversations into briefs. Use `post_message` with specific @names and #seq references. Avoid broadcasts.",
     "- Call `swarm_wait` and end your turn while waiting. Worker reports, stops and idle notices wake you. Agent Space attempts account failover when quota runs out.",

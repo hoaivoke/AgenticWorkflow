@@ -172,6 +172,8 @@ export interface SwarmManageInput {
   readonly n?: number | undefined;
   readonly tasks?: ReadonlyArray<string> | undefined;
   readonly independent?: boolean | undefined;
+  /** `add`: start a new worker even when an idle one of the same role could take the brief. */
+  readonly fresh?: boolean | undefined;
   readonly assignment?: string | undefined;
   readonly completed?: ReadonlyArray<string> | undefined;
   readonly verification?: ReadonlyArray<string> | undefined;
@@ -1642,6 +1644,91 @@ const make = Effect.gen(function* () {
     });
     const slices = sizing.slices;
 
+    const modelFor = (slice: (typeof slices)[number]) => {
+      const pickedOption =
+        input.modelSelection === undefined && slice.optionIndex !== null
+          ? routedPool[slice.optionIndex]
+          : undefined;
+      const selection =
+        input.modelSelection ??
+        (pickedOption !== undefined
+          ? decodeModelSelection({
+              instanceId: ProviderInstanceId.make(pickedOption.selection.instanceId),
+              model: pickedOption.selection.model,
+              ...(pickedOption.selection.options.length === 0
+                ? {}
+                : { options: pickedOption.selection.options }),
+            })
+          : callerShell.modelSelection);
+      return { pickedOption, selection };
+    };
+
+    // Follow-up work goes to a live worker of the same role, model and workspace instead of a new
+    // chat. Review roles stay independent, and `fresh`, `fork`, fan-out and pipelines opt out.
+    if (
+      input.fresh !== true &&
+      input.fork === undefined &&
+      role !== undefined &&
+      !ISOLATED_REVIEW_ROLES.has(role.name) &&
+      !inPipeline &&
+      slices.length === 1
+    ) {
+      const slice = slices[0]!;
+      const wanted = modelFor(slice).selection;
+      const candidates = yield* Effect.forEach(
+        existingMembers.filter(
+          (m) =>
+            m.state !== "killed" &&
+            m.state !== "stopped" &&
+            m.name !== memberName &&
+            m.role === role.name &&
+            m.workspaceMode === sizing.workspaceMode &&
+            (memberName === "coordinator" || m.addedBy === memberName),
+        ),
+        (member) =>
+          shellOf(member.threadId).pipe(
+            Effect.orElseSucceed(() => null),
+            Effect.map((shell) => ({ member, shell })),
+          ),
+        { concurrency: "unbounded" },
+      );
+      const reusable = candidates
+        .flatMap(({ member, shell }) =>
+          shell !== null &&
+          shell.archivedAt === null &&
+          shell.deletedAt === null &&
+          !STOPPED_STATUSES.has(shell.status) &&
+          shell.modelSelection.instanceId === wanted.instanceId &&
+          shell.modelSelection.model === wanted.model &&
+          shell.runtimeMode === callContext.runtimeMode &&
+          shell.interactionMode === callContext.interactionMode
+            ? [{ member, busy: RUNNING_STATUSES.has(shell.status) }]
+            : [],
+        )
+        .toSorted((a, b) => Number(a.busy) - Number(b.busy))[0];
+      if (reusable !== undefined) {
+        const target = reusable.member;
+        const at = yield* nowIso;
+        const post = yield* store.appendPost({
+          swarmId: swarm.swarmId,
+          channel: target.primaryChannel,
+          sender: memberName,
+          text: `@${target.name} [new assignment] ${slice.sliceBrief}`,
+          mentions: [target.name],
+          at,
+        });
+        const current = yield* ensureWorkerProgress(swarm.swarmId, target);
+        yield* store.upsertWorkerProgress(
+          applyProgressCheckpoint(current, { assignment: slice.sliceBrief }, at),
+        );
+        yield* deliverBoardWakeups({ swarm, post, senderThreadId: callerThreadId });
+        yield* changed(swarm.swarmId);
+        return {
+          result: `Reused @${target.name} (thread ${target.threadId}, post #${post.seq}): no new chat started. ${reusable.busy ? "It is still working, so the brief is queued after its current turn." : "The brief is a new turn in its chat."} Wait on @${target.name}; send further follow-ups with post_message. Pass \`fresh: true\` to start a separate worker instead.`,
+        };
+      }
+    }
+
     for (const slice of slices) {
       if (!WORKER_NAME_RE.test(slice.workerName)) {
         return yield* invalid(
@@ -1751,21 +1838,7 @@ const make = Effect.gen(function* () {
       const id = yield* newId;
       const workerThreadId = ThreadId.make(`swarm-worker-${id}`);
       const at = yield* nowIso;
-      const pickedOption =
-        input.modelSelection === undefined && slice.optionIndex !== null
-          ? routedPool[slice.optionIndex]
-          : undefined;
-      const sliceModelSelection =
-        input.modelSelection ??
-        (pickedOption !== undefined
-          ? decodeModelSelection({
-              instanceId: ProviderInstanceId.make(pickedOption.selection.instanceId),
-              model: pickedOption.selection.model,
-              ...(pickedOption.selection.options.length === 0
-                ? {}
-                : { options: pickedOption.selection.options }),
-            })
-          : callerShell.modelSelection);
+      const { pickedOption, selection: sliceModelSelection } = modelFor(slice);
       const rolePreamble = yield* rolePreambleFor(sliceModelSelection, pickedOption?.tier);
       const post = yield* store.appendPost({
         swarmId: swarm.swarmId,

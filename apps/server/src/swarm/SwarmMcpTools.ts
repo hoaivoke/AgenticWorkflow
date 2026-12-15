@@ -44,7 +44,7 @@ const SwarmWorkspace = Schema.Literals(["inherit", "worktree"]);
 const SwarmManageTool = Tool.make("swarm", {
   ...shared,
   description:
-    'Manage workers on a shared board. `skill` reads a catalog entry by `name`. `resources` reports this thread’s available quota, context and timing data. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model; `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `pipelines`, `pipeline`, `roles`, `gates` (full-access; optional `name` records verified checks for that worker), `model` (`escalate`), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
+    'Manage workers on a shared board. `skill` reads a catalog entry by `name`. `resources` reports this thread’s available quota, context and timing data. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model. A live worker of the same role and model gets the brief as a new turn instead (the result names it); review roles and `fresh: true` always start a new worker. Send follow-ups to existing workers with `post_message`; `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `pipelines`, `pipeline`, `roles`, `gates` (full-access; optional `name` records verified checks for that worker), `model` (`escalate`), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
   parameters: Schema.Struct({
     action: SwarmAction,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -67,6 +67,12 @@ const SwarmManageTool = Tool.make("swarm", {
     n: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
     tasks: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     independent: Schema.optional(Schema.Boolean),
+    fresh: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "`add` only: start a new worker even if one of the same role could take the brief.",
+      }),
+    ),
     assignment: Schema.optional(TrimmedNonEmptyString),
     completed: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     verification: Schema.optional(Schema.Array(TrimmedNonEmptyString)),

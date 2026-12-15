@@ -112,6 +112,7 @@ export const openBoard = Effect.fn("benchmark.openBoard")(function* (spec: Model
       brief,
       role: "builder",
       workspace: "inherit",
+      fresh: true,
       modelSelection,
     });
     const launch = world.launches.at(-1);

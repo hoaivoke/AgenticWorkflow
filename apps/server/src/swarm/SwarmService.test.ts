@@ -589,6 +589,82 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   );
 
+  it.effect("sends follow-up work to an idle worker of the same role instead of a new chat", () => {
+    const world = makeWorld();
+    const coordId = ThreadId.make("thread:coord-reuse");
+    world.shells.set(
+      coordId,
+      shellFor(coordId, {
+        projectId: ProjectId.make(PROJECT),
+        title: "Reuse",
+        status: "running",
+        activeRunId: RunId.make("run:coord-reuse"),
+      }),
+    );
+    const settle = (threadId: string) =>
+      world.shells.set(threadId, { ...world.shells.get(threadId)!, status: "idle" });
+    return Effect.gen(function* () {
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder",
+        role: "builder",
+        brief: "Implement feature",
+      });
+      const coder = world.launches.at(-1)!.threadId!;
+      settle(coder);
+
+      const followUp = yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder-2",
+        role: "builder",
+        brief: "Now add the docs",
+      });
+      expect(world.launches).toHaveLength(1);
+      expect(followUp.result).toContain("Reused @coder");
+      expect(messagesTo(world, coder).at(-1)?.text).toContain("Now add the docs");
+
+      // A busy builder still takes the brief, queued behind its turn.
+      world.shells.set(coder, { ...world.shells.get(coder)!, status: "running" });
+      const queued = yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder-3",
+        role: "builder",
+        brief: "Then fix lint",
+      });
+      expect(world.launches).toHaveLength(1);
+      expect(queued.result).toContain("queued");
+      settle(coder);
+
+      // Independent review, `fresh` and a killed worker each get a new chat.
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "rev",
+        role: "reviewer",
+        brief: "Review the diff",
+      });
+      expect(world.launches).toHaveLength(2);
+      const parallel = yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder-b",
+        role: "builder",
+        fresh: true,
+        brief: "Independent task",
+      });
+      expect(parallel.result).toContain("Added @coder-b");
+      expect(world.launches).toHaveLength(3);
+
+      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
+      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "coder-c",
+        role: "builder",
+        brief: "After the kill",
+      });
+      expect(world.launches).toHaveLength(4);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
   it.effect("streams the board once, then only the posts after the last one sent", () => {
     const world = makeWorld();
     const coordId = ThreadId.make("thread:coord-stream");
