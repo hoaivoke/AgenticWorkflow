@@ -21,6 +21,7 @@ import {
 } from "@t3tools/contracts";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -34,7 +35,6 @@ import * as ImportedHistory from "../orchestration-v2/importedHistory.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
-import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
@@ -42,9 +42,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
 
-const isProjectionStoreThreadNotFoundError = Schema.is(
-  ProjectionStore.ProjectionStoreThreadNotFoundError,
-);
+/** Thread ids per lookup, well under SQLite's bound-parameter limit. */
+const THREAD_LOOKUP_BATCH = 500;
 
 export const IMPORT_EVENT_PREFIX = "agent-session-import:v2"; // pipelines: used by live sync
 const CLAUDE_SESSION_ID_PATTERN =
@@ -201,22 +200,30 @@ const make = Effect.gen(function* () {
       );
     // The thread's project owns its transcripts: a linked worktree import records the worktree as cwd.
     // A deleted thread's transcripts are not imported any more, so the scan reads them again.
-    const completedSources = (yield* Effect.forEach(runtimeRows, (runtime) => {
+    // Live sync runs this for every project each minute, so the threads are read in batches.
+    const importedByThread = runtimeRows.flatMap((runtime) => {
       const imported = AgentSessionScanner.decodeImportedTranscriptPayload(
         runtime.runtimePayload,
       ).pipe(Option.flatMapNullishOr((payload) => payload.importedTranscripts));
-      if (Option.isNone(imported) || imported.value.length === 0) return Effect.succeed([]);
-      return orchestrator.getThreadRecords(runtime.threadId, []).pipe(
-        Effect.map(({ thread }) =>
-          thread.projectId === input.projectId && thread.deletedAt === null ? imported.value : [],
+      return Option.isNone(imported) || imported.value.length === 0
+        ? []
+        : [{ threadId: runtime.threadId, sources: imported.value }];
+    });
+    const completedSources = (yield* Effect.forEach(
+      Arr.chunksOf(importedByThread, THREAD_LOOKUP_BATCH),
+      (batch) =>
+        orchestrator.getThreadLinkMetadata(batch.map((row) => row.threadId)).pipe(
+          // Deleted and missing threads are absent from the result.
+          Effect.map((live) =>
+            batch.flatMap(({ threadId, sources }) =>
+              live[threadId]?.projectId === input.projectId ? sources : [],
+            ),
+          ),
+          Effect.mapError(
+            (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
+          ),
         ),
-        Effect.catch((cause) =>
-          isProjectionStoreThreadNotFoundError(cause.cause)
-            ? Effect.succeed([])
-            : Effect.fail(new AgentSessionScanError({ operation: "read-projects", cause })),
-        ),
-      );
-    })).flat();
+    )).flat();
     const outcomes = scanner.recentThreads(project.workspaceRoot, completedSources, options);
     const importedThreadIds = new Set<ThreadId>();
     let importedCount = 0;

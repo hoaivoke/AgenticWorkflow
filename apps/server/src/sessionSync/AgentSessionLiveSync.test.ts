@@ -113,6 +113,8 @@ const setup = Effect.fn(function* (filePath: string) {
             (cause) => new Orchestrator.OrchestratorProjectionError({ threadId: id, cause }),
           ),
         ),
+    getThreadLinkMetadata: (threadIds) =>
+      projections.getThreadLinkMetadata(threadIds).pipe(Effect.orDie),
   });
   const shared = Layer.mergeAll(
     Layer.succeed(EventSink.EventSinkV2, yield* EventSink.EventSinkV2),

@@ -525,6 +525,53 @@ describe("swarm coordinator tools", () => {
     }).pipe(Effect.provide(harness(world)));
   });
 
+  it.effect("stops two workers pinging each other until the coordinator steps in", () => {
+    const world = makeWorld();
+    const coordId = setupCoord(world, "thread:peer-loop");
+    return Effect.gen(function* () {
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "a", brief: "brief" });
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "b", brief: "brief" });
+      const a = yield* memberThread(coordId, "a");
+      const b = yield* memberThread(coordId, "b");
+      for (const worker of [a, b]) {
+        world.shells.set(worker, {
+          ...world.shells.get(worker)!,
+          activeRunId: RunId.make(`run:${worker}`),
+          status: "running",
+        });
+      }
+      yield* callAs(world, coordId, "post_message", { text: "@a @b pair on the fix" });
+      const ping = (n: number) =>
+        n % 2 === 1
+          ? callAs(world, a, "post_message", { text: `@b over to you ${n}` })
+          : callAs(world, b, "post_message", { text: `@a back to you ${n}` });
+
+      // A report to the coordinator is not a post between workers.
+      yield* callAs(world, a, "post_message", { text: "@coordinator progress: halfway" });
+      for (let n = 1; n <= 20; n++) {
+        const before = messagesTo(world, n % 2 === 1 ? b : a).length;
+        expect((yield* ping(n)).result).not.toContain("not woken");
+        expect(messagesTo(world, n % 2 === 1 ? b : a).length).toBe(before + 1);
+      }
+      const coordinatorNotices = () =>
+        messagesTo(world, coordId).filter((message) => message.text.includes("[loop]"));
+      expect(coordinatorNotices()).toHaveLength(0);
+
+      const bBefore = messagesTo(world, b).length;
+      expect((yield* ping(21)).result).toContain("Other workers were not woken");
+      expect((yield* ping(23)).result).toContain("Other workers were not woken");
+      expect(messagesTo(world, b).length).toBe(bBefore);
+      expect(coordinatorNotices()).toHaveLength(1);
+
+      // The coordinator's next post wakes b with the posts it missed.
+      yield* callAs(world, coordId, "post_message", { text: "@b take it from here" });
+      const resumed = messagesTo(world, b).at(-1)!.text;
+      expect(resumed).toContain("over to you 21");
+      expect(resumed).toContain("over to you 23");
+      expect((yield* ping(24)).result).not.toContain("not woken");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
   it.effect("keeps nudging a coordinator after a [blocked] report but not after [done]", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:blocked-stall");

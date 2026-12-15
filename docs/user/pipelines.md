@@ -25,6 +25,10 @@ a team mention such as `@scan` for `@scan-1` and `@scan-2`, subscribed channel m
 `@#reviews`, or `@all`. Workers can read more with `read_board` or opt into channel traffic with
 `swarm_wait` and `mentions_only: false`. Reviewers start without a copy of the author's chat.
 
+When workers have mentioned each other 20 times since the coordinator or you last posted, their
+posts to each other stop waking them and the coordinator is told. The posts stay on the board,
+and the next post from the coordinator or you wakes the workers it mentions with what they missed.
+
 ## Running a pipeline
 
 Pick a pipeline from the mode button next to the paperclip, or start a message with

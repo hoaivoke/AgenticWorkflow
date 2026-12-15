@@ -86,6 +86,13 @@ const SWARM_STALL_AFTER_MS = 8 * 60_000;
 const FORK_CONTEXT_CHAR_LIMIT = 6_000;
 /** Posts scanned for one wakeup; older unseen ones are named so the member can `read_board`. */
 const WAKE_POST_LIMIT = 40;
+/**
+ * Worker posts that @mention another worker, in a row with no coordinator or user post between,
+ * after which they stop waking workers until the coordinator or user posts: a termination
+ * condition like AutoGen's max consecutive auto-replies (10 a side for a pair). The posts stay on
+ * the board, and the reader's cursor stays put, so the next wakeup still carries them.
+ */
+const PEER_CHAIN_LIMIT = 20;
 /** Posts in one `pm.swarm.get` page, and in the first value of a board subscription. */
 const BOARD_PAGE_POSTS = 300;
 const LIVE_BOARD_POSTS = 100;
@@ -219,6 +226,13 @@ function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
     )
   );
 }
+
+/** A worker's post that wakes other workers rather than reporting to the coordinator. */
+const isPeerPost = (post: SwarmPostRow) =>
+  post.sender !== "user" &&
+  post.sender !== "coordinator" &&
+  post.sender !== "monitor" &&
+  post.mentions.some((tag) => tag !== "coordinator" && !tag.startsWith("coordinator-"));
 
 const formatPost = (post: SwarmPostRow, text = post.text) =>
   `[#${post.seq} #${post.channel} @${post.sender}] ${text}`;
@@ -513,7 +527,34 @@ const make = Effect.gen(function* () {
     const allBroadcast = mentionSet.has("all");
     const channelBroadcast = mentionSet.has(`#${input.post.channel.toLowerCase()}`);
 
-    for (const member of yield* store.listMembers(input.swarm.swarmId)) {
+    let peerChain = 0;
+    let loopNoticeSent = false;
+    if (isPeerPost(input.post)) {
+      const recent = yield* store
+        .listPosts({
+          swarmId: input.swarm.swarmId,
+          since: 0,
+          before: input.post.seq + 1,
+          limit: PEER_CHAIN_LIMIT * 3,
+          newest: true,
+        })
+        .pipe(Effect.orElseSucceed(() => [input.post]));
+      for (const post of recent.toReversed()) {
+        if (post.sender === "user" || post.sender === "coordinator") break;
+        if (isPeerPost(post)) peerChain += 1;
+        if (post.sender === "monitor" && post.text.startsWith("@coordinator [loop]"))
+          loopNoticeSent = true;
+      }
+    }
+    const peersPaused = peerChain > PEER_CHAIN_LIMIT;
+    if (peersPaused && !loopNoticeSent) {
+      yield* notifyCoordinator(
+        input.swarm,
+        `[loop] Workers have sent ${PEER_CHAIN_LIMIT} posts to each other since you or the user last posted, so posts between workers no longer wake them (latest #${input.post.seq}). Read the board, then @mention the workers who should continue, or stop the swarm.`,
+      ).pipe(Effect.ignore({ log: true }));
+    }
+
+    for (const member of peersPaused ? [] : yield* store.listMembers(input.swarm.swarmId)) {
       if (!receivesPost(member, input.post)) continue;
       // An earlier wakeup already carried this post (deliveries can run out of order).
       if (member.waitSinceSeq >= input.post.seq) continue;
@@ -586,6 +627,7 @@ const make = Effect.gen(function* () {
         ].join("\n"),
       });
     }
+    return { peersPaused };
   }, inDeliveryOrder);
 
   const postMessage = Effect.fn("SwarmService.postMessage")(function* (
@@ -612,11 +654,15 @@ const make = Effect.gen(function* () {
       mentions,
       at,
     });
-    yield* deliverBoardWakeups({ swarm: ctx.swarm, post, senderThreadId: callerThreadId });
+    const { peersPaused } = yield* deliverBoardWakeups({
+      swarm: ctx.swarm,
+      post,
+      senderThreadId: callerThreadId,
+    });
     yield* changed(ctx.swarm.swarmId);
     return {
       seq: post.seq,
-      result: `Posted #${post.seq} to #${post.channel}${mentions.length > 0 ? ` (mentions: ${mentions.map((m) => `@${m}`).join(", ")})` : ""}.`,
+      result: `Posted #${post.seq} to #${post.channel}${mentions.length > 0 ? ` (mentions: ${mentions.map((m) => `@${m}`).join(", ")})` : ""}.${peersPaused ? ` Other workers were not woken: workers have posted to each other ${PEER_CHAIN_LIMIT}+ times since the coordinator last posted, and the coordinator has been told. Post your result to @coordinator, or call swarm_wait and end your turn.` : ""}`,
     };
   });
 

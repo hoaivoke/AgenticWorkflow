@@ -265,6 +265,8 @@ const makeImporter = Effect.fn(function* (
                     (cause) => new Orchestrator.OrchestratorProjectionError({ threadId, cause }),
                   ),
                 ),
+            getThreadLinkMetadata: (threadIds) =>
+              projections.getThreadLinkMetadata(threadIds).pipe(Effect.orDie),
           }),
           Layer.mock(ProviderAdapterRegistry.ProviderAdapterRegistryV2)(
             getAdapter === undefined ? {} : { get: getAdapter },

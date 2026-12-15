@@ -8,6 +8,7 @@ import {
   type OrchestrationV2RunStatus,
   type ThreadId,
 } from "@t3tools/contracts";
+import { routineSpan } from "@t3tools/shared/observability";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
@@ -15,6 +16,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as References from "effect/References";
 
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -373,6 +375,14 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const sync = yield* AgentSessionLiveSync;
     const scheduler = yield* Scheduler.Scheduler;
-    yield* scheduler.register("agent-session-live-sync", sync.sweep());
+    // Every 5 s, and each minute a scan of every project's transcripts: let the local trace file
+    // sample these fast spans, or they push everything else out of it within minutes.
+    yield* scheduler.register(
+      "agent-session-live-sync",
+      Effect.updateService(sync.sweep(), References.TracerSpanAnnotations, (annotations) => ({
+        ...annotations,
+        ...routineSpan,
+      })),
+    );
   }),
 ).pipe(Layer.provide(layerService));
