@@ -15,7 +15,6 @@ import { resolveChangeRequestMediaUrl } from "@t3tools/client-runtime/pull-reque
 import { expandIndentedCodeTabs } from "@t3tools/shared/markdownListIndentation";
 import { GITHUB_ALERT_MARKER } from "@t3tools/shared/markdownGithubAlerts";
 import { absoluteFilePathMatches } from "@t3tools/shared/markdownLinks";
-import { rewriteLiteralMath } from "@t3tools/shared/markdownLiteralMath";
 import {
   rehypeNormalizeLocalFileLinks,
   rehypePreserveImageSourceMeta,
@@ -1473,12 +1472,8 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
         ? { skipHtml: true }
         : { escapeHtml: options.escapeHtml }),
   };
-  const literalMath = !mathEnabled
-    ? rewriteLiteralMath(text, { preserveDelimiters: !extensions.userMessage })
-    : null;
-  const input = literalMath?.source ?? text;
-  const insights = options.insights ? insightSource(input, renderOptions) : null;
-  const source = insights?.source ?? input;
+  const insights = options.insights ? insightSource(text, renderOptions) : null;
+  const source = insights?.source ?? text;
   const tree = insights?.tree ?? parse(source, renderOptions);
   let documentDefinitions: string[] | undefined;
   const walk: Walk = {
@@ -1511,7 +1506,6 @@ export function wordsHast(text: string, options: WordsHastOptions): Root {
     // Stashed math sits outside the tree, and its wrapper copies the offsets when restored.
     restorePositions({ type: "root", children: [...walk.math.values()] }, insights.toOriginal);
   }
-  if (literalMath) restorePositions(hast, literalMath.toOriginal);
   if (walk.math.size > 0) restoreMath(hast, walk.math);
   if (extensions.footnotes) applyFootnoteMode(hast, extensions.footnotes);
   if (extensions.inert) makeInert(hast);

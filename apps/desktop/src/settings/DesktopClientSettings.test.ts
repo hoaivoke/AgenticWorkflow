@@ -2,7 +2,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -221,6 +223,97 @@ describe("DesktopClientSettings", () => {
           assert.equal(reloaded.value.mathRenderingEnabled, false);
           assert.equal(reloaded.value.pmMathDefaultMigrated, true);
         }
+      }),
+    ),
+  );
+
+  it.effect("never overwrites a concurrent save or changed file during migration writeback", () =>
+    withClientSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.clientSettingsPath,
+          JSON.stringify({ mathRenderingEnabled: false, fontSizeInterface: 17 }),
+        );
+
+        // Case 1: `set()` arrives while migration's rename is in flight; `set()` runs after and wins.
+        const migrationStarted = yield* Deferred.make<void>();
+        const releaseMigration = yield* Deferred.make<void>();
+        let pausedOnce = false;
+        const serializedSettings = yield* DesktopClientSettings.make.pipe(
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...fileSystem,
+              rename: (oldPath, newPath) =>
+                Effect.suspend(() => {
+                  if (!pausedOnce) {
+                    pausedOnce = true;
+                    return Deferred.succeed(migrationStarted, undefined).pipe(
+                      Effect.andThen(Deferred.await(releaseMigration)),
+                      Effect.andThen(fileSystem.rename(oldPath, newPath)),
+                    );
+                  }
+                  return fileSystem.rename(oldPath, newPath);
+                }),
+            }),
+          ),
+        );
+
+        const explicitSave: ClientSettings = {
+          ...DEFAULT_CLIENT_SETTINGS,
+          mathRenderingEnabled: false,
+          fontSizeInterface: 20,
+        };
+        const getFiber = yield* Effect.forkChild(serializedSettings.get);
+        yield* Deferred.await(migrationStarted);
+        const setFiber = yield* Effect.forkChild(serializedSettings.set(explicitSave));
+        yield* Deferred.succeed(releaseMigration, undefined);
+        yield* Fiber.join(getFiber);
+        yield* Fiber.join(setFiber);
+
+        const afterConcurrentSet = JSON.parse(
+          yield* fileSystem.readFileString(environment.clientSettingsPath),
+        );
+        assert.equal(afterConcurrentSet.mathRenderingEnabled, false);
+        assert.equal(afterConcurrentSet.fontSizeInterface, 20);
+
+        // Case 2: file changes on disk between initial read and writeback; migration skips writing.
+        yield* fileSystem.writeFileString(
+          environment.clientSettingsPath,
+          JSON.stringify({ mathRenderingEnabled: false, fontSizeInterface: 17 }),
+        );
+        let mutatedAfterInitialRead = false;
+        const racingReadSettings = yield* DesktopClientSettings.make.pipe(
+          Effect.provideService(
+            FileSystem.FileSystem,
+            FileSystem.FileSystem.of({
+              ...fileSystem,
+              readFileString: (filePath) =>
+                fileSystem.readFileString(filePath).pipe(
+                  Effect.tap(() => {
+                    if (!mutatedAfterInitialRead && filePath === environment.clientSettingsPath) {
+                      mutatedAfterInitialRead = true;
+                      return fileSystem.writeFileString(
+                        environment.clientSettingsPath,
+                        JSON.stringify(explicitSave),
+                      );
+                    }
+                    return Effect.void;
+                  }),
+                ),
+            }),
+          ),
+        );
+
+        yield* racingReadSettings.get;
+        const afterExternalWrite = JSON.parse(
+          yield* fileSystem.readFileString(environment.clientSettingsPath),
+        );
+        assert.equal(afterExternalWrite.mathRenderingEnabled, false);
+        assert.equal(afterExternalWrite.fontSizeInterface, 20);
       }),
     ),
   );

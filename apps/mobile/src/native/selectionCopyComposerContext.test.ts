@@ -4,11 +4,7 @@ import {
   type ComposerContextId,
   EnvironmentId,
 } from "@t3tools/contracts";
-import { rewriteLiteralMath } from "@t3tools/shared/markdownLiteralMath";
-import {
-  restoreCopiedLiteralMathMarkdown,
-  writeCopiedSelectionComposerContext,
-} from "./selectionCopyComposerContext";
+import { writeCopiedSelectionComposerContext } from "./selectionCopyComposerContext";
 
 const fragment: ComposerContextClipboardFragment = {
   version: 1,
@@ -44,30 +40,5 @@ describe("writeCopiedSelectionComposerContext", () => {
     expect(attach).toHaveBeenCalledTimes(2);
     expect(attach).toHaveBeenNthCalledWith(1, canonical, fragment, copied);
     expect(attach).toHaveBeenNthCalledWith(2, canonical, fragment, copied);
-  });
-});
-
-describe("restoreCopiedLiteralMathMarkdown", () => {
-  it("restores authored TeX when Copy as Markdown exports temporary literal-math escapes", () => {
-    const original = "Formula $a*b*c$ and \\(s_x = E_\\theta(x)\\).";
-    const rewritten = rewriteLiteralMath(original)!;
-    expect(rewritten.source).not.toBe(original);
-
-    expect(
-      restoreCopiedLiteralMathMarkdown(
-        rewritten.source,
-        rewritten.source,
-        original,
-        rewritten.replacements,
-      ),
-    ).toBe(original);
-    expect(
-      restoreCopiedLiteralMathMarkdown(
-        rewritten.replacements[0]!.escaped,
-        rewritten.source,
-        original,
-        rewritten.replacements,
-      ),
-    ).toBe("$a*b*c$");
   });
 });

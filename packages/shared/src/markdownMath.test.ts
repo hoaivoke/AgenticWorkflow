@@ -1,8 +1,8 @@
 import type { Nodes } from "mdast";
 import { describe, expect, it } from "vite-plus/test";
 
-import { escapeLiteralMathEmphasis } from "./markdownLiteralMath.ts";
-import { markdownMathRanges, mathKind, parseMarkdownWithMath } from "./markdownMath.ts";
+import { mathKind } from "./markdownMath.ts";
+import { markdownMathRanges, parseMarkdownWithMath } from "./markdownMath.ts";
 
 const parse = parseMarkdownWithMath;
 
@@ -162,27 +162,4 @@ describe("math in GFM tables", () => {
       expect(checkbox?.position?.start.offset).toBe(source.indexOf("- [ ]"));
     },
   );
-});
-
-describe("escapeLiteralMathEmphasis", () => {
-  it("escapes emphasis markers and TeX delimiters without rewriting prose, code, or block boundaries", () => {
-    const source = [
-      "Forecast *representation*: $\\hat{s}_y = P_\\psi(s_x, a, z)$, $a*b*c$, $a~b~c$, \\(a*b*c\\), \\[a*b*c\\].",
-      'Costs $5 and $10 for *two* items, `echo "$x_y$"`, and $HOME,$PATH.',
-      "```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```",
-      '$$\n```js\nconst x = "a*b*c";\n```\n$$',
-      "$$\n~~~sh\necho a_b_c\n~~~\n$$",
-      "$$\n\n# Heading\n\n- [ ] **Run tests**\n\n$$\n\\hat{s}_y = P_\\psi(s_x, a, z)\n$$",
-    ].join("\n\n");
-    expect(escapeLiteralMathEmphasis(source)).toBe(
-      [
-        "Forecast *representation*: $\\hat{s}\\_y = P\\_\\psi(s\\_x, a, z)$, $a\\*b\\*c$, $a\\~b\\~c$, \\\\\\(a\\*b\\*c\\\\\\), \\\\\\[a\\*b\\*c\\\\\\].",
-        'Costs $5 and $10 for *two* items, `echo "$x_y$"`, and $HOME,$PATH.',
-        "```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```",
-        '$$\n```js\nconst x = "a*b*c";\n```\n$$',
-        "$$\n~~~sh\necho a_b_c\n~~~\n$$",
-        "$$\n\n# Heading\n\n- [ ] **Run tests**\n\n$$\n\\hat{s}\\_y = P\\_\\psi(s\\_x, a, z)\n$$",
-      ].join("\n\n"),
-    );
-  });
 });

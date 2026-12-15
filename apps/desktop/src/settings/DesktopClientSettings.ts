@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
+import * as Semaphore from "effect/Semaphore";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 
@@ -81,7 +82,10 @@ export class DesktopClientSettings extends Context.Service<
 const readClientSettings = (
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
-  writeMigrated: (settings: ClientSettings) => Effect.Effect<void, DesktopClientSettingsWriteError>,
+  writeMigrated: (
+    expectedRaw: string,
+    settings: ClientSettings,
+  ) => Effect.Effect<void, DesktopClientSettingsWriteError>,
 ): Effect.Effect<Option.Option<ClientSettings>, DesktopClientSettingsReadError> =>
   fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -109,7 +113,7 @@ const readClientSettings = (
           decodeClientSettingsJson(raw).pipe(
             Effect.flatMap(({ settings, needsMigrationWriteback }) =>
               needsMigrationWriteback
-                ? writeMigrated(settings).pipe(
+                ? writeMigrated(raw, settings).pipe(
                     Effect.catch((error) =>
                       Effect.logWarning(
                         "Could not persist migrated desktop client settings.",
@@ -211,6 +215,8 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
 
+  const lock = yield* Semaphore.make(1);
+
   const persistSettings = (settings: ClientSettings) =>
     random.uuidV4().pipe(
       Effect.map((uuid) => uuid.replace(/-/g, "")),
@@ -225,12 +231,29 @@ export const make = Effect.gen(function* () {
       ),
     );
 
+  // t3code-pm: serialize migration writebacks with `set()` and skip if the file changed since read.
+  const writeMigratedIfUnchanged = (expectedRaw: string, settings: ClientSettings) =>
+    lock.withPermits(1)(
+      fileSystem.readFileString(environment.clientSettingsPath).pipe(
+        Effect.option,
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.void,
+            onSome: (currentRaw) =>
+              currentRaw === expectedRaw ? persistSettings(settings) : Effect.void,
+          }),
+        ),
+      ),
+    );
+
   return DesktopClientSettings.of({
-    get: readClientSettings(fileSystem, environment.clientSettingsPath, persistSettings).pipe(
-      Effect.withSpan("desktop.clientSettings.get"),
-    ),
+    get: readClientSettings(
+      fileSystem,
+      environment.clientSettingsPath,
+      writeMigratedIfUnchanged,
+    ).pipe(Effect.withSpan("desktop.clientSettings.get")),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {
-      return persistSettings(settings);
+      return lock.withPermits(1)(persistSettings(settings));
     }),
   });
 });
