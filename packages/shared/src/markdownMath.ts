@@ -60,38 +60,12 @@ export function markdownMathRanges(source: string, tree?: Root) {
 
 /** Messages without these characters skip math parsing entirely. */
 export function mayContainMath(text: string): boolean {
-  return mayContainInlineOrBlockMath(text) || /(?:`{3,}|~{3,})[ \t]*math\b/.test(text);
-}
-
-function mayContainInlineOrBlockMath(text: string): boolean {
-  return mayContainDollarMath(text) || text.includes("\\(") || text.includes("\\[");
-}
-
-// Backslashes before `_`, `*`, or `~` are doubled too, or `\\_`/`\\*` would leave the marker unescaped.
-const LITERAL_MATH_EMPHASIS = /(?<!\\)(\\*)([_*~])/g;
-const MATH_CODE_FENCE = /^[ \t]*(?:`{3,}|~{3,})/;
-
-/**
- * Escapes `_`, `*`, and `~` inside non-fenced TeX spans so Markdown renderers with math disabled
- * keep raw formulas literal instead of italicizing or striking through subscript/operator pairs.
- */
-export function escapeLiteralMathEmphasis(source: string): string {
-  if (!/[_*~]/.test(source) || !mayContainInlineOrBlockMath(source)) return source;
-  const ranges = markdownMathRanges(source);
-  if (ranges.length === 0) return source;
-  let out = "";
-  let from = 0;
-  let changed = false;
-  for (const { start, end } of ranges) {
-    const raw = source.slice(start, end);
-    if (MATH_CODE_FENCE.test(raw) || !/[_*~]/.test(raw)) continue;
-    const escaped = raw.replace(LITERAL_MATH_EMPHASIS, "$1$1\\$2");
-    if (escaped === raw) continue;
-    out += source.slice(from, start) + escaped;
-    from = end;
-    changed = true;
-  }
-  return changed ? out + source.slice(from) : source;
+  return (
+    mayContainDollarMath(text) ||
+    text.includes("\\(") ||
+    text.includes("\\[") ||
+    /(?:`{3,}|~{3,})[ \t]*math\b/.test(text)
+  );
 }
 
 /**

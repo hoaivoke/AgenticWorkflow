@@ -680,6 +680,10 @@
       "types": "./src/PtyAdapter.ts",
       "import": "./src/PtyAdapter.ts"
     },
+    "./markdownLiteralMath": {
+      "types": "./src/markdownLiteralMath.ts",
+      "import": "./src/markdownLiteralMath.ts"
+    },
     "./markdownMath": {
       "types": "./src/markdownMath.ts",
       "import": "./src/markdownMath.ts"

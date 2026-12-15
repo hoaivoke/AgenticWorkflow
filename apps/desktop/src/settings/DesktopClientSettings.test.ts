@@ -185,6 +185,46 @@ describe("DesktopClientSettings", () => {
     ),
   );
 
+  it.effect("persists the one-time math default migration and keeps a later opt-out", () =>
+    withClientSettings(
+      Effect.gen(function* () {
+        const environment = yield* DesktopEnvironment.DesktopEnvironment;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const settings = yield* DesktopClientSettings.DesktopClientSettings;
+        yield* fileSystem.makeDirectory(environment.stateDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          environment.clientSettingsPath,
+          JSON.stringify({ mathRenderingEnabled: false, fontSizeInterface: 17 }),
+        );
+
+        const loaded = yield* settings.get;
+        assert.isTrue(Option.isSome(loaded));
+        if (Option.isSome(loaded)) {
+          assert.equal(loaded.value.mathRenderingEnabled, true);
+          assert.equal(loaded.value.pmMathDefaultMigrated, true);
+          assert.equal(loaded.value.fontSizeInterface, 17);
+        }
+
+        // Migration marker and updated flag are written back to disk on first load.
+        const onDisk = JSON.parse(yield* fileSystem.readFileString(environment.clientSettingsPath));
+        assert.equal(onDisk.mathRenderingEnabled, true);
+        assert.equal(onDisk.pmMathDefaultMigrated, true);
+        assert.equal(onDisk.fontSizeInterface, 17);
+
+        // Opting out afterward persists and survives reload.
+        if (Option.isSome(loaded)) {
+          yield* settings.set({ ...loaded.value, mathRenderingEnabled: false });
+        }
+        const reloaded = yield* settings.get;
+        assert.isTrue(Option.isSome(reloaded));
+        if (Option.isSome(reloaded)) {
+          assert.equal(reloaded.value.mathRenderingEnabled, false);
+          assert.equal(reloaded.value.pmMathDefaultMigrated, true);
+        }
+      }),
+    ),
+  );
+
   it.effect.each([{ label: "malformed JSON", contents: "{not-json" }])(
     "reports $label without treating the settings file as absent",
     (document) =>

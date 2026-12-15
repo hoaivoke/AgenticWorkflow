@@ -453,6 +453,41 @@ describe("wordsHast", () => {
     expect(wordsHtml("```math\n\\hat{s}_y = P_\\psi(s_x, a, z)\n```", { math: false })).toBe(
       '<pre><code class="language-math">\\hat{s}_y = P_\\psi(s_x, a, z)\n</code></pre>',
     );
+
+    // Authored `\(…\)` and `\[…\]` delimiters stay visible with math off while citation brackets stay plain.
+    expect(wordsHtml("Inline \\(a*b*c\\) and display \\[a*b*c\\].", { math: false })).toBe(
+      '<p dir="ltr">Inline \\(a*b*c\\) and display \\[a*b*c\\].</p>',
+    );
+    expect(wordsHtml("As shown in \\[1\\] and \\[2, 3\\].", { math: false })).toBe(
+      '<p dir="ltr">As shown in [1] and [2, 3].</p>',
+    );
+
+    // Code blocks, inline code, headings, and task lists are never rewritten by surrounding `$$`.
+    expect(wordsHtml('$$\n```js\nconst x = "a*b*c";\n```\n$$', { math: false })).toContain(
+      '<pre><code class="language-js">const x = "a*b*c";\n</code></pre>',
+    );
+    expect(wordsHtml("$$\n~~~sh\necho a_b_c\n~~~\n$$", { math: false })).toContain(
+      '<pre><code class="language-sh">echo a_b_c\n</code></pre>',
+    );
+    expect(wordsHtml('Run `echo "$x_y$"` now.', { math: false })).toContain(
+      '<code data-inline-code="" dir="ltr">echo "$x_y$"</code>',
+    );
+    const unmatched = [
+      "$$",
+      "",
+      "# Heading",
+      "",
+      "- [ ] **Run tests**",
+      "",
+      "$$",
+      "\\hat{s}_y = P_\\psi(s_x, a, z)",
+      "$$",
+    ].join("\n");
+    const unmatchedHtml = wordsHtml(unmatched, { math: false });
+    expect(unmatchedHtml).toContain('<h1 id="user-content-heading" dir="ltr">Heading</h1>');
+    expect(unmatchedHtml).toContain("<strong>Run tests</strong>");
+    expect(unmatchedHtml).toContain("\\hat{s}_y = P_\\psi(s_x, a, z)");
+    expect(unmatchedHtml).not.toContain("<em>");
   });
 
   it("keeps prose direction separate from inline math", () => {

@@ -21,9 +21,15 @@ const decodeClientSettingsValue = Schema.decodeUnknownEffect(ClientSettingsSchem
 const decodeClientSettingsJson = Effect.fnUntraced(function* (raw: string) {
   const document = yield* decodeClientSettingsDocument(raw);
   // Select the shape before validation so invalid legacy settings cannot become defaults.
-  return yield* decodeClientSettingsValue(
-    Object.hasOwn(document, "settings") ? document.settings : document,
-  );
+  const payload = Object.hasOwn(document, "settings") ? document.settings : document;
+  const settings = yield* decodeClientSettingsValue(payload);
+  // t3code-pm: write back the one-time math default migration when the stored file predates it.
+  const needsMigrationWriteback =
+    typeof payload === "object" &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    (payload as Record<string, unknown>).pmMathDefaultMigrated !== true;
+  return { settings, needsMigrationWriteback };
 });
 const encodeClientSettingsJson = Schema.encodeEffect(ClientSettingsJson);
 
@@ -75,6 +81,7 @@ export class DesktopClientSettings extends Context.Service<
 const readClientSettings = (
   fileSystem: FileSystem.FileSystem,
   settingsPath: string,
+  writeMigrated: (settings: ClientSettings) => Effect.Effect<void, DesktopClientSettingsWriteError>,
 ): Effect.Effect<Option.Option<ClientSettings>, DesktopClientSettingsReadError> =>
   fileSystem.readFileString(settingsPath).pipe(
     Effect.asSome,
@@ -100,7 +107,19 @@ const readClientSettings = (
         onNone: () => Effect.succeed(Option.none<ClientSettings>()),
         onSome: (raw) =>
           decodeClientSettingsJson(raw).pipe(
-            Effect.asSome,
+            Effect.flatMap(({ settings, needsMigrationWriteback }) =>
+              needsMigrationWriteback
+                ? writeMigrated(settings).pipe(
+                    Effect.catch((error) =>
+                      Effect.logWarning(
+                        "Could not persist migrated desktop client settings.",
+                        error,
+                      ).pipe(Effect.annotateLogs({ settingsPath })),
+                    ),
+                    Effect.as(Option.some(settings)),
+                  )
+                : Effect.succeedSome(settings),
+            ),
             Effect.catchTags({
               SchemaError: (cause) =>
                 Effect.logWarning("Could not decode desktop client settings.", cause).pipe(
@@ -192,23 +211,26 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
 
+  const persistSettings = (settings: ClientSettings) =>
+    random.uuidV4().pipe(
+      Effect.map((uuid) => uuid.replace(/-/g, "")),
+      Effect.flatMap((suffix) =>
+        writeClientSettings({
+          fileSystem,
+          path,
+          settingsPath: environment.clientSettingsPath,
+          settings,
+          suffix,
+        }),
+      ),
+    );
+
   return DesktopClientSettings.of({
-    get: readClientSettings(fileSystem, environment.clientSettingsPath).pipe(
+    get: readClientSettings(fileSystem, environment.clientSettingsPath, persistSettings).pipe(
       Effect.withSpan("desktop.clientSettings.get"),
     ),
     set: Effect.fn("desktop.clientSettings.set")(function (settings) {
-      return random.uuidV4().pipe(
-        Effect.map((uuid) => uuid.replace(/-/g, "")),
-        Effect.flatMap((suffix) =>
-          writeClientSettings({
-            fileSystem,
-            path,
-            settingsPath: environment.clientSettingsPath,
-            settings,
-            suffix,
-          }),
-        ),
-      );
+      return persistSettings(settings);
     }),
   });
 });

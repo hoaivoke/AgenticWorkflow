@@ -1,5 +1,9 @@
 import { decodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
-import { escapeLiteralMathEmphasis } from "@t3tools/shared/markdownMath";
+import {
+  rewriteLiteralMath,
+  type LiteralMathReplacement,
+} from "@t3tools/shared/markdownLiteralMath";
+import * as Clipboard from "expo-clipboard";
 import {
   markdownForNativeRendering,
   markdownWithFileEmbeds,
@@ -33,7 +37,10 @@ import { useRetryingImageSource } from "./useRetryingImageSource";
 import * as Dialog from "../components/ui/Dialog";
 import { attachComposerContextClipboard } from "../lib/composerContextClipboard";
 import { notifyClipboardWriteStart } from "../lib/clipboardWriteObserver";
-import { writeCopiedSelectionComposerContext } from "./selectionCopyComposerContext";
+import {
+  restoreCopiedLiteralMathMarkdown,
+  writeCopiedSelectionComposerContext,
+} from "./selectionCopyComposerContext";
 import { copyTextWithHaptic } from "../lib/copyTextWithHaptic";
 import type { HighlightScheme } from "../lib/highlights";
 import {
@@ -271,32 +278,43 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
     }),
     [gt],
   );
-  const { markdown, fileHrefs } = useMemo(() => {
-    const keepLiteralMath = (value: string) =>
-      mathEnabled ? value : escapeLiteralMathEmphasis(value);
-    if (!fileEmbedLabel) {
+  const { markdown, unescapedMarkdown, literalMathReplacements, fileHrefs } = useMemo(() => {
+    const finalize = (value: string, fileHrefs: ReadonlySet<string>) => {
+      if (mathEnabled) {
+        return {
+          markdown: value,
+          unescapedMarkdown: value,
+          literalMathReplacements: [] as ReadonlyArray<LiteralMathReplacement>,
+          fileHrefs,
+        };
+      }
+      const rewritten = rewriteLiteralMath(value, { preserveDelimiters: !props.userMessage });
       return {
-        markdown: keepLiteralMath(
-          markdownWithTextDirection(
-            markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
-            mathEnabled,
-          ),
-        ),
-        fileHrefs: new Set<string>(),
+        markdown: rewritten?.source ?? value,
+        unescapedMarkdown: value,
+        literalMathReplacements: rewritten?.replacements ?? [],
+        fileHrefs,
       };
+    };
+    if (!fileEmbedLabel) {
+      return finalize(
+        markdownWithTextDirection(
+          markdownForNativeRendering(props.markdown, ENRICHED_INLINE_FILE_LINK_REGEX),
+          mathEnabled,
+        ),
+        new Set<string>(),
+      );
     }
     const content = markdownWithInlineFileLinks(
       markdownForNativeParsing(props.markdown),
       ENRICHED_INLINE_FILE_LINK_REGEX,
     );
     const files = markdownWithFileEmbeds(content, fileEmbedLabel);
-    return {
-      ...files,
-      markdown: keepLiteralMath(
-        markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
-      ),
-    };
-  }, [props.markdown, fileEmbedLabel, mathEnabled]);
+    return finalize(
+      markdownWithTextDirection(markdownWithTableBreaks(files.markdown), mathEnabled),
+      files.fileHrefs,
+    );
+  }, [props.markdown, props.userMessage, fileEmbedLabel, mathEnabled]);
   const [parsedLinkUrls, setParsedLinkUrls] = useState<ReadonlyArray<string>>([]);
   const onLinksChange = (links: MarkdownLinkOccurrence[]) => {
     const urls = [...new Set(links.map((link) => link.url))];
@@ -385,12 +403,25 @@ export function MobileEnrichedMarkdownText(props: SelectableMarkdownTextProps) {
   );
   const onSelectionCopy = (event: SelectionCopyEvent) => {
     notifyClipboardWriteStart();
-    if (contextClipboardFragment) {
-      writeCopiedSelectionComposerContext(
-        event,
-        contextClipboardFragment,
-        attachComposerContextClipboard,
-      );
+    const restored =
+      event.format === "markdown"
+        ? restoreCopiedLiteralMathMarkdown(
+            event.text,
+            markdown,
+            unescapedMarkdown,
+            literalMathReplacements,
+          )
+        : event.text;
+    const attached = contextClipboardFragment
+      ? writeCopiedSelectionComposerContext(
+          restored === event.text ? event : { ...event, text: restored },
+          contextClipboardFragment,
+          attachComposerContextClipboard,
+          event.text,
+        )
+      : false;
+    if (!attached && restored !== event.text) {
+      void Clipboard.setStringAsync(restored).catch(() => {});
     }
   };
   const { fontScale } = useWindowDimensions();

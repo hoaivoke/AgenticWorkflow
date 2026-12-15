@@ -54,4 +54,31 @@ describe("clientPersistenceStorage", () => {
       expect(testWindow.localStorage.getItem("t3code:client-settings:v1")).toBe(value);
     },
   );
+
+  it("persists the one-time math default migration and keeps a later opt-out", async () => {
+    const testWindow = getTestWindow();
+    testWindow.localStorage.setItem(
+      "t3code:client-settings:v1",
+      JSON.stringify({ mathRenderingEnabled: false, fontSizeInterface: 17 }),
+    );
+    const { readBrowserClientSettings, writeBrowserClientSettings } =
+      await import("./clientPersistenceStorage");
+
+    const loaded = readBrowserClientSettings();
+    expect(loaded?.mathRenderingEnabled).toBe(true);
+    expect(loaded?.pmMathDefaultMigrated).toBe(true);
+    expect(loaded?.fontSizeInterface).toBe(17);
+
+    const storedAfterLoad = JSON.parse(
+      testWindow.localStorage.getItem("t3code:client-settings:v1") ?? "{}",
+    );
+    expect(storedAfterLoad.mathRenderingEnabled).toBe(true);
+    expect(storedAfterLoad.pmMathDefaultMigrated).toBe(true);
+    expect(storedAfterLoad.fontSizeInterface).toBe(17);
+
+    writeBrowserClientSettings({ ...loaded!, mathRenderingEnabled: false });
+    const reloaded = readBrowserClientSettings();
+    expect(reloaded?.mathRenderingEnabled).toBe(false);
+    expect(reloaded?.pmMathDefaultMigrated).toBe(true);
+  });
 });

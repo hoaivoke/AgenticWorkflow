@@ -1,4 +1,4 @@
-import { escapeLiteralMathEmphasis } from "@t3tools/shared/markdownMath";
+import { escapeLiteralMathEmphasis } from "@t3tools/shared/markdownLiteralMath";
 import { T3MarkdownView } from "app-t3markdown";
 import { memo, type ReactNode, useCallback, useContext } from "react";
 import { Platform } from "nitro-ui-core";
@@ -79,7 +79,9 @@ function prepareNitroMarkdown(text: string, literalMath: boolean): string {
   const prepared = markdownWithMultilineFileLinks(markdownWithHtmlImages(text));
   // Android's native markdown view does not typeset math, and user bubbles keep math literal;
   // escape `_`/`*`/`~` inside TeX spans so formulas stay unmangled.
-  return literalMath || Platform.OS === "android" ? escapeLiteralMathEmphasis(prepared) : prepared;
+  return literalMath || Platform.OS === "android"
+    ? escapeLiteralMathEmphasis(prepared, { preserveDelimiters: !literalMath })
+    : prepared;
 }
 
 /** Pre-parses and pre-lays out non-streaming markdown off the scroll critical path. */

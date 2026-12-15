@@ -354,6 +354,30 @@ describe("launch read", () => {
         yield* syncSettingsAtLaunch(pm).pipe(withT3Home(t3));
         const off = JSON.parse(yield* fs.readFileString(`${pm.stateDir}/client-settings.json`));
         assert.isUndefined(off.boringSidebarEnabled);
+
+        // Wrapped legacy upstream settings cannot bypass the math exclusion or shadow PM prefs.
+        const wrappedPm = { baseDir: pmHome, stateDir: `${pmHome}/wrapped` };
+        yield* fs.makeDirectory(wrappedPm.stateDir, { recursive: true });
+        yield* fs.writeFileString(
+          `${t3}/userdata/client-settings.json`,
+          JSON.stringify({ settings: { mathRenderingEnabled: false } }),
+        );
+        yield* fs.writeFileString(
+          `${wrappedPm.stateDir}/client-settings.json`,
+          JSON.stringify({
+            mathRenderingEnabled: false,
+            pmMathDefaultMigrated: true,
+            fontSizeInterface: 17,
+          }),
+        );
+        yield* syncSettingsAtLaunch(wrappedPm).pipe(withT3Home(t3));
+        const unwrapped = JSON.parse(
+          yield* fs.readFileString(`${wrappedPm.stateDir}/client-settings.json`),
+        );
+        assert.isUndefined(unwrapped.settings);
+        assert.strictEqual(unwrapped.mathRenderingEnabled, false);
+        assert.strictEqual(unwrapped.pmMathDefaultMigrated, true);
+        assert.strictEqual(unwrapped.fontSizeInterface, 17);
       }).pipe(Effect.scoped, Effect.provide(layerBase)),
   );
 

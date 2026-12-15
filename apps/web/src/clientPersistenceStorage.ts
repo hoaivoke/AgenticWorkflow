@@ -13,7 +13,41 @@ export function readBrowserClientSettings(): ClientSettings | null {
     return null;
   }
 
-  return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  let raw: string | null;
+  try {
+    raw = window.localStorage.getItem(CLIENT_SETTINGS_STORAGE_KEY);
+  } catch {
+    return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  }
+  if (raw === null) {
+    return null;
+  }
+
+  const settings = getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  if (settings === null) {
+    return null;
+  }
+
+  // t3code-pm: persist the one-time math default migration so subsequent loads do not re-apply it.
+  let needsMigrationWriteback = false;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    needsMigrationWriteback =
+      typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed) &&
+      (parsed as Record<string, unknown>).pmMathDefaultMigrated !== true;
+  } catch {
+    needsMigrationWriteback = false;
+  }
+  if (needsMigrationWriteback) {
+    try {
+      setLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, settings, ClientSettingsSchema);
+    } catch {
+      // Read-only or quota-full storage still returns the migrated settings in memory.
+    }
+  }
+  return settings;
 }
 
 export function writeBrowserClientSettings(settings: ClientSettings): void {

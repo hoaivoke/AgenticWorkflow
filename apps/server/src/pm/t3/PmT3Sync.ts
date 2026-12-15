@@ -100,6 +100,14 @@ export const setSyncEnabled = (stateDir: string, enabled: boolean) =>
 // over PM3code's default-on math rendering or its one-time migration flag.
 const SKIPPED_CLIENT_SYNC_KEYS = new Set(["mathRenderingEnabled", "pmMathDefaultMigrated"]);
 
+const unwrapClientSettingsEnvelope = (value: unknown): unknown =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.hasOwn(value, "settings")
+    ? (value as { readonly settings: unknown }).settings
+    : value;
+
 /** Merges one settings file and writes it only when it changed and still decodes. */
 const mergeFile = Effect.fn("PmT3Sync.mergeFile")(function* (input: {
   readonly t3Path: string;
@@ -107,15 +115,19 @@ const mergeFile = Effect.fn("PmT3Sync.mergeFile")(function* (input: {
   readonly defaults: unknown;
   readonly baseline: SettingsBaseline;
   readonly validate: (value: unknown) => Effect.Effect<unknown, Schema.SchemaError>;
+  readonly normalize?: (value: unknown) => unknown;
   readonly skipPath?: (path: ReadonlyArray<string>) => boolean;
 }) {
   const unchanged = { baseline: input.baseline, changed: 0 };
-  const t3 = yield* readJsonFile(input.t3Path);
-  if (t3 === undefined) return unchanged;
+  const rawT3 = yield* readJsonFile(input.t3Path);
+  if (rawT3 === undefined) return unchanged;
+  const t3 = input.normalize ? input.normalize(rawT3) : rawT3;
   // T3 Code may be newer or older: a file this build cannot read is left alone.
   if (Option.isNone(yield* Effect.option(input.validate(t3)))) return unchanged;
+  const rawPm = (yield* readJsonFile(input.pmPath)) ?? {};
+  const pm = input.normalize ? input.normalize(rawPm) : rawPm;
   const merged = mergeFollowedSettings({
-    pm: (yield* readJsonFile(input.pmPath)) ?? {},
+    pm,
     t3,
     defaults: input.defaults,
     baseline: input.baseline,
@@ -160,6 +172,7 @@ export const syncSettingsAtLaunch = Effect.fn("PmT3Sync.settingsAtLaunch")(
       defaults: CLIENT_DEFAULTS,
       baseline: state.clientSettings,
       validate: decodeClientSettings,
+      normalize: unwrapClientSettingsEnvelope,
       skipPath: (keys) => keys.length === 1 && SKIPPED_CLIENT_SYNC_KEYS.has(keys[0]!),
     });
     yield* updateSyncState(config.stateDir, (current) => ({
