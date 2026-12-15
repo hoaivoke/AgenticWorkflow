@@ -1,0 +1,16 @@
+description: Compare stock, guided solo and two-worker coding, then inspect MCP tool choices and handoffs.
+when: Only on an explicit request for the harder benchmark, MCP and coordination comparison. Never schedule it.
+stages:
+  - id: measure
+    goal: Use gates once with run_folder set to a fresh pipeline run directory. Keep every run folder in gates.json. Report partial failures and missing providers without rerunning or substituting models.
+    produces: [gates.json]
+    run:
+      - vp test run apps/server/src/mcp apps/server/src/swarm apps/server/src/provider/AgentContextBudget.test.ts
+      - pnpm --dir evals benchmark --suite tools --timeout 100
+      - pnpm --dir evals benchmark --suite challenge --case session-replay --timeout 100
+      - pnpm --dir evals benchmark --suite challenge --case quota-graph --timeout 100
+  - id: analyze
+    role: benchmark-analyst
+    goal: Pass the absolute gates.json path to the analyst. Compare all three coding setups against the same stock runs and examine the separate tool-routing results. Save the analyst's Markdown as benchmark.md in the pipeline run directory and explain the findings.
+    reads: [gates.json]
+    produces: [benchmark.md]

@@ -32,7 +32,18 @@ type Call = Pick<Reply, "usage" | "elapsedMs" | "costUsd" | "resolvedModel" | "t
   readonly action: string;
 };
 export interface Trial {
-  readonly side: Side;
+  readonly side: Side | "team";
+  readonly routing?: {
+    readonly hits: readonly boolean[];
+    readonly passed: number;
+    readonly total: number;
+    readonly catalogSize: number;
+  };
+  readonly coordination?: {
+    readonly trace: readonly string[];
+    readonly delivered: boolean;
+    readonly acknowledged: boolean;
+  };
   readonly calls: readonly Call[];
   readonly elapsedMs: number;
   readonly error?: string;
@@ -199,7 +210,7 @@ export async function trial(input: {
   };
 }
 
-function sameChecks(expected: IsolatedTestResult, actual: IsolatedTestResult) {
+export function sameChecks(expected: IsolatedTestResult, actual: IsolatedTestResult) {
   const names = (r: IsolatedTestResult) =>
     checks(r)
       .map((t) => t.group + "/" + t.name)

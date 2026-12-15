@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vite-plus/test";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Effect from "effect/Effect";
+import { describe, expect, it } from "@effect/vitest";
 import { resolveModel, UnsafeRunError } from "../shared/providers.ts";
 import { suites } from "./cases.ts";
 import { report, summarize } from "./report.ts";
-import { order } from "./run.ts";
+import { catalogCase, scoreRoutes, checkCatalog } from "./catalog.ts";
+import { challenges } from "./challenge.ts";
+import { teamTrial } from "./team.ts";
+import { order, teamOrder } from "./run.ts";
 import { prepare, trial, type Trial } from "./trial.ts";
 
 const spec = resolveModel("claude-haiku-5-5");
@@ -31,6 +36,84 @@ const input = {
 };
 
 describe("paired coding benchmark", () => {
+  it.live(
+    "requires an MCP handoff between isolated writers and grades their combined changes",
+    () =>
+      Effect.gen(function* () {
+        const seed = "e0f4af3647ed3012";
+        const task = challenges(seed)[0]!;
+        expect(challenges(seed)).toEqual(challenges(seed));
+        expect(challenges("000000000000ffff")[0]?.keys).not.toEqual(task.keys);
+        expect([0, 1, 2].map((i) => teamOrder(i)[0])).toEqual(["stock", "agent-space", "team"]);
+        const baseline = prepare(task);
+        const run = (bad: boolean) => {
+          const prompts: string[] = [];
+          const work = teamTrial({
+            test: task,
+            spec,
+            baseline,
+            clock: () => 0,
+            ask: (prompt) => {
+              prompts.push(prompt);
+              const sink = prompts.length === 2;
+              const path = sink ? "src/sink.mjs" : "src/source.mjs";
+              const text = sink
+                ? "@coordinator ready for integration checks"
+                : "@sink " + (bad ? "[done]" : task.keys.join(" "));
+              return reply(
+                JSON.stringify({
+                  files: [{ path, content: task.referenceFiles[path] }],
+                  message: { name: "post_message", arguments: { text } },
+                }),
+              );
+            },
+          });
+          return work.pipe(
+            Effect.scoped,
+            Effect.provide(NodeServices.layer),
+            Effect.map((result) => ({ result, prompts })),
+          );
+        };
+        const { result, prompts } = yield* run(false);
+        expect(result).toMatchObject({
+          solved: true,
+          coordination: { delivered: true, acknowledged: true },
+        });
+        expect(result.coordination?.trace).toEqual(
+          expect.arrayContaining([
+            "coordinator.swarm.add",
+            "sink.swarm_wait",
+            "source.post_message",
+            "sink.read_board",
+            "sink.post_message",
+            "coordinator.read_board",
+          ]),
+        );
+        expect(prompts[1]).toContain("@sink " + task.keys.join(" "));
+        expect(prompts[1]).not.toContain(task.tasks[0]);
+        expect(prompts.join(" ")).not.toContain(task.referenceFiles["src/source.mjs"]);
+        const incomplete = yield* run(true);
+        expect(incomplete.result).toMatchObject({
+          solved: false,
+          failures: ["incomplete field handoff"],
+        });
+        expect(incomplete.prompts).toHaveLength(1);
+      }),
+  );
+  it("checks the catalog arguments, including implicit defaults, target overrides and swapped IDs", () => {
+    checkCatalog();
+    const calls = catalogCase.intents.map(([, name, args]) => ({ name, arguments: { ...args } }));
+    const wait = calls.find((c) => c.name === "swarm_wait")!;
+    delete wait.arguments.mentions_only;
+    expect(scoreRoutes(JSON.stringify(calls)).failures).toEqual([]);
+    wait.arguments.mentions_only = false;
+    calls.find((c) => c.name === "task_cancel")!.arguments.taskId = "c-8";
+    calls.find((c) => c.name === "delegate_task")!.arguments.target = { model: "other" };
+    calls.find((c) => c.name === "read_board")!.arguments.extra = true;
+    const result = scoreRoutes(JSON.stringify(calls));
+    expect(result.total - result.passed).toBe(4);
+    expect(scoreRoutes("not JSON").passed).toBe(0);
+  });
   it("keeps holdouts separate and checks each fixture against broken, fixed and regressing edits", () => {
     const all = [...suites.development, ...suites.holdout];
     expect(suites.holdout.length).toBeGreaterThan(0);
@@ -113,12 +196,13 @@ describe("paired coding benchmark", () => {
     const [stats] = summarize([
       pair,
       { ...pair, stock: { ...stock, error: "timeout" } },
+      { ...pair, team: { ...app, side: "team", error: "preflight unavailable" } },
       { ...pair, app: { ...app, calls: [] } },
       { ...pair, stock: { ...stock, calls: [{ ...call, resolvedModel: "other" }] } },
     ]);
     expect(stats).toMatchObject({
       pairs: 1,
-      excluded: 3,
+      excluded: 4,
       wins: 0,
       losses: 1,
       ties: 0,
