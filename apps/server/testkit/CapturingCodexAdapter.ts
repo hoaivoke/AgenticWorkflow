@@ -25,7 +25,7 @@ export interface CapturedTurn {
   readonly threadId: ThreadId;
   readonly providerThreadId: ProviderThreadId;
   readonly text: string;
-  readonly runtimePolicy: ProviderAdapter.ProviderAdapterV2RuntimePolicy;
+  readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
 }
 
 const driver = ProviderDriverKind.make("codex");

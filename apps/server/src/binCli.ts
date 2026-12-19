@@ -85,9 +85,7 @@ const connectUnavailableCommand = Command.make("connect", {
 const helpCommand = Command.make("help").pipe(
   Command.withDescription("Show command help."),
   Command.withHandler(() =>
-    Effect.fail(
-      new CliError.ShowHelp({ commandPath: [CLI_NAME] /* t3code-pm: */, errors: [] }),
-    ),
+    Effect.fail(new CliError.ShowHelp({ commandPath: [CLI_NAME] /* t3code-pm: */, errors: [] })),
   ),
 );
 
@@ -385,7 +383,8 @@ async function buildCli({
     }),
   );
 
-  return Command.make(CLI_NAME, { ...sharedServerCommandFlags }).pipe( // t3code-pm:
+  return Command.make(CLI_NAME, { ...sharedServerCommandFlags }).pipe(
+    // t3code-pm:
     Command.withDescription(
       "Run T3 Code in this terminal and open it in your browser. To use it from your other devices, run `t3 up`.",
     ),

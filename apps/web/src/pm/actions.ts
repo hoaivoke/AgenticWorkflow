@@ -10,7 +10,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg } from "gt-react";
 
 import { toastManager } from "../components/ui/toast";
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { pmCommands } from "./state";

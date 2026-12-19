@@ -2329,7 +2329,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
                 <ThreadHostPressureIcon
                   note={hostPressure}
                   tintColorClassName={
-                    selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+                    selected
+                      ? selectedThreadRowColors.iconTintClassName
+                      : "accent-warning-foreground"
                   }
                 />
               ) : null}

@@ -35,7 +35,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 import { cn } from "../lib/utils";
-import { useThreadShells } from "../state/entities";
+import { useThreadShells } from "./threadShells";
 import { useLinkedThreadOpener } from "../state/linkedThreadView";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { formatShortTimestamp } from "../timestampFormat";

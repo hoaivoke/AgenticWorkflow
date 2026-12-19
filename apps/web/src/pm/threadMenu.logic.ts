@@ -2,7 +2,8 @@
 import type { ContextMenuItem, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
+import { m } from "./i18n/m";
 
 export type PmThreadActionMenuId = "pm:new" | "pm:edit-mission" | "pm:make" | "pm:revert";
 

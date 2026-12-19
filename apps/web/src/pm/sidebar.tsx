@@ -24,7 +24,7 @@ import { type ReactNode, useState } from "react";
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
-import { useThreadShells } from "../state/entities";
+import { useThreadShells } from "./threadShells";
 import { useLinkedThreadOpener } from "../state/linkedThreadView";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
 import { formatRelativeTime } from "../timestampFormat";

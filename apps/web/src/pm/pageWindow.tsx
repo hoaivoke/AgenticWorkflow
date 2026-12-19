@@ -12,7 +12,7 @@ import { type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } f
 
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { runPmCommand } from "./actions";
 import { pmPageGlass } from "./pageGlass";
 import { pmCommands, pmKey } from "./state";

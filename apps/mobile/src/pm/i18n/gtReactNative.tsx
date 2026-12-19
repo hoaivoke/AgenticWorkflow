@@ -4,7 +4,7 @@ import { pmAppName } from "@t3tools/pm/identity";
 import {
   Currency,
   DateTime,
-  mFallback as realMFallback,
+  mSource as realMSource,
   Num,
   RelativeTime,
   T as RealT,
@@ -72,7 +72,7 @@ export function useMessages(): ReturnType<typeof useUpstreamMessages> {
   return pmResolve as typeof resolve;
 }
 
-export const mFallback = ((message, values) => {
-  const text = realMFallback(message, values);
+export const mSource = ((message, values) => {
+  const text = realMSource(message, values);
   return typeof text === "string" ? pmAppName(text) : text;
-}) as typeof realMFallback;
+}) as typeof realMSource;

@@ -9,7 +9,7 @@ import {
 } from "../components/desktopUpdate.logic";
 import { toastManager } from "../components/ui/toast";
 import { stackedThreadToast } from "../components/ui/toastHelpers";
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { ensureLocalApi } from "../localApi";
 
 type UpdateShell = Pick<DesktopBridge, "installUpdate">;

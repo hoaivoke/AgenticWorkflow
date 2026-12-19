@@ -7,7 +7,8 @@ import type { ReactNode } from "react";
 import type { PmIndex } from "@t3tools/pm/client";
 
 import { toastManager } from "../components/ui/toast";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useProjects } from "../state/entities";
 import { registerCommands } from "../shortcuts/dispatcher";

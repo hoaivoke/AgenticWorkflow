@@ -474,6 +474,11 @@ const T3_MCP_TOOL_DEFINITIONS = {
   t3_project_update: tool(["Update", "Updating", "Updated", "a project"], "project-update"),
   t3_project_delete: tool(["Delete", "Deleting", "Deleted", "a project"], "project-delete"),
   t3_project_clone: tool(["Clone", "Cloning", "Cloned", "a repository"], "project-clone"),
+  // t3code-pm: moves this thread into a registered project.
+  t3_thread_move_project: tool(
+    ["Move", "Moving", "Moved", "this thread into a project"],
+    "thread-update",
+  ),
   t3_attachment_prepare_upload: tool(
     ["Prepare", "Preparing", "Prepared", "an attachment upload"],
     "attachment-prepare",

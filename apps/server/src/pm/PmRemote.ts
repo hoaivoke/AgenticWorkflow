@@ -227,7 +227,10 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
     if (project === undefined) return null;
-    const identity = yield* identities.resolve(project.workspaceRoot);
+    // An unreadable checkout matches no repository, as before upstream made this fail.
+    const identity = yield* identities
+      .resolve(project.workspaceRoot)
+      .pipe(Effect.orElseSucceed(() => null));
     return { project, identity, keys: repositoryKeys(identity) };
   });
 

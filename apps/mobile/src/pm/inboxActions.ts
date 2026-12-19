@@ -2,7 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { pmSnoozeUntil, type PmInboxRecent, type PmInboxRow } from "@t3tools/pm/client";
 import { msg } from "gt-react-native";
 
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { appendComposerDraftText, getComposerDraftSnapshot } from "../state/use-composer-drafts";
 import { runPm } from "./actions";
 import { pmCommands } from "./state";

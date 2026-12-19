@@ -183,6 +183,7 @@
   "apps/server/src/mcp/TaskCancelUsageLimit.integration.test.ts",
   "apps/server/src/pipelines/PipelineGateRunner.test.ts",
   "apps/server/src/pipelines/PmRouting.test.ts",
+  "apps/server/src/pm/Pm.testkit.ts",
   "apps/server/src/pm/PmRemote.test.ts",
   "apps/server/src/pm/t3/PmT3Import.test.ts",
   "apps/server/src/serverRuntimeStartup.autoPull.test.ts",

@@ -17,7 +17,7 @@ import {
 import { toastManager } from "../components/ui/toast";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { cn } from "../lib/utils";
 import { useProjects } from "../state/entities";
 import { runPmCommand } from "./actions";

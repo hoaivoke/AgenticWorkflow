@@ -29,8 +29,6 @@ import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts"
 import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as ThreadWorkspaceService from "../../../project/ThreadWorkspaceService.ts";
-import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
-import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
@@ -65,6 +63,8 @@ const clientLaunchHarness = (input: {
   readonly isScratchProject?: (projectId: ProjectId) => boolean;
   readonly onDeleteProject?: (projectId: ProjectId) => void;
   readonly importThread?: ThreadImportService.ThreadImportService["Service"]["importThread"];
+  // t3code-pm: the thread-move tool hands the caller's thread to this service.
+  readonly handoffToProject?: ThreadWorkspaceService.ThreadWorkspaceService["Service"]["handoffToProject"];
 }) => {
   const projectId = ProjectId.make("project:client-target");
   const modelSelection = {
@@ -241,6 +241,19 @@ const clientLaunchHarness = (input: {
           ),
         ).pipe(Layer.provide(layerSupport));
 
+  const layerWrappedWorkspace =
+    input.handoffToProject === undefined
+      ? Layer.empty
+      : Layer.effect(
+          ThreadWorkspaceService.ThreadWorkspaceService,
+          Effect.map(ThreadWorkspaceService.ThreadWorkspaceService, (real) =>
+            ThreadWorkspaceService.ThreadWorkspaceService.of({
+              ...real,
+              handoffToProject: input.handoffToProject!,
+            }),
+          ),
+        ).pipe(Layer.provide(layerSupport));
+
   const layerDependencies = Layer.mergeAll(
     layerSupport,
     ProviderRegistryMock.layer(input.providers ?? []),
@@ -249,6 +262,7 @@ const clientLaunchHarness = (input: {
     layerWrappedProjects,
     layerWrappedManagedFolders,
     layerWrappedImport,
+    layerWrappedWorkspace,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId,
       requestNamespace: "client:session-1",
@@ -1087,75 +1101,65 @@ it.effect("a project read reports the automatic pull that Settings applies", () 
 );
 
 it.effect("t3_thread_move_project delegates active-thread handoff to ThreadWorkspaceService", () =>
-  Effect.gen(function* () {
-    const calls: Array<{
-      readonly threadId: ThreadId;
-      readonly projectId?: ProjectId | undefined;
-      readonly workspaceRoot?: string | undefined;
-      readonly continuationPrompt?: string | undefined;
-    }> = [];
-    const callerThread = {
-      id: ThreadId.make("thread:scratch-caller"),
-      projectId: ProjectId.make("project:scratch"),
-      modelSelection: {
-        instanceId: ProviderInstanceId.make("codex"),
-        model: "gpt-5.4",
-      },
-      providerInstanceId: ProviderInstanceId.make("codex"),
-      runtimeMode: "full-access" as const,
-      interactionMode: "default" as const,
-      activeRunId: "run:scratch-caller",
-      archivedAt: null,
-      deletedAt: null,
-    } as unknown as OrchestrationV2ThreadShell;
-    const harness = clientLaunchHarness({
-      runtimeModeCeiling: "full-access",
-      launched: [],
-      callerThread,
-    });
-    const dependencies = Layer.merge(
-      harness.dependencies,
-      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({
+  Effect.scoped(
+    Effect.gen(function* () {
+      const calls: Array<{
+        readonly threadId: ThreadId;
+        readonly projectId?: ProjectId | undefined;
+        readonly workspaceRoot?: string | undefined;
+        readonly continuationPrompt?: string | undefined;
+      }> = [];
+      const callerThread = {
+        id: ThreadId.make("thread:scratch-caller"),
+        projectId: ProjectId.make("project:scratch"),
+        modelSelection: {
+          instanceId: ProviderInstanceId.make("codex"),
+          model: "gpt-5.4",
+        },
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        runtimeMode: "full-access" as const,
+        interactionMode: "default" as const,
+        activeRunId: "run:scratch-caller",
+        archivedAt: null,
+        deletedAt: null,
+      } as unknown as OrchestrationV2ThreadShell;
+      const { projectId, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched: [],
+        callerThread,
         handoffToProject: (input) =>
           Effect.sync(() => {
             calls.push(input);
             return {
-              projectId: harness.projectId,
+              projectId: ProjectId.make("project:client-target"),
               projectTitle: "AgenticWorkflow",
               cwd: "/Users/hoai/AgenticWorkflow",
               moved: true,
               continuation: "scheduled" as const,
             };
           }),
-      }),
-    );
-    const toolkit = yield* ProjectToolkit.pipe(
-      Effect.provide(
-        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
-      ),
-    );
+      });
 
-    const moved = yield* toolkit
-      .handle("t3_thread_move_project", {
+      const moved = yield* call("t3_thread_move_project", {
         workspaceRoot: "/Users/hoai/AgenticWorkflow",
         continuationPrompt: "Continue the audit inside AgenticWorkflow.",
-      })
-      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      });
 
-    expect(calls).toEqual([
-      {
-        threadId: callerThread.id,
-        projectId: undefined,
-        workspaceRoot: "/Users/hoai/AgenticWorkflow",
-        continuationPrompt: "Continue the audit inside AgenticWorkflow.",
-      },
-    ]);
-    expect(moved.at(-1)?.result).toMatchObject({
-      projectId: harness.projectId,
-      projectTitle: "AgenticWorkflow",
-      cwd: "/Users/hoai/AgenticWorkflow",
-      moved: true,
-      continuation: "scheduled",
-    });
-  }),
+      expect(calls).toEqual([
+        {
+          threadId: callerThread.id,
+          projectId: undefined,
+          workspaceRoot: "/Users/hoai/AgenticWorkflow",
+          continuationPrompt: "Continue the audit inside AgenticWorkflow.",
+        },
+      ]);
+      expect(moved.at(-1)?.result).toMatchObject({
+        projectId,
+        projectTitle: "AgenticWorkflow",
+        cwd: "/Users/hoai/AgenticWorkflow",
+        moved: true,
+        continuation: "scheduled",
+      });
+    }),
+  ),
 );

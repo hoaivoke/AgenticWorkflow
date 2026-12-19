@@ -102,7 +102,6 @@ import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.t
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { BUG_REPRO_GUIDANCE } from "@t3tools/pipelines";
 import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
-import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
@@ -3082,36 +3081,26 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           },
         ];
         const commands: OrchestrationV2ServerCommand[] = [];
-        const task = {
+        const task = makeSubagent({
           id: taskId,
           threadId: parentThreadId,
-          origin: "app_owned",
           childThreadId,
           status: "running",
-          result: null,
-        };
-        const dependencies = Layer.mergeAll(
-          NodeServices.layer,
-          NodeCrypto.layer,
-          Layer.mock(ThreadManagementService.ThreadManagementService)({
-            hasReceipt: () => Effect.succeed(false),
-            assertProviderInstanceEnabled: () => Effect.void,
-            getThreadRecords: (id) =>
-              Effect.succeed(
-                id === parentThreadId
-                  ? parentProjection(commands.length ? [task] : [], parent)
-                  : childProjection,
-              ),
-            dispatch: (command) =>
-              Effect.sync(() => {
-                commands.push(command);
-                return {
-                  sequence: 1,
-                  storedEvents: [{ event: { type: "subagent.updated", payload: task } }],
-                } as never;
-              }),
-          }),
-          ServerSettings.layerTest({
+        });
+        const pipelines =
+          "configError" in scenario
+            ? Layer.effect(
+                PipelineService.PipelineService,
+                Effect.map(PipelineService.PipelineService, (real) =>
+                  PipelineService.PipelineService.of({
+                    ...real,
+                    configFor: () => Effect.die("config unavailable"),
+                  }),
+                ),
+              ).pipe(Layer.provide(PipelineService.layer))
+            : PipelineService.layer;
+        const layer = layerOrchestratorMcp({
+          settings: {
             providerInstances: {
               [peer]: { driver, enabled: true },
               [antigravityInstanceId]: {
@@ -3119,24 +3108,29 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 enabled: true,
               },
             },
-          }),
-          providerRegistryLayer(providers),
-          adapterRegistryLayer(providers.map((p) => p.instanceId)),
-          Layer.mock(ProjectService.ProjectService)({ getById: () => Effect.succeedNone }),
-          Layer.mock(SecretRequests.SecretRequests)({}),
-          Layer.mock(RemoteDelegation.RemoteDelegation)({}),
-          Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
-        );
-        const pipelines =
-          "configError" in scenario
-            ? Layer.mock(PipelineService.PipelineService)({
-                configFor: () => Effect.die("config unavailable"),
-              })
-            : PipelineService.layer;
-        const layer = layerOrchestratorService.pipe(
-          Layer.provideMerge(pipelines),
-          Layer.provide(dependencies),
-        );
+          },
+          providers,
+          adapterInstanceIds: providers.map((p) => p.instanceId),
+          wrapThreads: (real) =>
+            ThreadManagementService.ThreadManagementService.of({
+              ...real,
+              hasReceipt: () => Effect.succeed(false),
+              assertProviderInstanceEnabled: () => Effect.void,
+              getThreadRecords: (id) =>
+                Effect.succeed(
+                  id === parentThreadId
+                    ? parentProjection(commands.length ? [task] : [], parent)
+                    : childProjection,
+                ),
+              dispatch: (command) =>
+                Effect.sync(() => {
+                  commands.push(command);
+                  return { sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] };
+                }),
+            }),
+          wrapProjects: (real) =>
+            ProjectService.ProjectService.of({ ...real, getById: () => Effect.succeedNone }),
+        }).pipe(Layer.provideMerge(pipelines));
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           yield* service.delegateTask(scope, {

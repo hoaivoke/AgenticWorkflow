@@ -3,7 +3,7 @@ import { pmSnoozeUntil, type PmInboxRecent, type PmInboxRow } from "@t3tools/pm/
 import { msg } from "gt-react";
 
 import { readComposerDraftPrompt, useComposerDraftStore } from "../composerDraftStore";
-import { m } from "../i18n/messages";
+import { m } from "./i18n/m";
 import { selectThreadPanelOpen, useRightPanelStore } from "../rightPanelStore";
 import { runPmCommand } from "./actions";
 import { pmCommands, pmKey } from "./state";
