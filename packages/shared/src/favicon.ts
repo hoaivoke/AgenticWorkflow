@@ -71,6 +71,8 @@ export function toolActivityFaviconUrl(
   );
 }
 
+// Google's s2/favicons answers a missing favicon with a 404 globe PNG, which <img> treats as loaded.
+// nfrp=2 on the endpoint it redirects to makes that 404 empty, so <img> fires error instead.
 /**
  * t3code-pm: PM3code never asks Google for a link's icon, so no third party sees the hostnames in
  * a chat; callers show their generic link icon. Only upstream's tests pass `pmBuild = false`.
@@ -87,7 +89,7 @@ export function faviconUrlForOrigin(
     if (!url.hostname) return null;
     if (url.protocol !== "http:" && url.protocol !== "https:") return null;
     if (!isPublicFaviconHost(url.hostname)) return null;
-    return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(url.hostname)}&sz=${size}`;
+    return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=${encodeURIComponent(`http://${url.hostname}`)}&size=${size}`;
   } catch {
     return null;
   }

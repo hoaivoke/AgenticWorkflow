@@ -12,19 +12,7 @@ type SlashSearchItem = Extract<
   { type: "slash-command" | "provider-slash-command" | "skill" }
 >;
 
-// agentspace: Agent Space commands, like `/side`, only mean something at the message start.
-const PROMPT_START_ONLY_SLASH_COMMANDS = new Set([
-  "side",
-  "btw",
-  "clear",
-  "swarm",
-  "solo",
-  "boost",
-  "grill-me",
-  "learn",
-]);
-
-/** Provider commands, `/side`, `/btw`, `/clear` and Agent Space commands work only at the message start. */
+/** Only skills and the model picker work inside a message. */
 export function slashCommandItemsForPromptPosition(
   items: ReadonlyArray<SlashSearchItem>,
   isAtPromptStart: boolean,
@@ -33,9 +21,7 @@ export function slashCommandItemsForPromptPosition(
     return [...items];
   }
   return items.filter(
-    (item) =>
-      item.type === "skill" ||
-      (item.type === "slash-command" && !PROMPT_START_ONLY_SLASH_COMMANDS.has(item.command)),
+    (item) => item.type === "skill" || (item.type === "slash-command" && item.command === "model"),
   );
 }
 

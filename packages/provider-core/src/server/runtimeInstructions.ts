@@ -4,14 +4,14 @@ import * as NodePath from "node:path";
 
 import type { AgentFeedbackMode } from "@t3tools/contracts";
 
-import type { ProviderAdapterV2RuntimePolicy } from "./ProviderAdapter.ts";
+import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
 const REPO_LESSONS_RELATIVE_PATH = ".t3/lessons.md";
 
 const REPO_LESSONS_INSTRUCTIONS =
   "Whenever the user corrects you on a repo-specific preference, convention, command, or mistake, record a concise 'Next time: ...' bullet in `.t3/lessons.md` at the repository root (create it if needed; update or deduplicate existing bullets instead of repeating).";
 
-/** None while agent feedback is off, so users who never opt in pay no context for it. */
+/** Omit feedback instructions when the tool is disabled. */
 const AGENT_FEEDBACK_INSTRUCTIONS = {
   off: "",
   "on-request": "Use `t3_feedback` only when the user asks you to send T3 feedback.",
@@ -28,14 +28,14 @@ const AUTO_QUEUE_RELEASE_INSTRUCTIONS =
   "<release_policy>\nAfter verifying code updates in this project, always commit and push (or trigger the project's release workflow) to queue a new release build, and share the resulting build or release URL. If you coordinate a Swarm or are a read-only coordinator, have the coding worker handle those steps after checks pass.\n</release_policy>";
 
 export function buildReleasePolicyInstructions(
-  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "autoQueueReleaseOnCodeUpdate"> | undefined,
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "autoQueueReleaseOnCodeUpdate"> | undefined,
 ): string {
   return runtimePolicy?.autoQueueReleaseOnCodeUpdate === true
     ? AUTO_QUEUE_RELEASE_INSTRUCTIONS
     : "";
 }
 
-/** Omit model and effort when the harness manages them dynamically. */
+/** Omit model and effort when the harness can change them without resending this text. */
 export function buildRuntimeInstructions(runtime: {
   readonly harness: string;
   readonly agentFeedback?: AgentFeedbackMode;
@@ -46,7 +46,7 @@ export function buildRuntimeInstructions(runtime: {
   readonly pullRequestLinking?: boolean;
   /** Adds the folder list of a multi-folder thread and optional project release policy. */
   readonly runtimePolicy?:
-    | Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace" | "autoQueueReleaseOnCodeUpdate">
+    | Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace" | "autoQueueReleaseOnCodeUpdate">
     | undefined;
 }): string {
   const harness = toSingleLine(runtime.harness);
@@ -55,8 +55,8 @@ export function buildRuntimeInstructions(runtime: {
   const effort = toSingleLine(runtime.reasoningEffort ?? "");
   const modelLabel =
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
-  const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
-  const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
+  const modelInfo = model && !isUnnamedSetting(model) ? `, as ${modelLabel}` : "";
+  const effortInfo = effort && !isUnnamedSetting(effort) ? ` with ${effort} reasoning effort` : "";
   const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the ${harness} harness${modelInfo}${effortInfo}. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer. ${REPO_LESSONS_INSTRUCTIONS}</runtime_info>`;
   const feedbackLine = AGENT_FEEDBACK_INSTRUCTIONS[runtime.agentFeedback ?? "off"];
   const feedback = feedbackLine ? `\n${feedbackLine}` : "";
@@ -76,6 +76,8 @@ export function buildRuntimeInstructions(runtime: {
     ...(releasePolicy === "" ? [] : [releasePolicy]),
   ].join("\n\n");
 }
+
+const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
 
 function toSingleLine(value: string): string {
   return value.replaceAll(/\s+/g, " ").trim();
@@ -106,7 +108,7 @@ const folderPath = (value: string) =>
 
 /** Lists a multi-folder thread's folders. Empty for single-folder threads, so their text is unchanged. */
 export function buildWorkspaceInstructions(
-  runtimePolicy: Pick<ProviderAdapterV2RuntimePolicy, "cwd" | "workspace">,
+  runtimePolicy: Pick<ProviderAdapterRuntimePolicy, "cwd" | "workspace">,
 ): string {
   const workspace = runtimePolicy.workspace;
   if (workspace === undefined || workspace.folders.length === 0) return "";
