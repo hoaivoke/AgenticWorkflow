@@ -199,6 +199,7 @@ it.effect.each([-1, 60])("repairs relay spans across sleep and resync (%i min sk
       ),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeed(FetchHttpClient.Fetch, capture)),
+      Layer.provide(Layer.succeed(PmNoRelayTracing, false)), // t3code-pm: exercise upstream's exporter
       Layer.build,
       Effect.scoped,
       Effect.provideService(Clock.Clock, {
