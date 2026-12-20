@@ -9,7 +9,6 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
-import { PM_MCP_CALL, playPmMcpCall, rememberPmMcpServer } from "./dev-replay-pm.ts"; // t3code-pm:
 
 interface LogicalFrame {
   readonly kind: "notification" | "request" | "response";
@@ -74,12 +73,6 @@ export const SCENARIOS = [
     name: "Command output",
     file: "./dev-replay/command_output_transcript.ndjson",
   },
-  { id: "pm", name: "Project manager", file: "./dev-replay/pm_transcript.ndjson" }, // t3code-pm:
-  {
-    id: "pm-remote",
-    name: "Project manager, other computer",
-    file: "./dev-replay/pm_remote_transcript.ndjson",
-  }, // t3code-pm:
   // scripts/metrics/web/client-metrics.ts: a heavy timeline that seeds fast, and a turn that streams for minutes.
   { id: "bench-heavy", name: "Heavy turn", file: "./dev-replay/bench_heavy_transcript.ndjson" },
   { id: "bench-stream", name: "Long stream", file: "./dev-replay/bench_stream_transcript.ndjson" },
@@ -113,7 +106,6 @@ const REPLAYED_UPDATES = new Set([
 
 // Only requests that ask the user. A replayed terminal/create would run a real command.
 const REPLAYED_REQUESTS = new Set(["session/request_permission", "elicitation/create"]);
-REPLAYED_REQUESTS.add(PM_MCP_CALL); // t3code-pm:
 
 const CHUNK_DELAY_MS = 30;
 const FRAME_DELAY_MS = 250;
@@ -289,13 +281,6 @@ function runAgent(): void {
   ): Promise<"cancelled" | undefined> => {
     for (const recorded of frames) {
       const frame = materialize(recorded.frame, live) as LogicalFrame;
-      // t3code-pm: the agent calls the T3 tool itself instead of asking the client.
-      if (frame.kind === "request" && frame.method === PM_MCP_CALL) {
-        await sleep(recorded.afterMs ?? FRAME_DELAY_MS, signal);
-        if (signal.aborted) return;
-        await playPmMcpCall(sessionId, frame.params);
-        continue;
-      }
       if (frame.kind === "request") {
         await sleep(recorded.afterMs ?? FRAME_DELAY_MS, signal, maxDelayMs);
         if (signal.aborted) return;
@@ -406,7 +391,6 @@ function runAgent(): void {
         const sessionId =
           message.method === "session/new" ? NodeCrypto.randomUUID() : String(params.sessionId);
         openSession(sessionId, params.cwd);
-        rememberPmMcpServer(sessionId, params.mcpServers); // t3code-pm:
         const setup = PROTOCOL_V2
           ? { configOptions: modelConfigOptions(defaultScenario.id) }
           : {

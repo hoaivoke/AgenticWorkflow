@@ -595,7 +595,6 @@ function useSidebarThreads(input: {
   );
   // Shared with the old per-project sidebar, so folders keep their open state.
   const projectExpandedById = useUiStateStore((store) => store.projectExpandedById);
-  const pmFirst = Pm.usePmFirst(); // t3code-pm:
   const setProjectExpanded = useUiStateStore((store) => store.setProjectExpanded);
   const [showAllFolderKeys, setShowAllFolderKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [collapsedProviderKeys, setCollapsedProviderKeys] = useLocalStorage(
@@ -665,13 +664,12 @@ function useSidebarThreads(input: {
     visibleSnoozedThreads,
     visibleWorkingThreads,
   } = shelves;
-  const folderThreads = pmFirst(activeThreads); // t3code-pm: PMs first in their folder
   const projectFolders =
     folderGroups === null
       ? null
       : groupSidebarThreadsByProject(
           folderGroups,
-          [...folderThreads, ...settledThreads],
+          [...activeThreads, ...settledThreads],
           keepEmpty,
         ).map((folder) => {
           const collapsed = !resolveProjectExpanded(
@@ -701,7 +699,7 @@ function useSidebarThreads(input: {
   const providerFolders =
     folderGroups !== null || !groupByProvider
       ? null
-      : groupSidebarThreadsByProvider(folderThreads, (environmentId, instanceId) =>
+      : groupSidebarThreadsByProvider(activeThreads, (environmentId, instanceId) =>
           providerEntriesByEnvironment.get(environmentId)?.get(instanceId),
         ).map((folder) => {
           const collapsed = collapsedProviderKeySet.has(folder.provider.providerKey);
@@ -1499,7 +1497,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           api.contextMenu.show(
             [
               { id: "new-thread", label: gt`New thread` },
-              ...Pm.pmFolderMenuItems(group), // t3code-pm:
               { id: "copy-path", label: gt`Copy path` },
               ...(canPinProject(group)
                 ? [
@@ -1515,7 +1512,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ),
         );
         if (clicked._tag === "Failure") return;
-        if (Pm.handlePmFolderMenuAction(clicked.value, group)) return; // t3code-pm:
         switch (clicked.value) {
           case "new-thread":
             startThreadInProjectFolder(group);
@@ -3459,15 +3455,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           thread.environmentId,
           messages,
         );
-        const threadProjectGroup =
-          projectGroupsRef.current.find((project) =>
-            project.memberProjectRefs.some(
-              (projectRef) =>
-                projectRef.environmentId === thread.environmentId &&
-                projectRef.projectId === thread.projectId,
-            ),
-          ) ?? null;
-        const pmState = Pm.pmMenuState(thread, threadProjectGroup?.displayName ?? null); // t3code-pm:
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
@@ -3483,7 +3470,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   ? { grouped: !!thread.group }
                   : {}),
                 branch: thread.branch ?? null,
-                pm: pmState, // t3code-pm:
                 isPinned,
                 isSettled,
                 isSnoozed,
@@ -3542,7 +3528,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           if (preset) attemptSnooze(threadRef, preset);
           return;
         }
-        if (Pm.handlePmThreadAction(clicked.value, pmState)) return; // t3code-pm:
         switch (clicked.value) {
           case "group":
             openThreadGroupDialog({ kind: "add", threads: [thread] });

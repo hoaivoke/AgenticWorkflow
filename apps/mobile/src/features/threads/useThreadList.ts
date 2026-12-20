@@ -30,7 +30,6 @@ import {
   type ThreadListItem,
 } from "./threadList";
 import { computeThreadMoveAvailability } from "./threadOrder";
-import { usePmListedThreads } from "../../pm/threadList"; // t3code-pm:
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -194,8 +193,7 @@ export function useThreadList(input: {
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const { workingShelfEnabled, projectFolders = null } = input;
-  const threads = usePmListedThreads(input.threads); // t3code-pm:
+  const { threads, workingShelfEnabled, projectFolders = null } = input;
   const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
   const layoutTime = useMemo(
     () => threadListLayoutTime({ threads, now: input.now, searchQuery: input.searchQuery }),

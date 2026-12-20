@@ -1,7 +1,6 @@
-# Keeps this fork on top of PM3code, which follows T3 Code nightlies by rebasing (its history is
-# rewritten on each sync, so merging it would duplicate commits). This fork's own commits are
-# replayed onto PM3code's newest `pm` into `sync/upstream`, checked, and reported in one issue.
-# Running the workflow with "promote" then moves the default branch there (old tip kept).
+# Keeps Agent Space synced with upstream T3 Code (pingdotgg/t3code main) via merge into
+# `sync/upstream`, checks fork changes and regression tests, and reports in one issue.
+# Running the workflow with "promote" then fast-forwards the default branch (old tip kept).
 name: Sync upstream
 
 on:
@@ -10,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       promote:
-        description: "Replace the default branch with sync/upstream when all checks pass (old tip kept as a backup branch)"
+        description: "Promote sync/upstream to the default branch when all checks pass (old tip kept as a backup branch)"
         type: boolean
         default: false
       build_preview:
@@ -32,16 +31,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
-      state: ${{ steps.rebase.outputs.state }}
+      state: ${{ steps.merge.outputs.state }}
       ok: ${{ steps.check.outputs.ok }}
-      upstream: ${{ steps.rebase.outputs.upstream }}
+      upstream: ${{ steps.merge.outputs.upstream }}
     env:
       GH_TOKEN: ${{ github.token }}
       # gh defaults a fork's issues and PRs to the parent repo; keep everything in this one.
       GH_REPO: ${{ github.repository }}
       BASE: ${{ github.event.repository.default_branch }}
-      # The PM3code commit the default branch sits on. This fork's commits are the ones after it.
-      MARK: upstream/pm3code
       BRANCH: sync/upstream
       ISSUE_TITLE: "Upstream sync"
     steps:
@@ -55,81 +52,75 @@ jobs:
         with:
           install: "false"
 
-      - name: Rebase this fork's commits onto PM3code
-        id: rebase
+      - name: Merge upstream T3 Code main into sync/upstream
+        id: merge
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git remote add pm3code https://github.com/maddada/pm3code.git
-          git fetch --no-tags pm3code pm
-          upstream=$(git rev-parse pm3code/pm)
-          mark=$(git rev-parse "origin/$MARK")
+          git remote add upstream https://github.com/pingdotgg/t3code.git
+          git fetch --no-tags upstream main
+          upstream=$(git rev-parse upstream/main)
           echo "upstream=$upstream" >> "$GITHUB_OUTPUT"
           report=report.md
-          if [ "$upstream" = "$mark" ]; then
+          if git merge-base --is-ancestor "$upstream" "origin/$BASE"; then
             echo "state=current" >> "$GITHUB_OUTPUT"
-            echo "PM3code has nothing new since \`$(git rev-parse --short "$mark")\`." > "$report"
+            echo "T3 Code main has nothing new beyond \`$(git rev-parse --short "$upstream")\`." > "$report"
             exit 0
           fi
-          ours=$(git rev-list --count "$mark..origin/$BASE")
+          base_upstream=$(git merge-base "origin/$BASE" "$upstream")
           upstream_date=$(git log -1 --format=%ci "$upstream")
           {
-            echo "PM3code (which tracks T3 Code nightlies) moved from \`$(git rev-parse --short "$mark")\` to \`$(git rev-parse --short "$upstream")\` ($upstream_date: $(git log -1 --format=%s "$upstream"))."
-            echo "Replaying this fork's $ours commits on top."
+            echo "T3 Code \`main\` moved from \`$(git rev-parse --short "$base_upstream")\` to \`$(git rev-parse --short "$upstream")\` ($upstream_date: $(git log -1 --format=%s "$upstream"))."
             echo
             echo "<details>"
             echo "<summary>Recent upstream commits (newest first, up to 25)</summary>"
             echo
             echo '```text'
-            git log --oneline -n 25 "$upstream"
+            git log --oneline -n 25 "$base_upstream..$upstream"
             echo '```'
             echo "</details>"
             echo
           } > "$report"
           git switch -c "$BRANCH" "origin/$BASE"
-          if git rebase --onto "$upstream" "$mark"; then
-            echo "state=rebased" >> "$GITHUB_OUTPUT"
+          if git merge --no-edit -m "Merge T3 Code main ($(git rev-parse --short "$upstream")) into $BASE" "$upstream"; then
+            echo "state=merged" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # The lockfile is regenerated rather than merged by hand.
-          rebasing() { [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; }
-          while rebasing; do
-            conflicts=$(git diff --name-only --diff-filter=U)
-            if [ "$conflicts" = "pnpm-lock.yaml" ] \
-              && git checkout --ours pnpm-lock.yaml \
-              && vp install --lockfile-only \
-              && git add pnpm-lock.yaml; then
-              if GIT_EDITOR=true git rebase --continue; then break; fi
-              continue
-            fi
-            {
-              echo
-              echo "**Conflict** replaying \`$(git log -1 --format='%h %s' REBASE_HEAD)\`:"
-              echo "$conflicts" | sed 's/^/- `/; s/$/`/'
-              echo
-              echo "Resolve locally with the steps in \`docs/operations/upstream-sync.md\`."
-            } >> "$report"
-            git rebase --abort
-            echo "state=conflict" >> "$GITHUB_OUTPUT"
+          # Regenerate the lockfile automatically when that is the only conflict.
+          conflicts=$(git diff --name-only --diff-filter=U)
+          if [ "$conflicts" = "pnpm-lock.yaml" ] \
+            && git checkout --theirs pnpm-lock.yaml \
+            && vp install --lockfile-only \
+            && git add pnpm-lock.yaml \
+            && git commit --no-edit; then
+            echo "state=merged" >> "$GITHUB_OUTPUT"
             exit 0
-          done
-          echo "state=rebased" >> "$GITHUB_OUTPUT"
+          fi
+          {
+            echo
+            echo "**Conflict** merging T3 Code \`$(git rev-parse --short "$upstream")\`:"
+            echo "$conflicts" | sed 's/^/- `/; s/$/`/'
+            echo
+            echo "Resolve locally with the steps in \`docs/operations/upstream-sync.md\`."
+          } >> "$report"
+          git merge --abort
+          echo "state=conflict" >> "$GITHUB_OUTPUT"
 
       - name: Install
-        if: steps.rebase.outputs.state == 'rebased'
+        if: steps.merge.outputs.state == 'merged'
         run: vp install
 
       - name: Check this fork's changes and critical features on the new base
         id: check
-        if: steps.rebase.outputs.state == 'rebased'
+        if: steps.merge.outputs.state == 'merged'
         run: |
           all_ok=true
 
-          if vp run check:changed pm3code/pm; then
-            echo "- \`vp run check:changed pm3code/pm\`: **passed**" >> report.md
+          if vp run check:changed upstream/main; then
+            echo "- \`vp run check:changed upstream/main\`: **passed**" >> report.md
           else
             all_ok=false
-            echo "- \`vp run check:changed pm3code/pm\`: **failed**" >> report.md
+            echo "- \`vp run check:changed upstream/main\`: **failed**" >> report.md
           fi
 
           if node scripts/pm-i18n.ts check; then
@@ -142,13 +133,17 @@ jobs:
           regression_tests=()
           for test_file in \
             packages/pm/src/identity.test.ts \
+            packages/pm/src/client/logic.test.ts \
             packages/client-runtime/src/state/orchestrationV2Projection.test.ts \
+            apps/server/src/agentspace/AgentSpacePrompt.test.ts \
             apps/server/src/project/AgentSessionImporter.test.ts \
             apps/server/src/sessionSync/liveSync.logic.test.ts \
             apps/server/src/sessionSync/AgentSessionLiveSync.test.ts \
-            apps/server/src/pipelines/PmRouting.test.ts \
-            apps/server/src/pm/PmReportWatcher.test.ts \
-            apps/server/src/swarm/SwarmService.test.ts; do
+            apps/server/src/swarm/SwarmService.test.ts \
+            apps/server/src/swarm/SwarmRegressions.test.ts \
+            apps/server/src/swarm/SwarmSizingProgress.test.ts \
+            apps/web/src/pm/end4Theme.test.ts \
+            scripts/build-desktop-artifact.test.ts; do
             if [ -f "$test_file" ]; then
               regression_tests+=("$test_file")
             fi
@@ -165,28 +160,29 @@ jobs:
           echo "ok=$all_ok" >> "$GITHUB_OUTPUT"
 
       - name: Publish sync/upstream
-        if: steps.rebase.outputs.state == 'rebased'
+        if: steps.merge.outputs.state == 'merged'
         run: git push --force origin "$BRANCH"
 
       - name: Promote
         id: promote
-        if: inputs.promote && steps.rebase.outputs.state == 'rebased' && steps.check.outputs.ok == 'true'
+        if: inputs.promote && steps.merge.outputs.state == 'merged' && steps.check.outputs.ok == 'true'
         run: |
-          backup="$BASE-before-sync-$(date -u +%Y%m%d-%H%M)"
+          backup="backup/$BASE-pre-sync-$(date -u +%Y%m%d-%H%M)-${{ github.run_id }}"
           git push origin "origin/$BASE:refs/heads/$backup"
           git push --force-with-lease="$BASE:$(git rev-parse "origin/$BASE")" origin "$BRANCH:$BASE"
-          git push --force origin "${{ steps.rebase.outputs.upstream }}:refs/heads/$MARK"
           echo >> report.md
-          echo "Promoted: \`$BASE\` now has this fork's commits on PM3code \`$(git rev-parse --short "${{ steps.rebase.outputs.upstream }}")\`. The old tip is saved at branch \`$backup\`." >> report.md
+          echo "Promoted: \`$BASE\` now includes T3 Code \`$(git rev-parse --short "${{ steps.merge.outputs.upstream }}")\`. The old tip is saved at branch \`$backup\`." >> report.md
+          echo "Pushes made with \`GITHUB_TOKEN\` do not trigger \`Fork Mac release\` automatically; run **Actions → Fork Mac release → Run workflow** on \`$BASE\` (or \`gh workflow run fork-mac-release.yml --ref $BASE\`) to publish a Mac release." >> report.md
 
       - name: Report
         run: |
           {
             cat report.md
             echo
-            if [ "${{ steps.promote.outcome }}" != "success" ] && [ "${{ steps.rebase.outputs.state }}" = "rebased" ]; then
+            if [ "${{ steps.promote.outcome }}" != "success" ] && [ "${{ steps.merge.outputs.state }}" = "merged" ]; then
               if [ "${{ steps.check.outputs.ok }}" = "true" ]; then
-                echo "All checks passed on \`$BRANCH\`. To promote it to \`$BASE\` (and trigger a new Agent Space Mac release): **Actions → Sync upstream → Run workflow → tick \`promote\`**."
+                echo "All checks passed on \`$BRANCH\`. To promote it to \`$BASE\`: **Actions → Sync upstream → Run workflow → tick \`promote\`**."
+                echo "Note: workflow pushes with \`GITHUB_TOKEN\` do not auto-trigger \`Fork Mac release\`; after promoting, run **Actions → Fork Mac release → Run workflow** on \`$BASE\` to publish a Mac release."
                 echo "To test a preview DMG first without touching \`$BASE\`, tick \`build_preview\`."
               else
                 echo "One or more checks failed on \`$BRANCH\`. Review the workflow logs before promoting."
@@ -196,7 +192,7 @@ jobs:
             echo "[Workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})"
           } > body.md
           cat body.md >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ steps.rebase.outputs.state }}" = "current" ]; then
+          if [ "${{ steps.merge.outputs.state }}" = "current" ]; then
             exit 0
           fi
           number=$(gh issue list --state open --search "in:title \"$ISSUE_TITLE\"" --json number --jq '.[0].number')
@@ -210,7 +206,7 @@ jobs:
   preview_mac_arm64:
     name: Build preview Mac DMG (sync/upstream)
     needs: sync
-    if: github.repository_owner == 'hoaivoke' && inputs.build_preview && !inputs.promote && needs.sync.outputs.state == 'rebased' && needs.sync.outputs.ok == 'true'
+    if: github.repository_owner == 'hoaivoke' && inputs.build_preview && !inputs.promote && needs.sync.outputs.state == 'merged' && needs.sync.outputs.ok == 'true'
     runs-on: macos-26
     timeout-minutes: 90
     steps:

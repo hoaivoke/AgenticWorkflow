@@ -12,7 +12,6 @@ import {
   renderPipelineList,
   renderRoleBrief,
   renderRoles,
-  renderScheduledWorkerPrompt,
 } from "./render.ts";
 import { matchModel, pickEffort, resolveRole, versionOf, type ProviderSnapshot } from "./router.ts";
 
@@ -563,8 +562,9 @@ describe("render", () => {
     expect(renderPipelineList(config)).toContain("- feature:");
     const plan = renderPipeline(config, "feature") ?? "";
     expect(plan).toContain("1. spec: role product (mid tier).");
-    expect(plan).toContain("pass avoid_provider_of with the thread of stage build");
+    expect(plan).toContain("use a different vendor from stage build");
     expect(plan).toContain("escalate: 1");
+    expect(plan).not.toContain("pm_worker_start");
     expect(renderPipeline(config, "missing")).toBeUndefined();
   });
 
@@ -573,18 +573,6 @@ describe("render", () => {
     expect(text).toContain("- architect: frontier tier, read-only.");
     expect(text).toContain("Now: claudeAgent/claude-opus-5-5 (effort=high).");
     expect(text).toContain("- codex until 2026-11-25T03:00:00Z");
-  });
-
-  it("writes a scheduled worker message the PM can replay exactly", () => {
-    const args = {
-      title: "Nightly audit",
-      brief: 'Audit "auth/".\nReport findings.',
-      role: "security-reviewer",
-    };
-    const prompt = renderScheduledWorkerPrompt("Nightly audit", args);
-    expect(prompt.startsWith("Scheduled worker: Nightly audit\n")).toBe(true);
-    const json = prompt.match(/```json\n([\s\S]*?)\n```/)?.[1] ?? "";
-    expect(JSON.parse(json)).toEqual(args);
   });
 
   it("writes a role brief", () => {

@@ -113,8 +113,7 @@ import * as ProviderHostPathWatcher from "./provider/ProviderHostPathWatcher.ts"
 import * as ProjectSettingsOverrideSweep from "./provider/ProjectSettingsOverrideSweep.ts";
 import * as TerminalManager from "./terminal/Manager.ts";
 import * as McpHttpServer from "./mcp/McpHttpServer.ts";
-import * as PmLayer from "./pm/PmLayer.ts"; // t3code-pm:
-import { syncSettingsAtLaunch } from "./pm/t3/PmT3Sync.ts"; // t3code-pm:
+import * as PmLayer from "./pm/PmLayer.ts";
 import { layerForkSelfUpdate } from "./pm/forkIdentity.ts"; // t3code-pm:
 import * as PeerForwarding from "./peer/PeerForwarding.ts";
 import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
@@ -1044,7 +1043,6 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
   ),
-  PmLayer.layerRemoteFollowers, // t3code-pm: PM workers on linked computers
   // Runs moves that waited for a turn to end, and settles any a restart cut short.
   Layer.effectDiscard(
     ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
@@ -1057,7 +1055,6 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   // delegate_task to a linked environment, from /mcp and the follower above.
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
-  Layer.provide(PmLayer.layerRemote), // t3code-pm:
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
   // Moving a thread to a linked environment, from Settings, menus and agents,
@@ -1127,7 +1124,6 @@ const layerMakeServer = Layer.unwrap(
     const config = yield* ServerConfig.ServerConfig;
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
-    yield* syncSettingsAtLaunch(config); // t3code-pm: T3 Code's settings, before they are read
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);

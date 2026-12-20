@@ -12,8 +12,8 @@ import { channelSwitchLabel } from "./sidebar/updateEverything.logic";
 
 export type DesktopUpdateButtonAction = "download" | "install" | "none";
 
-// t3code-pm: PM3code's own releases, tagged pm-v<version>.
-const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "maddada/pm3code";
+// agentspace: Agent Space's own releases, tagged pm-v<version>.
+const DEFAULT_DESKTOP_RELEASE_REPOSITORY = "hoaivoke/AgenticWorkflow";
 const RELEASE_TAG_PREFIX = "pm-v";
 const GITHUB_REPOSITORY_SEGMENT = /^[A-Za-z0-9._-]+$/u;
 

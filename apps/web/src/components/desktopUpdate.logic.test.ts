@@ -106,14 +106,14 @@ describe("desktop update button state", () => {
 
 describe("desktop update UI helpers", () => {
   it.each(["owner/repo/extra", "owner#notes/repo", "owner/repo?tab=notes"])(
-    // t3code-pm: PM3code's releases, tagged pm-v<version>.
-    "falls back to PM3code's releases for an invalid configured repository: %s",
+    // agentspace: Agent Space's releases, tagged pm-v<version>.
+    "falls back to Agent Space's releases for an invalid configured repository: %s",
     (repository) => {
       expect(getDesktopUpdateReleaseHistoryUrl(repository)).toBe(
-        "https://github.com/maddada/pm3code/releases",
+        "https://github.com/hoaivoke/AgenticWorkflow/releases",
       );
       expect(getDesktopUpdateReleaseUrl("1.2.3", repository)).toBe(
-        "https://github.com/maddada/pm3code/releases/tag/pm-v1.2.3",
+        "https://github.com/hoaivoke/AgenticWorkflow/releases/tag/pm-v1.2.3",
       );
     },
   );

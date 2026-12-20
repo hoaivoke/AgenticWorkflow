@@ -1034,8 +1034,8 @@ const make = Effect.gen(function* () {
       const callerShell = yield* projectShellFor(callerThreadId);
       const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
       const name = input.pipeline?.trim();
-      if (!name) return { result: renderPipelineList(config, problems, "swarm") };
-      const text = renderPipeline(config, name, problems, "swarm");
+      if (!name) return { result: renderPipelineList(config, problems) };
+      const text = renderPipeline(config, name, problems);
       if (text === undefined) {
         return yield* notFound(
           `Unknown pipeline "${name}". Available: ${[...config.pipelines.keys()].join(", ")}.`,
@@ -1227,7 +1227,7 @@ const make = Effect.gen(function* () {
         createdAt: at,
       });
       const rendered =
-        renderPipeline(config, pipeline.name, problems, "swarm") ??
+        renderPipeline(config, pipeline.name, problems) ??
         `Pipeline ${pipeline.name}: ${pipeline.description}`;
       const post = yield* store.appendPost({
         swarmId: swarm.swarmId,
@@ -2104,6 +2104,22 @@ const make = Effect.gen(function* () {
       }),
     );
 
+  /** Sidebar swarm summaries, subscribing before the first read so no change in between is missed. */
+  const subscribeSidebarSummaries = () =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        const subscription = yield* PubSub.subscribe(changes);
+        const read = listSidebarSummaries().pipe(Effect.orElseSucceed(() => []));
+        return Stream.concat(
+          Stream.fromEffect(read),
+          Stream.fromSubscription(subscription).pipe(
+            Stream.debounce("100 millis"),
+            Stream.mapEffect(() => read),
+          ),
+        );
+      }),
+    );
+
   const postFromUser = Effect.fn("SwarmService.postFromUser")(function* (
     threadId: string,
     text: string,
@@ -2376,10 +2392,10 @@ const make = Effect.gen(function* () {
     getBoardForThread,
     subscribeBoard,
     listSidebarSummaries,
+    subscribeSidebarSummaries,
     postFromUser,
     syncMemberOnThreadShell,
     checkStalls,
-    changes: Stream.fromPubSub(changes),
   };
 });
 

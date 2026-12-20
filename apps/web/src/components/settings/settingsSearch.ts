@@ -16,8 +16,7 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
-import * as Pm from "../../pm/settingsSearch"; // t3code-pm:
-import { PM_COLLECTS_USAGE_DATA, PM_OFFERS_OTLP_EXPORT } from "../../pm/usageData"; // t3code-pm:
+import * as Pm from "../../pm/settingsSearch";
 import { PM_OFFERS_UPDATE_TRACK } from "../../pm/updateTrack"; // t3code-pm:
 
 export type SettingsPath =
@@ -1907,11 +1906,7 @@ export function filterAvailableSettingsSearchItems(
   availability: SettingsSearchAvailability,
 ): ReadonlyArray<SettingsSearchItem> {
   const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS.filter(
-    // t3code-pm:
-    (item) =>
-      (PM_COLLECTS_USAGE_DATA || item.id !== "privacy-policy") &&
-      (PM_OFFERS_OTLP_EXPORT || item.id !== "telemetry-export") &&
-      (PM_OFFERS_UPDATE_TRACK || item.id !== "update-track"),
+    (item) => PM_OFFERS_UPDATE_TRACK || item.id !== "update-track",
   );
   return items.filter(
     (item) =>

@@ -188,13 +188,11 @@ export function ComposerModeMenu(props: {
           <p className="border-t border-border px-2 pt-2 text-2xs text-muted-foreground">
             {props.isNewThread ? (
               defaultMode === "swarm" ? (
-                <T>
-                  New threads start as a Swarm. Change the default in Settings, Project managers.
-                </T>
+                <T>New threads start as a Swarm. Change the default in Settings, Agent Space.</T>
               ) : (
                 <T>
-                  New threads start with a single agent. Change the default in Settings, Project
-                  managers.
+                  New threads start with a single agent. Change the default in Settings, Agent
+                  Space.
                 </T>
               )
             ) : (

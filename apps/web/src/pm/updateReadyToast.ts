@@ -45,7 +45,9 @@ export function showPmUpdateReadyToast(
   const version = getDesktopUpdateDownloadedVersion(state);
   const toastId = toastManager.add({
     type: "success",
-    title: version ? m(msg`PM3code ${{ version }} is ready`) : m(msg("A PM3code update is ready")),
+    title: version
+      ? m(msg`Agent Space ${{ version }} is ready`)
+      : m(msg("An Agent Space update is ready")),
     description: m(msg("Restart to update.")),
     // It waits for the user: Later or the close button dismisses it, the sidebar keeps the update.
     timeout: 0,

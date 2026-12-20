@@ -1,6 +1,6 @@
 # Pipelines and roles
 
-A pipeline is an optional sequence of stages for a Swarm or project manager (PM). Use one when
+A pipeline is an optional sequence of stages for a Swarm. Use one when
 you want a particular process, shared artifacts or approval gates. Otherwise, one worker can own a
 change and its tests end to end. Coordinators split independent tasks and use fresh reviewers.
 The number of available accounts does not determine the team size.
@@ -48,34 +48,7 @@ A Swarm coordinator uses the `swarm` tool:
 | `roles`                                       | Every role, its tier, and the model it would get right now, plus any accounts at their limit. |
 | `add` (`name`, `brief`, `role`, ...)          | Starts workers; the role picks the model and adds the role's instructions above the brief.    |
 | `gates` (`commands`, or `pipeline` + `stage`) | Runs check commands without a worker and writes `gates.json`. Needs a full-access thread.     |
-
-## What a PM gets
-
-Project managers use pipelines too:
-
-| Tool                                                                       | What it does                                                                                                                          |
-| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `pm_worker_start({ ..., role, pipeline?, escalate?, avoid_provider_of? })` | Picks the worker's model from the role, adds the role's instructions above the brief, and says in its result which model ran and why. |
-| `pm_roles`                                                                 | Every role, its tier, and the model it would get right now, plus any accounts at their limit.                                         |
-| `pm_worker_schedule({ ..., schedule })`                                    | Same fields as `pm_worker_start`, plus when to run. Each run, the PM starts the worker.                                               |
-| `pm_pipelines({ name? })`                                                  | The pipelines, one line each; or one pipeline as a numbered checklist with its rules.                                                 |
-| `pm_run_gates`, `pm_verify_app`                                            | Run checks, or a full app verification, without a worker. Both need a full-access thread.                                             |
-
-Ask the PM to use a named pipeline to opt in. The PM passes the pipeline name and stage role
-when starting or scheduling a worker. It checks the actual verdicts and asks for approval at
-the specified stages.
-
-## Scheduled workers
-
-Ask a PM to run a worker later or on a repeat, such as "run a security audit every night at 3" or
-"retry this build when my Claude limit resets". The PM calls `pm_worker_schedule` with the worker's
-brief and role plus a schedule: once at a time, every so many minutes (at least one), daily or on
-chosen weekdays at a time, or when a webhook URL is called.
-
-Each run posts a message in the PM's thread, and the PM starts the worker then. The worker reports
-back like any other, and its role picks the model at that moment, so a run skips accounts that are
-at their limit. Schedules show in **Settings → Scheduled tasks** as "Worker: <title>", where you
-can pause or delete them; the PM can do the same.
+| `pm_verify_app`                               | Runs checks plus live route/browser/a11y verification without a worker. Needs full access.    |
 
 ## How a model is picked
 

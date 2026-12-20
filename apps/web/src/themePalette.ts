@@ -73,7 +73,6 @@ import { appAtomRegistry, subscribeAtomChanges } from "./rpc/atomRegistry";
 import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { end4ArtPending, loadEnd4ThemeArt, PM_END4_THEMES, withEnd4Art } from "./pm/end4Theme";
-import { PM_GHOSTEX_THEME } from "./pm/ghostexTheme";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
 export { EMBER_THEME, GROVE_THEME, IRIS_THEME, OCEAN_THEME, T3_CHAT_THEME, THEME_COLOR_ROLES };
@@ -539,18 +538,12 @@ function applyContextChipVariables(root: HTMLElement, colors: ThemeColors): void
 }
 
 export function isReservedThemeId(themeId: string): boolean {
-  // t3code-pm: a saved theme cannot take the built-in Ghostex id.
-  return (
-    isUpstreamReservedThemeId(themeId) ||
-    themeId === PM_GHOSTEX_THEME.id ||
-    PM_END4_THEMES.some((theme) => theme.id === themeId)
-  );
+  return isUpstreamReservedThemeId(themeId) || PM_END4_THEMES.some((theme) => theme.id === themeId);
 }
 
-// t3code-pm: end4-pC presets and Ghostex ship built in, ahead of T3's own.
+// agentspace: end4-pC presets ship built in, ahead of T3's own.
 const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = [
   ...PM_END4_THEMES,
-  PM_GHOSTEX_THEME,
   ...BUILT_IN_THEMES,
 ];
 

@@ -168,14 +168,6 @@ export function nonInterferingTracer(
   });
 }
 
-/**
- * t3code-pm: PM3code exports no relay traces from the server, web or mobile app, whatever the
- * build config, env vars, settings or policy say. Only upstream's tests set it to false.
- */
-export const PmNoRelayTracing = Context.Reference<boolean>(
-  "@t3tools/shared/relayTracing/PmNoRelayTracing",
-  { defaultValue: () => true },
-);
 function relayClock(clock: Clock.Clock) {
   let correction: { originNs: bigint; offsetNs: bigint; maxOffsetNs: bigint } | undefined;
   return {
@@ -259,7 +251,7 @@ export function layer(
     },
   });
 
-  const exporting = Layer.effect(
+  return Layer.effect(
     RelayClientTracer,
     Effect.gen(function* () {
       const clock = yield* Clock.Clock;
@@ -283,11 +275,5 @@ export function layer(
     Layer.provide(OtlpSerialization.layerJson),
     // An operator's OTEL_RESOURCE_ATTRIBUTES describe their machines for their own receiver.
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
-  );
-  // t3code-pm: the exporter is never built, so no span leaves the machine.
-  return Layer.unwrap(
-    Effect.map(PmNoRelayTracing, (off) =>
-      off ? Layer.succeed(RelayClientTracer, Option.none()) : exporting,
-    ),
   );
 }

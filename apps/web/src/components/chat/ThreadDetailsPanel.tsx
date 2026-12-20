@@ -58,8 +58,7 @@ import {
   THREAD_DETAILS_PANEL_LABEL_CLASS,
 } from "./threadDetailsPanelStyles";
 import { Menu, MenuPopup } from "../ui/menu";
-import { pmHiddenSections, PmDetailsSections, usePmThread } from "../../pm/details"; // t3code-pm:
-import { SwarmBoardSection } from "../../pm/SwarmBoard"; // t3code-pm:
+import { SwarmBoardSection } from "../../pm/SwarmBoard";
 
 interface ThreadDetailsPanelProps extends Pick<
   ComponentProps<typeof ThreadDetailsCard>,
@@ -124,7 +123,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
-  const pm = usePmThread(activeThreadRef); // t3code-pm:
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
@@ -221,7 +219,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             (visible.gitActions || (visible.changes && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
           repositories: offersGit && density !== "essential" && visible.repositories,
-          ...pmHiddenSections(pm), // t3code-pm:
         };
         const runContextProps = {
           layout: "panel",
@@ -365,9 +362,8 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           <>
             <SwarmBoardSection
               key={`${props.environmentId}:${props.threadId}`}
-              threadRef={activeThreadRef} /* t3code-pm: */
+              threadRef={activeThreadRef}
             />
-            <PmDetailsSections threadRef={activeThreadRef} /* t3code-pm: */ />
             <div className="group/details-items">
               <ThreadDetailsBlocks order={order} blocks={blocks} density={density} />
 

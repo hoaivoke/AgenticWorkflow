@@ -701,17 +701,17 @@ describe("ChatMarkdown favicon privacy", () => {
     const markdown = (url: string) => <ChatMarkdown cwd="/tmp/project" text={`[Link](${url})`} />;
     await using screen = await render(markdown("https://example.com"));
     const { container, rerender } = screen;
-    // t3code-pm: PM3code asks no favicon service, so public links show the generic icon too.
-    expect([...resolvedFaviconUrls]).toEqual([]);
-    expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(container.querySelector("a svg")).not.toBeNull();
+    const expectedExampleFaviconUrl =
+      "https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&nfrp=2&url=http%3A%2F%2Fexample.com&size=32";
+    expect([...resolvedFaviconUrls]).toEqual([expectedExampleFaviconUrl]);
+    expect(container.querySelectorAll("img")).toHaveLength(1);
     for (const url of ["http://192.168.1.10:8080", "http://localhost:3000", "http://home.arpa"]) {
       await rerender(markdown(url));
       expect(container.querySelectorAll("img")).toHaveLength(0);
     }
-    expect([...resolvedFaviconUrls]).toEqual([]);
+    expect([...resolvedFaviconUrls]).toEqual([expectedExampleFaviconUrl]);
     await rerender(markdown("https://example.com"));
-    expect(container.querySelectorAll("img")).toHaveLength(0); // t3code-pm:
+    expect(container.querySelectorAll("img")).toHaveLength(1);
     await rerender(markdown("https://github.com/pingdotgg/t3code/pull/1"));
     expect(container.querySelectorAll("img")).toHaveLength(0);
     expect(container.querySelector("a svg")).not.toBeNull();

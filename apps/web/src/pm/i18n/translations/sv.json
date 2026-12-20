@@ -7,8 +7,8 @@
   "76413f68fb14b81c": "Enskild agent",
   "df600b684e755d00": "En agent gör arbetet, utan arbetare.",
   "2568239c0df99bf4": "Swarm med en pipeline",
-  "1a3a8faaab731e8f": "Nya trådar startar som Swarm. Ändra standardläget i Inställningar, Projektledare.",
-  "1a0be0e16b7b8087": "Nya trådar startar med en enskild agent. Ändra standardläget i Inställningar, Projektledare.",
+  "d96fa36888fdeac9": "New threads start as a Swarm. Change the default in Settings, Agent Space.",
+  "98ebdcd6ee68a85a": "New threads start with a single agent. Change the default in Settings, Agent Space.",
   "40de30924fe3abea": [
     "Applies to this message. Choosing Swarm makes this thread a coordinator; edit",
     " ",
@@ -139,38 +139,11 @@
     "”"
   ],
   "c2012eda0b042861": "No skills match.",
-  "b727cc1aecf21cec": "Arbetare på andra datorer",
   "8b7932b5671192f3": "Det gick inte att spara inställningen",
   "bd96d1be6b0a3e4e": "Nya trådar",
   "67ce7f417cb81875": "Swarm: det första meddelandet gör tråden till en koordinator som gör små uppgifter själv och startar arbetaragenter när uppgiften delas upp. Enskild agent: en agent gör arbetet. Börja ett meddelande med /solo eller /swarm för att välja för en tråd.",
   "831733c3a0953dd5": "Standardläge",
-  "2e6f0e2a3aa66c14": "Projektledare",
-  "bff7f835ae98e1bc": "Lägger till projektledartrådar: de planerar arbetet i ett projekt, startar arbetartrådar och följer upp dem. Om du stänger av det döljs alla PM-vyer, verktyg och bevakare; PM-trådar visas som vanliga trådar och inget tas bort.",
-  "235737e6fb90920f": "Project Managers (Agent Space)",
-  "beaacc8d135e7907": "Handbok",
-  "33c6f7a51f38dea9": "Medföljande handbok",
-  "fa86d00283f6284a": [
-    "Version ",
-    ["version"],
-    ". Varje PM läser den när den startar, efter en komprimering och när versionen höjs."
-  ],
-  "559b9c2584333c37": "Visa",
-  "0bfce86e3aa1bbdc": "Regler som läggs till efter handboken för varje PM, en per rad. En PM:s egna stående instruktioner kommer efter dessa.",
-  "54bd3f73cb88f20a": "Tillägg till handboken",
-  "70a15b58dbfda86f": "Instruera arbetare på engelska, svara mig i korta avsnitt.",
-  "a526864186e2322c": "Spara tillägg",
-  "6851af044a6a5c29": "PM-handbok",
   "0a85b907cb9dc873": "Klar",
-  "721a8cb5e8badd58": [
-    "På. En PM kan starta arbetare på datorer du länkat under",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Miljöer"
-    },
-    ", efter dina regler och varje dators belastning och återstående användning."
-  ],
   "fd0a7c2b18ce228b": "Inte startad",
   "8e87a705b94895b2": "Körs",
   "cfc3f175863ddf0f": "Stoppad",
@@ -188,368 +161,15 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
-  "0ca7f4f8d2848259": "Det gick inte att ersätta trådarna",
-  "028fbef0658f07ba": "Det gick inte att importera trådarna",
-  "2b4fd263ff9d4ff6": "Senaste start: T3 Code hittades inte, inget lästes.",
-  "5a2ab0c84902cbd5": [
-    "Senaste start: ",
-    ["projects"],
-    " projekt tillagda, ",
-    ["settings"],
-    " inställningar uppdaterade."
-  ],
-  "8c4ae6bd76f65165": "T3 Code hittades inte på den här datorn.",
-  "3d011db39901c13b": [
-    "T3 Code (",
-    ["home"],
-    "): ",
-    ["threads"],
-    " threads in ",
-    ["projects"],
-    " projects. Agent Space: ",
-    ["pmThreads"],
-    " threads, ",
-    ["imported"],
-    " of them imported."
-  ],
-  "0e95b259c43cb22a": "Importera från T3 Code",
-  "61c7a13e9cb3eff9": "Följ T3 Code vid varje start",
-  "e5b0ca6257b342b6": "Varje start lägger till T3 Codes nya projekt och kopierar inställningarna du inte har ändrat här. Den läser en kopia, så T3 Codes egna filer ändras aldrig.",
-  "3d57efc5e941cd4b": "Trådar",
-  "77889b284750898c": "Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.",
-  "617ff6bc41be7bcf": "T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.",
-  "20ef7845b99603bb": "Importerar…",
-  "f472c6cd157d4d7a": "Importera trådar",
-  "cae1855877242c2a": "Ersätter…",
-  "95c11beafd06ce6d": "Ersätt trådar…",
-  "7cdb803aacb0babd": "Senaste import",
-  "cd6c24a732ff99b0": "Replace Agent Space's threads?",
-  "cf88fe2dbe158fdc": [
-    "Agent Space's ",
-    ["pmThreads"],
-    " threads, with their PMs, items and asks, are removed, and T3 Code's ",
-    ["threads"],
-    " threads are copied in. Projects and settings stay."
-  ],
-  "e3918795b93d392f": "A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.",
-  "744985ab3a0d1e4e": "Avbryt",
-  "3a40b49646c14c29": "Säkerhetskopiera och ersätt",
-  "df17cf2d913de7f3": [
-    "Före: ",
-    ["pmBefore"],
-    " trådar här, ",
-    ["t3"],
-    " i T3 Code. Efter: ",
-    ["pmAfter"],
-    " trådar här. Importerade ",
-    ["imported"],
-    ", borttagna ",
-    ["removed"],
-    ", överhoppade ",
-    ["skipped"],
-    "."
-  ],
-  "f1d37f71bd0486f8": [
-    "Överhoppade: ",
-    ["running"],
-    " körs i T3 Code, ",
-    ["already"],
-    " importerade tidigare, ",
-    ["noProject"],
-    " utan projekt, ",
-    ["conflicts"],
-    " misslyckades."
-  ],
-  "61eef34fb90431c1": [
-    "Backup: ",
-    ["path"],
-    ". To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space."
-  ],
-  "ef6bc7b3f1ed1ffe": "Det gick inte att skapa projektledaren",
-  "623db16f79199717": "Det gick inte att göra tråden till en PM",
-  "5423f58e7354affd": "Tråden är nu en PM",
-  "362b5b0979c65e88": "Nästa tur börjar med PM-spelboken och PM-verktygen.",
-  "faeca3ca431e5297": "Det gick inte att göra PM:en till en vanlig tråd igen",
-  "5d3ebea344f18a8d": "Det är en vanlig tråd igen",
-  "e8dfd0847bd4978f": "Dess uppgifter finns kvar. Gör den till en PM igen för att ta upp dem.",
-  "32a00bae35a5a920": "Söker efter en ny version bland PM3codes GitHub-releaser vid start och var fjärde timme. Avstängd söker den bara när du väljer Sök efter uppdateringar.",
+  "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Återställ sökning efter appuppdateringar",
   "ff1943c849139c6b": "Sök efter appuppdateringar automatiskt",
-  "a66c4d16d0fe6e27": "Det gick inte att spara uppdraget",
-  "4c7cdd3a43cfde86": "Projektledare",
-  "4fca46c7b349113b": "Redigera uppdrag och instruktioner",
-  "f864dc97df2cd369": "Uppdrag",
-  "873218f592f8558a": "Stående instruktioner",
-  "83a9f272b782c905": "En per rad.",
   "ab72d114d0d156a9": "Spara",
-  "9bea5b2c0b7d77a7": "Inget uppdrag än. PM sätter det när den känner till uppgiften.",
-  "100b1c08b889889d": [
-    [
-      "count",
-      "plural",
-      {
-        "=0": "Inga stående instruktioner",
-        "one": [["count"], " stående instruktion"],
-        "other": [["count"], " stående instruktioner"]
-      }
-    ]
-  ],
-  "ce912d35bf958a15": ["Fortsätter efter ", ["time"]],
-  "1f9cfad05401db8e": "Behöver dig",
-  "c18cc38604c1ef8e": "Blockerad",
-  "1a6e2983a9891b30": "Pågår",
-  "e327e11baceae285": "Ingen arbetar på den",
-  "fd3f2c74893dc126": "Väntar",
-  "535d75e763b140c6": "Senare",
-  "c2dc45ea0559ed0f": "Klar",
-  "671eae45e0e3b66a": "Struken",
-  "8bf6e089fb51b05d": "Arbetsuppgifter",
-  "14553b1ed5d29e15": [["count"], " öppna"],
-  "24f72c662c41ed24": "Inga arbetsuppgifter än.",
-  "67e9ccf119f75515": "ditt svar",
-  "a5a4fdb760b68cf2": "en annan uppgift",
-  "0c4f08fb95aaedb8": [["done"], " av ", ["total"], " steg"],
-  "e39efeb46532db15": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " till dig"],
-        "other": [["count"], " till dig"]
-      }
-    ]
-  ],
-  "2e56ba8fc428aa2e": "PR",
-  "c58b93a7d1fc5b54": "Issue",
-  "83e7fe6401f0176f": "Länk",
-  "5abf49ccaf378bfb": ["Väntar på ", ["target"]],
   "a64bf8a49e0b84ca": "Arbetar",
-  "ef5edd2b47698b04": "Väntar på ditt svar",
-  "6a77d9517e0a9989": "Inaktiv",
-  "5a42afbd6757501c": "Arbetare",
-  "826d0e5f70ad5ea1": ["På ", ["computer"]],
-  "f82a811eb89344c1": "Förlorad",
-  "22d90d8565e9c83b": "Inte nåbar",
-  "560f15b3edeb38cc": "Det gick inte att spara minnesanteckningen",
-  "9a7160012020a576": "Minne",
-  "b76f3a0a07d56bee": "Lägg till en minnesanteckning",
-  "73ccfb64b1106c0d": "Inga minnesanteckningar än.",
-  "e5a18acb8495ad31": "Minnesanteckning",
-  "a916dea48c3d2823": ["Redigera minnesanteckning ", ["number"]],
-  "428cb46ac1c36bc8": ["Ta bort minnesanteckning ", ["number"]],
-  "ff473a182d2eb0ab": "Det gick inte att ta bort minnesanteckningen",
-  "2677c0ea20f2f9d4": "En anteckning på en rad som PM sparar",
-  "55577e4e9a4e0694": "Ny minnesanteckning",
-  "de45b828166cca64": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ping till"],
-        "other": [["count"], " pingar till"]
-      }
-    ]
-  ],
-  "98ec0f49b8fcf92e": [["count"], " till blockerade"],
-  "d5bd566473efdf90": [["count"], " till klara"],
-  "d7fd5405856262ab": "Inkorg",
-  "c40dd083ef2241c1": "Visa färre",
-  "727f6d70d62c2762": [["count"], " arkiverade"],
-  "c9d86f68f5e2e61f": "Ångra",
-  "a9c009ddc444e832": "Stäng",
-  "0308bab3285da649": "Snoozade",
-  "60642a4ddeaa5b82": "Senaste",
-  "f975d2aec7ef8fde": ["Arkivera alla, ", ["count"]],
-  "7c552541e120810e": "Arkivera alla",
-  "cd0781ccfb5a27fc": "Arkivera alla senaste objekt",
-  "2e1415ec187100ed": "Sessionens inkorg",
-  "a92e50911a8a7a43": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "ping",
-        "other": "pingar"
-      }
-    ]
-  ],
-  "524d6a6dee7071d6": "Öppna pingar i Arbete",
-  "7c0301d8bd045f5b": "blockerade",
-  "8ad464dfc1e6d7b4": "Öppna blockerade i Arbete",
-  "c5deb8515654687f": "pågår",
-  "881ddd39347c4767": "Öppna pågående i Arbete",
-  "fd85879c71628512": "Inget pågår",
-  "a7ae92df1ef99d5c": "Visa inkorgen",
-  "778290161e99b9fa": "Fäll ihop inkorgen",
-  "e82459004a28f1e9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " sida"],
-        "other": [["count"], " sidor"]
-      }
-    ]
-  ],
-  "4f02ebcb71b1b52a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " att göra"],
-        "other": [["count"], " att göra"]
-      }
-    ]
-  ],
-  "2cb93273ea7d4422": "Arkivera alla sidor och enkla att göra",
-  "36140ad2f4f16672": "Den turen är inte längre inläst i den här chatten.",
-  "0656ceea3c38ca59": "Öppna först en tråd i ett projekt, eller välj ett med ”Ny PM i…” i kommandopaletten.",
-  "0699cc83d78e1635": "Ny PM",
-  "32350d23ab223346": ["Ny PM i ", ["project"]],
-  "8ba7f076310683ca": "Ny PM i…",
-  "ecba5df38e97ffdd": "Projekt",
-  "e5452ddd03f93744": "Gör till vanlig tråd igen",
-  "f73258e253f66924": "Gör till PM",
-  "d5c3087874b4aaba": "Det gick inte att skicka svaret",
-  "bf5181ce71943d7f": "Det gick inte att skicka svaret",
-  "ab2f698eb696e0b2": "Det gick inte att öppna sidan",
-  "a331c9d02a7647c0": "Det gick inte att avbryta snooze",
-  "fde9879c55eaf1be": "Det gick inte att snooza",
-  "2f05ed82c3a86a89": "Det gick inte att arkivera sidan",
-  "b7210f834869fb13": "Det gick inte att stänga frågan",
-  "a921e476d7dd5d76": "Det gick inte att ångra arkiveringen",
-  "1f693c9684e891ff": "Det gick inte att ångra stängningen",
-  "e0be3c29992ec944": "Det gick inte att arkivera",
-  "6a694d19f8c4deff": "nu",
-  "c25ffd31337ecd74": [["count"], " min"],
-  "1f310e50b5e99c87": [["count"], " tim"],
-  "43f6422e06efda0d": "igår",
-  "e65674325493e063": [["count"], " d"],
-  "c75e542ee79e63e3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " timme"],
-        "other": [["count"], " timmar"]
-      }
-    ]
-  ],
-  "071e61d667dc5c90": ["Snooza ”", ["title"], "”"],
-  "b83812dcaadadf38": "Avbryt snooze",
-  "be5d3bdca59eba81": "Det meddelandet är inte inläst",
-  "83c020b3b2daec26": "Visa i chatten",
-  "9880fe9e17e7fe6e": "Markera som besvarad",
-  "3da73251e71a30f9": "Arkivera",
-  "487cb8e319034ca3": "Snooza",
-  "1d6d1bc6b624d711": "Kopiera som Markdown",
-  "be7b88abe957691a": "Nämn i chattrutan",
-  "9a726dafca1759f6": "Svara",
-  "bc711b2e252eaedc": ["Svara om ", ["title"], "…"],
-  "250605074d26c6e3": "Ditt svar…",
-  "c40cfafd34538c75": "Svara…",
-  "705172f7a0f760f7": "Svara i chattrutan",
-  "2567939ebfbc10dd": "Lägg till i prompten",
-  "e72fde0355deef79": "Skicka svar",
-  "f61468b177b2655c": "Skicka svar",
-  "67e3377723770ded": "Val",
-  "00e0805f5fbcf24f": "Klar",
-  "d1f11d922ccbe09c": [["count"], " sidor från senaste turen"],
-  "b424b33516ff5cf8": [["count"], " sidor från en tidigare tur"],
-  "9fe82cc5ff72fe82": "Fäll ihop",
-  "73e8b461a9d43596": "Fäll ut",
-  "55167a6e7d6b29e9": "Arkivera alla sidor",
-  "c1e424b1544bf550": "Detaljer",
-  "93a52d6802cd4bf1": "Öppna sidan",
-  "8396730fdefc3030": ["tillbaka om ", ["age"]],
   "3d7bbc303ccd2dd1": "Fler åtgärder",
-  "b8d6c5f25ccf4847": "Redigera uppdrag",
-  "72e7f31b5ee4f668": "PM får varje ändring som ett meddelande, så den känner till den i nästa omgång.",
-  "b82b9789bf337ac6": "Kommer inte framåt",
-  "5ba04d135ad1b38c": "No progress for a while, even after Agent Space nudged it",
-  "c240ecc4af0eb7f8": "Det gick inte att skicka dina svar",
-  "66a4fff23cfdaf42": "Dina svar skickades inte.",
-  "62f14f894ce8f1dd": "Livesida",
-  "cbc8c349c33c0b8b": "Mer",
-  "64b067387d0c1fc2": "Exportera sidan",
-  "7160327ea6c0726c": "Öppna i webbläsaren",
-  "acb2dde56f6e0bf1": "Dölj",
-  "10da7d087cc8511f": "Stäng",
-  "bcc3eab18ddfbb0b": "Läser in sidan…",
-  "59b4bb772118a6c8": "Android-APK",
-  "8ae630fad7cc408e": "Agent Space Android app (APK) on GitHub Releases",
   "4a0416afb15c416c": "swarm enskild agent solo koordinator arbetare ny tråd standardläge",
-  "7d5bf74631c2c1ec": "pm projektledare koordinator arbetare stäng av slå på",
-  "391350b3c69e4643": "pm projektledare handbok regler varje pm",
-  "0268ee43aaafc404": "t3 code importera trådar ersätt projekt inställningar följ start",
-  "8085925ed75beeae": "pm3code skrivbord app ny version release github automatisk uppdatering av",
-  "52b65ad35167142b": "Projektledare: Ny",
-  "5e81b3d594c754d8": "Projektledare: Fokusera inkorgen",
-  "460ed4c44cabf74f": "PM",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " uppgift"],
-        "other": [["count"], " uppgifter"]
-      }
-    ]
-  ],
-  "d6cf70809522e27c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fråga"],
-        "other": [["count"], " frågor"]
-      }
-    ]
-  ],
-  "46a2d073f3013cb7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " arbetare"],
-        "other": [["count"], " arbetare"]
-      }
-    ]
-  ],
-  "da9a749bd04f38a5": "Blockerad",
-  "31508b4728bd6abe": "Behöver dig",
-  "e403c0f9727a637a": [["count"], " körs"],
-  "d2d7cc8efe682022": [
-    [
-      "items",
-      "plural",
-      {
-        "one": [["items"], " öppen arbetsuppgift"],
-        "other": [["items"], " öppna arbetsuppgifter"]
-      }
-    ],
-    " · ",
-    [
-      "asks",
-      "plural",
-      {
-        "one": [["asks"], " fråga"],
-        "other": [["asks"], " frågor"]
-      }
-    ],
-    " · ",
-    [
-      "workers",
-      "plural",
-      {
-        "one": [["workers"], " arbetare"],
-        "other": [["workers"], " arbetare"]
-      }
-    ],
-    " (",
-    ["running"],
-    " körs)"
-  ],
+  "17a1bb6b9a555660": "agent space desktop app new version release github auto update off",
+  "a236d3e63d42aa76": "Agent Space",
   "73408ae11cb46216": [
     [
       "count",
@@ -560,7 +180,6 @@
       }
     ]
   ],
-  "5de720afc900ade9": "Väntar",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "Inmatning",
   "1381f649a54865d2": "Name",
@@ -569,26 +188,10 @@
   "58b6377aad1855b2": "Ask an agent to improve it",
   "f1c2b5efcc7cc7e7": "Unsaved changes",
   "97585565390197f6": "Discard",
-  "031c049071f40f98": "Redigera uppdrag…",
-  "304d3527f4241bf2": "Fäst PM",
-  "9281033c407fcf57": "Lossa PM",
-  "cb59e3b3c36771e4": "Byt namn på PM",
-  "be37c199ea34d4ae": "Arkivera PM",
-  "3414fd360e1fe94a": "Ta bort PM…",
-  "cf2ee8770116d10a": "Klar",
-  "7862254677453979": "Väntar på ett svar",
-  "8701a63acf2dba07": "Tyst i 8 min",
-  "c985644c3dee788c": "Stoppades mitt i omgången",
-  "2a92fb005e97f80d": "Inaktiv trots kvarstående arbete",
-  "231cab1abe5f7c3b": "Omstartad",
-  "4324b75308ab5ce0": ["Rapport från ”", ["worker"], "”"],
-  "db682b79be90f671": ["Arkiverad · ", ["title"]],
-  "5fc6b908355b3b10": ["Svar · ", ["title"]],
-  "ea9f6341ba4dddf2": "Projektledaren fick veta det.",
   "d37284be709c98cf": "Det gick inte att installera uppdateringen",
   "922783a6b2755f58": "Installationen misslyckades.",
-  "17349e0b6f8ac56e": ["PM3code ", ["version"], " är klar"],
-  "483ac04a5ab75571": "En PM3code-uppdatering är klar",
+  "b9fe4ab6fe750a38": ["Agent Space ", ["version"], " is ready"],
+  "c2f578dacc06b499": "An Agent Space update is ready",
   "93c20a60dd5c5d35": "Starta om för att uppdatera.",
   "9f7e11e10f43ec0f": "Starta om",
   "3921cceee05d5540": "Nyheter",

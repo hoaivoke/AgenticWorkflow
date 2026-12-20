@@ -31,7 +31,6 @@ import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
 } from "../settings/appearance/AppearancePreferencesProvider";
-import { usePmOpenNewSheet } from "../../pm/header"; // t3code-pm:
 
 export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidHomeFabLayout>) {
   const floatingTabsEnabled = useAndroidFloatingTabs();
@@ -52,7 +51,6 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
   const workspace = useWorkspaceTabControls();
   const keyboardVisible = useSoftKeyboardShowing();
   const scrollState = useRef({ anchor: 0, expanded: true });
-  const openNewPm = usePmOpenNewSheet(); // t3code-pm:
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const next = updateFabScroll(
@@ -122,7 +120,6 @@ export function AndroidHomeFabLayout(props: ComponentProps<typeof SharedAndroidH
           size={size}
           expanded={floatingTabsEnabled ? false : expanded}
           onPress={props.onStartNewTask}
-          onLongPress={openNewPm} // t3code-pm:
           className="absolute"
           style={
             floatingTabsEnabled

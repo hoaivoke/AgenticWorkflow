@@ -163,8 +163,6 @@ import {
 import { useScaledTextRole } from "../settings/appearance/useScaledTextRole";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
 import { pullRequestStatus } from "../pull-requests/pullRequestStatus";
-import { PmRowBadge, PmRowCounts, usePmRowMenu } from "../../pm/row"; // t3code-pm:
-import { usePmSummary } from "../../pm/state"; // t3code-pm:
 import {
   resolveSidebarRowLines,
   type SidebarRowLayout,
@@ -1758,8 +1756,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     ],
     [canMarkUnread, gt, m, props.titleRegenerationSupported, isRegeneratingTitle],
   );
-  const pmMenu = usePmRowMenu(thread); // t3code-pm:
-  const isPm = usePmSummary(thread.environmentId, thread.id) !== null; // t3code-pm:
   const menuActions = useMemo<MenuAction[]>(() => {
     const localized = (action: UnresolvedMenuAction): MenuAction => ({
       ...action,
@@ -1835,7 +1831,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     const copyActions: MenuAction[] = [
       { id: "copy-thread", title: gt`Copy thread`, image: "text.bubble" },
       { id: "copy-thread-id", title: gt`Copy thread ID`, image: "doc.on.doc" },
-      ...pmMenu.actions, // t3code-pm:
     ];
     const archiveAction = localized(LEGACY_MENU_ACTIONS[0]!);
     const shared = {
@@ -1928,11 +1923,9 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     m,
     swipeActions.secondary,
     thread.branch,
-    pmMenu, // t3code-pm:
   ]);
   const handleMenuAction = useCallback(
     ({ nativeEvent }: { readonly nativeEvent: { readonly event: string } }) => {
-      if (pmMenu.handle(nativeEvent.event)) return; // t3code-pm:
       if (nativeEvent.event === "select") {
         onStartMultiSelect?.(thread);
         return;
@@ -2044,7 +2037,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
-      pmMenu, // t3code-pm:
     ],
   );
   const defaultAction = useMemo(() => {
@@ -2220,7 +2212,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   };
   const showsError =
     (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
-  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure || isPm); // t3code-pm: isPm
+  const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
   ) : showsWoke ? (
@@ -2290,73 +2282,61 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   ) : null;
 
   const cardContent = (
-    <>
-      <ThreadRowLines
-        content={rowItemContent}
-        layout={props.outline?.differences.layout ?? rowLayout}
-        projectIconReplacement={replacesProjectIcon ? selectionCheckbox : undefined}
-        error={
-          showsError
-            ? {
-                text: thread.runtime?.lastError ?? "",
-                className: selected
-                  ? selectedThreadRowColors.mutedForegroundClassName
-                  : status === "limited"
-                    ? "text-warning-foreground"
-                    : "text-danger-foreground",
-              }
-            : null
-        }
-        topTrailing={
-          hasTopTrailing ? (
-            <>
-              {/* t3code-pm: */}
-              <PmRowBadge thread={thread} />
-              {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
-              {pinnedRow ? (
-                <SymbolView
-                  name="pin"
-                  size={11}
-                  tintColorClassName={
-                    selected
-                      ? selectedThreadRowColors.mutedIconTintClassName
-                      : rowAppearance.mutedIconTintClassName
-                  }
-                  type="monochrome"
-                />
-              ) : null}
-              {hostPressure ? (
-                <ThreadHostPressureIcon
-                  note={hostPressure}
-                  tintColorClassName={
-                    selected
-                      ? selectedThreadRowColors.iconTintClassName
-                      : "accent-warning-foreground"
-                  }
-                />
-              ) : null}
-            </>
-          ) : undefined
-        }
-        status={statusNode}
-        belowTitle={
-          props.searchMatch ? (
-            <ThreadSearchMatchExcerpt
-              sidebar={sidebarPane}
-              match={props.searchMatch}
-              query={props.searchQuery ?? ""}
-              selected={selected}
-            />
-          ) : null
-        }
-      />
-      {/* t3code-pm: */}
-      <PmRowCounts
-        thread={thread}
-        inset={threadRowTitleTextInset(rowItemContent, rowLayout)}
-        onSelectThread={onSelectThread}
-      />
-    </>
+    <ThreadRowLines
+      content={rowItemContent}
+      layout={props.outline?.differences.layout ?? rowLayout}
+      projectIconReplacement={replacesProjectIcon ? selectionCheckbox : undefined}
+      error={
+        showsError
+          ? {
+              text: thread.runtime?.lastError ?? "",
+              className: selected
+                ? selectedThreadRowColors.mutedForegroundClassName
+                : status === "limited"
+                  ? "text-warning-foreground"
+                  : "text-danger-foreground",
+            }
+          : null
+      }
+      topTrailing={
+        hasTopTrailing ? (
+          <>
+            {props.hasQueuedMessages ? <QueuedMessageIcon selected={selected} /> : null}
+            {pinnedRow ? (
+              <SymbolView
+                name="pin"
+                size={11}
+                tintColorClassName={
+                  selected
+                    ? selectedThreadRowColors.mutedIconTintClassName
+                    : rowAppearance.mutedIconTintClassName
+                }
+                type="monochrome"
+              />
+            ) : null}
+            {hostPressure ? (
+              <ThreadHostPressureIcon
+                note={hostPressure}
+                tintColorClassName={
+                  selected ? selectedThreadRowColors.iconTintClassName : "accent-warning-foreground"
+                }
+              />
+            ) : null}
+          </>
+        ) : undefined
+      }
+      status={statusNode}
+      belowTitle={
+        props.searchMatch ? (
+          <ThreadSearchMatchExcerpt
+            sidebar={sidebarPane}
+            match={props.searchMatch}
+            query={props.searchQuery ?? ""}
+            selected={selected}
+          />
+        ) : null
+      }
+    />
   );
 
   // Keep one View around ThreadRowLines so sync/busy opacity changes do not remount its subtree mid-tap.
@@ -3027,20 +3007,6 @@ const isTextItem = (token: SidebarRowToken) =>
 const VISIBLE_ROW_LINES = ["top", "middle", "bottom"] as const;
 
 /** The lines of a thread card, laid out as `layout` says. */
-// Lines under the title start where the title text does.
-function threadRowTitleTextInset(content: ThreadRowItemContent, layout: SidebarRowLayout): number {
-  const titleLine =
-    VISIBLE_ROW_LINES.find((line) => layout[line].some((token) => token.id === "title")) ?? "top";
-  return layout[titleLine]
-    .slice(
-      0,
-      layout[titleLine].findIndex((token) => token.id === "title"),
-    )
-    .some((token) => token.id === "projectIcon" && content.project)
-    ? content.metrics.projectIconSize + 8
-    : 0;
-}
-
 export function ThreadRowLines(props: {
   readonly content: ThreadRowItemContent;
   readonly layout: SidebarRowLayout;
@@ -3097,7 +3063,15 @@ export function ThreadRowLines(props: {
   );
   const trailing = slotTime ? itemNode(slotTime) : timeShown ? null : status;
   const showsTopTrailing = trailing !== null || Boolean(props.topTrailing);
-  const titleTextInset = threadRowTitleTextInset(content, layout);
+  // Lines under the title start where the title text does.
+  const titleTextInset = layout[titleLine]
+    .slice(
+      0,
+      layout[titleLine].findIndex((token) => token.id === "title"),
+    )
+    .some((token) => token.id === "projectIcon" && content.project)
+    ? metrics.projectIconSize + 8
+    : 0;
   const renderItems = (tokens: ReadonlyArray<SidebarRowToken>, onTitleLine: boolean) =>
     tokens.map((token) => {
       const node = itemNode(token);

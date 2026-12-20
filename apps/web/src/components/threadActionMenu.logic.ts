@@ -3,7 +3,6 @@ import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled"
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
-import * as PmMenu from "../pm/threadMenu.logic"; // t3code-pm:
 
 export type ThreadActionMenuId =
   | "find"
@@ -36,8 +35,7 @@ export type ThreadActionMenuId =
   | "copy-thread"
   | "copy-thread-id"
   | "archive"
-  | "delete"
-  | PmMenu.PmThreadActionMenuId; // t3code-pm:
+  | "delete";
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";
@@ -142,7 +140,6 @@ export interface ThreadActionMenuState {
   readonly canMoveWorkspace?: boolean;
   /** A No project thread with its own folder, on a server that can promote it. */
   readonly canTurnIntoProject?: boolean;
-  readonly pm?: PmMenu.PmThreadMenuState; // t3code-pm:
   /** Only for the open thread's menu: elsewhere these shortcuts would act on another thread. */
   readonly shortcutLabel?: (command: KeybindingCommand) => string | null;
 }
@@ -540,7 +537,7 @@ export function buildThreadActionMenuItems(
   state: ThreadActionMenuState,
   resolve: MessageResolver = mSource,
 ): ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> {
-  const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = PmMenu.pmRelabel(state.pm, [
+  const menuItems: ReadonlyArray<ContextMenuItem<ThreadActionMenuId>> = [
     // The way back leads a popped-out thread's menu.
     ...(state.canPopout && state.isPoppedOut
       ? [
@@ -652,7 +649,6 @@ export function buildThreadActionMenuItems(
           },
         ]
       : []),
-    ...PmMenu.pmThreadMenuItems(state.pm, resolve), // t3code-pm:
     ...(state.canTurnIntoProject
       ? [
           {
@@ -710,7 +706,7 @@ export function buildThreadActionMenuItems(
       destructive: true,
       icon: "trash",
     },
-  ]); // t3code-pm:
+  ];
   const items = withShortcutDetails(menuItems, state.shortcutLabel);
   return state.canOperate ? items : lockForReadOnly(items, state.canTriage === true);
 }

@@ -88,9 +88,7 @@ import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
 import { ThemeToolkit } from "./toolkits/theme/tools.ts";
 import * as ThemeHandlers from "./toolkits/theme/handlers.ts";
-import { PmToolkit } from "../pm/PmMcpTools.ts"; // t3code-pm:
-import * as PmMcpHandlers from "../pm/PmMcpHandlers.ts"; // t3code-pm:
-import * as PmLayer from "../pm/PmLayer.ts"; // t3code-pm:
+import * as PmLayer from "../pm/PmLayer.ts";
 import { SwarmToolkit } from "../swarm/SwarmMcpTools.ts";
 import * as SwarmMcpHandlers from "../swarm/SwarmMcpHandlers.ts";
 import { HomeWidgetToolkit } from "./toolkits/homeWidgets/tools.ts";
@@ -2047,23 +2045,12 @@ export const layerMilestoneEvents = Layer.effectDiscard(
   Layer.provide(layerWebhookTransport),
 );
 
-// t3code-pm: PM tools sit outside layerTools, so its context budget stays upstream's.
-const layerPmToolkit = toolkitRegistration(PmToolkit, PmMcpHandlers.layer).pipe(
-  Layer.provide(Layer.merge(PmLayer.layer, PmLayer.layerRemote)),
-  // pipelines: pm_worker_schedule reuses schedule_task's checks; the same layer object is shared.
-  Layer.provide(OrchestratorMcpService.layer),
-);
-
 const layerSwarmToolkit = toolkitRegistration(SwarmToolkit, SwarmMcpHandlers.layer).pipe(
   Layer.provide(PmLayer.layer),
 );
 
 export const layer = layerMcpTransport(
-  Layer.mergeAll(
-    layerTools,
-    layerToolSearch,
-    layerMilestoneEvents,
-    layerPmToolkit, // t3code-pm:
-    layerSwarmToolkit, // t3code-pm:
-  ).pipe(Layer.provide(ToolFailures.layer)),
+  Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents, layerSwarmToolkit).pipe(
+    Layer.provide(ToolFailures.layer),
+  ),
 );

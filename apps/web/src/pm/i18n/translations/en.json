@@ -7,8 +7,8 @@
   "76413f68fb14b81c": "Single agent",
   "df600b684e755d00": "One agent does the work, with no workers.",
   "2568239c0df99bf4": "Swarm with a pipeline",
-  "1a3a8faaab731e8f": "New threads start as a Swarm. Change the default in Settings, Project managers.",
-  "1a0be0e16b7b8087": "New threads start with a single agent. Change the default in Settings, Project managers.",
+  "d96fa36888fdeac9": "New threads start as a Swarm. Change the default in Settings, Agent Space.",
+  "98ebdcd6ee68a85a": "New threads start with a single agent. Change the default in Settings, Agent Space.",
   "40de30924fe3abea": [
     "Applies to this message. Choosing Swarm makes this thread a coordinator; edit",
     " ",
@@ -139,38 +139,11 @@
     "”"
   ],
   "c2012eda0b042861": "No skills match.",
-  "b727cc1aecf21cec": "Workers on other computers",
   "8b7932b5671192f3": "Could not save the setting",
   "bd96d1be6b0a3e4e": "New threads",
   "67ce7f417cb81875": "Swarm: the first message makes the thread a coordinator that does small work itself and starts worker agents when the task splits. Single agent: one agent does the work. Start a message with /solo or /swarm to choose for one thread.",
   "831733c3a0953dd5": "Default mode",
-  "2e6f0e2a3aa66c14": "Project managers",
-  "bff7f835ae98e1bc": "Adds Project Manager threads: they plan work in a project, start worker threads and follow them. Turning it off hides every PM view, tool and watcher; PM threads show as normal threads, and nothing is deleted.",
-  "235737e6fb90920f": "Project Managers (Agent Space)",
-  "beaacc8d135e7907": "Playbook",
-  "33c6f7a51f38dea9": "Shipped playbook",
-  "fa86d00283f6284a": [
-    "Version ",
-    ["version"],
-    ". Every PM reads it when it starts, after a compaction, and when the version goes up."
-  ],
-  "559b9c2584333c37": "View",
-  "0bfce86e3aa1bbdc": "Rules added after the playbook for every PM, one per line. A PM's own standing instructions come after these.",
-  "54bd3f73cb88f20a": "Playbook overrides",
-  "70a15b58dbfda86f": "Brief workers in English, reply to me in short sections.",
-  "a526864186e2322c": "Save overrides",
-  "6851af044a6a5c29": "PM playbook",
   "0a85b907cb9dc873": "Done",
-  "721a8cb5e8badd58": [
-    "On. A PM can start workers on computers you linked in",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Environments"
-    },
-    ", by your rules and by each computer's load and usage left."
-  ],
   "fd0a7c2b18ce228b": "Not started",
   "8e87a705b94895b2": "Running",
   "cfc3f175863ddf0f": "Stopped",
@@ -188,368 +161,15 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
-  "0ca7f4f8d2848259": "Could not replace the threads",
-  "028fbef0658f07ba": "Could not import the threads",
-  "2b4fd263ff9d4ff6": "Last launch: T3 Code was not found, nothing was read.",
-  "5a2ab0c84902cbd5": [
-    "Last launch: ",
-    ["projects"],
-    " projects added, ",
-    ["settings"],
-    " settings updated."
-  ],
-  "8c4ae6bd76f65165": "T3 Code was not found on this computer.",
-  "3d011db39901c13b": [
-    "T3 Code (",
-    ["home"],
-    "): ",
-    ["threads"],
-    " threads in ",
-    ["projects"],
-    " projects. Agent Space: ",
-    ["pmThreads"],
-    " threads, ",
-    ["imported"],
-    " of them imported."
-  ],
-  "0e95b259c43cb22a": "Import from T3 Code",
-  "61c7a13e9cb3eff9": "Follow T3 Code on each launch",
-  "e5b0ca6257b342b6": "Each launch adds T3 Code's new projects and copies the settings you have not changed here. It reads a copy, so T3 Code's own files are never changed.",
-  "3d57efc5e941cd4b": "Threads",
-  "77889b284750898c": "Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.",
-  "617ff6bc41be7bcf": "T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.",
-  "20ef7845b99603bb": "Importing…",
-  "f472c6cd157d4d7a": "Import threads",
-  "cae1855877242c2a": "Replacing…",
-  "95c11beafd06ce6d": "Replace threads…",
-  "7cdb803aacb0babd": "Last import",
-  "cd6c24a732ff99b0": "Replace Agent Space's threads?",
-  "cf88fe2dbe158fdc": [
-    "Agent Space's ",
-    ["pmThreads"],
-    " threads, with their PMs, items and asks, are removed, and T3 Code's ",
-    ["threads"],
-    " threads are copied in. Projects and settings stay."
-  ],
-  "e3918795b93d392f": "A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.",
-  "744985ab3a0d1e4e": "Cancel",
-  "3a40b49646c14c29": "Back up and replace",
-  "df17cf2d913de7f3": [
-    "Before: ",
-    ["pmBefore"],
-    " threads here, ",
-    ["t3"],
-    " in T3 Code. After: ",
-    ["pmAfter"],
-    " threads here. Imported ",
-    ["imported"],
-    ", removed ",
-    ["removed"],
-    ", skipped ",
-    ["skipped"],
-    "."
-  ],
-  "f1d37f71bd0486f8": [
-    "Skipped: ",
-    ["running"],
-    " running in T3 Code, ",
-    ["already"],
-    " imported before, ",
-    ["noProject"],
-    " without a project, ",
-    ["conflicts"],
-    " that failed."
-  ],
-  "61eef34fb90431c1": [
-    "Backup: ",
-    ["path"],
-    ". To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space."
-  ],
-  "ef6bc7b3f1ed1ffe": "Could not create the project manager",
-  "623db16f79199717": "Could not make this thread a PM",
-  "5423f58e7354affd": "This thread is now a PM",
-  "362b5b0979c65e88": "Its next turn starts with the PM playbook and tools.",
-  "faeca3ca431e5297": "Could not turn this PM back into a normal thread",
-  "5d3ebea344f18a8d": "This is a normal thread again",
-  "e8dfd0847bd4978f": "Its items are kept. Make it a PM again to pick them back up.",
-  "32a00bae35a5a920": "Check PM3code's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
+  "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Reset app update checks to default",
   "ff1943c849139c6b": "Check for app updates automatically",
-  "a66c4d16d0fe6e27": "Could not save the mission",
-  "4c7cdd3a43cfde86": "Project manager",
-  "4fca46c7b349113b": "Edit mission and instructions",
-  "f864dc97df2cd369": "Mission",
-  "873218f592f8558a": "Standing instructions",
-  "83a9f272b782c905": "One per line.",
   "ab72d114d0d156a9": "Save",
-  "9bea5b2c0b7d77a7": "No mission yet. The PM sets it once it knows the brief.",
-  "100b1c08b889889d": [
-    [
-      "count",
-      "plural",
-      {
-        "=0": "No standing instructions",
-        "one": [["count"], " standing instruction"],
-        "other": [["count"], " standing instructions"]
-      }
-    ]
-  ],
-  "ce912d35bf958a15": ["Resumes after ", ["time"]],
-  "1f9cfad05401db8e": "Needs you",
-  "c18cc38604c1ef8e": "Blocked",
-  "1a6e2983a9891b30": "In progress",
-  "e327e11baceae285": "Not being worked on",
-  "fd3f2c74893dc126": "Waiting",
-  "535d75e763b140c6": "Later",
-  "c2dc45ea0559ed0f": "Done",
-  "671eae45e0e3b66a": "Dropped",
-  "8bf6e089fb51b05d": "Work items",
-  "14553b1ed5d29e15": [["count"], " open"],
-  "24f72c662c41ed24": "No work items yet.",
-  "67e9ccf119f75515": "your answer",
-  "a5a4fdb760b68cf2": "another item",
-  "0c4f08fb95aaedb8": [["done"], " of ", ["total"], " steps"],
-  "e39efeb46532db15": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " for you"],
-        "other": [["count"], " for you"]
-      }
-    ]
-  ],
-  "2e56ba8fc428aa2e": "PR",
-  "c58b93a7d1fc5b54": "Issue",
-  "83e7fe6401f0176f": "Link",
-  "5abf49ccaf378bfb": ["Waiting on ", ["target"]],
   "a64bf8a49e0b84ca": "Working",
-  "ef5edd2b47698b04": "Waiting for your answer",
-  "6a77d9517e0a9989": "Idle",
-  "5a42afbd6757501c": "Workers",
-  "826d0e5f70ad5ea1": ["On ", ["computer"]],
-  "f82a811eb89344c1": "Lost",
-  "22d90d8565e9c83b": "Unreachable",
-  "560f15b3edeb38cc": "Could not save the memory note",
-  "9a7160012020a576": "Memory",
-  "b76f3a0a07d56bee": "Add a memory note",
-  "73ccfb64b1106c0d": "No memory notes yet.",
-  "e5a18acb8495ad31": "Memory note",
-  "a916dea48c3d2823": ["Edit memory note ", ["number"]],
-  "428cb46ac1c36bc8": ["Delete memory note ", ["number"]],
-  "ff473a182d2eb0ab": "Could not delete the memory note",
-  "2677c0ea20f2f9d4": "A one-line note the PM keeps",
-  "55577e4e9a4e0694": "New memory note",
-  "de45b828166cca64": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " more ping"],
-        "other": [["count"], " more pings"]
-      }
-    ]
-  ],
-  "98ec0f49b8fcf92e": [["count"], " more blocked"],
-  "d5bd566473efdf90": [["count"], " more done"],
-  "d7fd5405856262ab": "Inbox",
-  "c40dd083ef2241c1": "Show fewer",
-  "727f6d70d62c2762": ["Archived ", ["count"]],
-  "c9d86f68f5e2e61f": "Undo",
-  "a9c009ddc444e832": "Dismiss",
-  "0308bab3285da649": "Snoozed",
-  "60642a4ddeaa5b82": "Recent",
-  "f975d2aec7ef8fde": ["Archive all, ", ["count"]],
-  "7c552541e120810e": "Archive all",
-  "cd0781ccfb5a27fc": "Archive all recent items",
-  "2e1415ec187100ed": "Session Inbox",
-  "a92e50911a8a7a43": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "ping",
-        "other": "pings"
-      }
-    ]
-  ],
-  "524d6a6dee7071d6": "Open Pings in Work",
-  "7c0301d8bd045f5b": "blocked",
-  "8ad464dfc1e6d7b4": "Open Blocked in Work",
-  "c5deb8515654687f": "in progress",
-  "881ddd39347c4767": "Open In progress in Work",
-  "fd85879c71628512": "Nothing in progress",
-  "a7ae92df1ef99d5c": "Show the Inbox",
-  "778290161e99b9fa": "Fold the Inbox",
-  "e82459004a28f1e9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " page"],
-        "other": [["count"], " pages"]
-      }
-    ]
-  ],
-  "4f02ebcb71b1b52a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " to-do"],
-        "other": [["count"], " to-dos"]
-      }
-    ]
-  ],
-  "2cb93273ea7d4422": "Archive all pages and plain to-dos",
-  "36140ad2f4f16672": "That turn isn't loaded in this chat any more.",
-  "0656ceea3c38ca59": "Open a thread in a project first, or pick one with New PM in… in the command palette.",
-  "0699cc83d78e1635": "New PM",
-  "32350d23ab223346": ["New PM in ", ["project"]],
-  "8ba7f076310683ca": "New PM in…",
-  "ecba5df38e97ffdd": "Projects",
-  "e5452ddd03f93744": "Turn back into a normal thread",
-  "f73258e253f66924": "Make this a PM",
-  "d5c3087874b4aaba": "Could not send the answer",
-  "bf5181ce71943d7f": "Could not send the reply",
-  "ab2f698eb696e0b2": "Could not open the page",
-  "a331c9d02a7647c0": "Could not unsnooze",
-  "fde9879c55eaf1be": "Could not snooze",
-  "2f05ed82c3a86a89": "Could not archive the page",
-  "b7210f834869fb13": "Could not dismiss the question",
-  "a921e476d7dd5d76": "Could not undo the archive",
-  "1f693c9684e891ff": "Could not undo the dismiss",
-  "e0be3c29992ec944": "Could not archive",
-  "6a694d19f8c4deff": "now",
-  "c25ffd31337ecd74": [["count"], "m"],
-  "1f310e50b5e99c87": [["count"], "h"],
-  "43f6422e06efda0d": "yesterday",
-  "e65674325493e063": [["count"], "d"],
-  "c75e542ee79e63e3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " hour"],
-        "other": [["count"], " hours"]
-      }
-    ]
-  ],
-  "071e61d667dc5c90": ["Snooze \"", ["title"], "\""],
-  "b83812dcaadadf38": "Unsnooze",
-  "be5d3bdca59eba81": "That message is not loaded",
-  "83c020b3b2daec26": "Show in chat",
-  "9880fe9e17e7fe6e": "Mark answered",
-  "3da73251e71a30f9": "Archive",
-  "487cb8e319034ca3": "Snooze",
-  "1d6d1bc6b624d711": "Copy as Markdown",
-  "be7b88abe957691a": "Mention in chat box",
-  "9a726dafca1759f6": "Reply",
-  "bc711b2e252eaedc": ["Reply about ", ["title"], "…"],
-  "250605074d26c6e3": "Your answer…",
-  "c40cfafd34538c75": "Reply…",
-  "705172f7a0f760f7": "Reply in chat box",
-  "2567939ebfbc10dd": "Add to prompt",
-  "e72fde0355deef79": "Send answer",
-  "f61468b177b2655c": "Send reply",
-  "67e3377723770ded": "Choices",
-  "00e0805f5fbcf24f": "Done",
-  "d1f11d922ccbe09c": [["count"], " pages from last turn"],
-  "b424b33516ff5cf8": [["count"], " pages from an earlier turn"],
-  "9fe82cc5ff72fe82": "Collapse",
-  "73e8b461a9d43596": "Expand",
-  "55167a6e7d6b29e9": "Archive all pages",
-  "c1e424b1544bf550": "Details",
-  "93a52d6802cd4bf1": "Open page",
-  "8396730fdefc3030": ["back in ", ["age"]],
   "3d7bbc303ccd2dd1": "More actions",
-  "b8d6c5f25ccf4847": "Edit mission",
-  "72e7f31b5ee4f668": "The PM gets each change as a message, so its next turn knows.",
-  "b82b9789bf337ac6": "Not moving",
-  "5ba04d135ad1b38c": "No progress for a while, even after Agent Space nudged it",
-  "c240ecc4af0eb7f8": "Could not send your answers",
-  "66a4fff23cfdaf42": "Your answers were not sent.",
-  "62f14f894ce8f1dd": "Live page",
-  "cbc8c349c33c0b8b": "More",
-  "64b067387d0c1fc2": "Export page",
-  "7160327ea6c0726c": "Open in browser",
-  "acb2dde56f6e0bf1": "Hide",
-  "10da7d087cc8511f": "Close",
-  "bcc3eab18ddfbb0b": "Loading the page…",
-  "59b4bb772118a6c8": "Android APK",
-  "8ae630fad7cc408e": "Agent Space Android app (APK) on GitHub Releases",
   "4a0416afb15c416c": "swarm single agent solo coordinator workers new thread default mode",
-  "7d5bf74631c2c1ec": "pm project manager coordinator workers turn off on",
-  "391350b3c69e4643": "pm project manager playbook rules every pm",
-  "0268ee43aaafc404": "t3 code import threads replace projects settings follow launch",
-  "8085925ed75beeae": "pm3code desktop app new version release github auto update off",
-  "52b65ad35167142b": "Project Manager: New",
-  "5e81b3d594c754d8": "Project Manager: Focus Inbox",
-  "460ed4c44cabf74f": "PM",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " item"],
-        "other": [["count"], " items"]
-      }
-    ]
-  ],
-  "d6cf70809522e27c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ask"],
-        "other": [["count"], " asks"]
-      }
-    ]
-  ],
-  "46a2d073f3013cb7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " worker"],
-        "other": [["count"], " workers"]
-      }
-    ]
-  ],
-  "da9a749bd04f38a5": "Blocked",
-  "31508b4728bd6abe": "Needs you",
-  "e403c0f9727a637a": [["count"], " running"],
-  "d2d7cc8efe682022": [
-    [
-      "items",
-      "plural",
-      {
-        "one": [["items"], " open work item"],
-        "other": [["items"], " open work items"]
-      }
-    ],
-    " · ",
-    [
-      "asks",
-      "plural",
-      {
-        "one": [["asks"], " ask"],
-        "other": [["asks"], " asks"]
-      }
-    ],
-    " · ",
-    [
-      "workers",
-      "plural",
-      {
-        "one": [["workers"], " worker"],
-        "other": [["workers"], " workers"]
-      }
-    ],
-    " (",
-    ["running"],
-    " running)"
-  ],
+  "17a1bb6b9a555660": "agent space desktop app new version release github auto update off",
+  "a236d3e63d42aa76": "Agent Space",
   "73408ae11cb46216": [
     [
       "count",
@@ -560,7 +180,6 @@
       }
     ]
   ],
-  "5de720afc900ade9": "Waiting",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "Input",
   "1381f649a54865d2": "Name",
@@ -569,26 +188,10 @@
   "58b6377aad1855b2": "Ask an agent to improve it",
   "f1c2b5efcc7cc7e7": "Unsaved changes",
   "97585565390197f6": "Discard",
-  "031c049071f40f98": "Edit mission…",
-  "304d3527f4241bf2": "Pin PM",
-  "9281033c407fcf57": "Unpin PM",
-  "cb59e3b3c36771e4": "Rename PM",
-  "be37c199ea34d4ae": "Archive PM",
-  "3414fd360e1fe94a": "Delete PM…",
-  "cf2ee8770116d10a": "Finished",
-  "7862254677453979": "Waiting for an answer",
-  "8701a63acf2dba07": "Quiet for 8 min",
-  "c985644c3dee788c": "Stopped mid-turn",
-  "2a92fb005e97f80d": "Idle while owing work",
-  "231cab1abe5f7c3b": "Restarted",
-  "4324b75308ab5ce0": ["Report from \"", ["worker"], "\""],
-  "db682b79be90f671": ["Archived · ", ["title"]],
-  "5fc6b908355b3b10": ["Answers · ", ["title"]],
-  "ea9f6341ba4dddf2": "The project manager was told.",
   "d37284be709c98cf": "Could not install update",
   "922783a6b2755f58": "Install failed.",
-  "17349e0b6f8ac56e": ["PM3code ", ["version"], " is ready"],
-  "483ac04a5ab75571": "A PM3code update is ready",
+  "b9fe4ab6fe750a38": ["Agent Space ", ["version"], " is ready"],
+  "c2f578dacc06b499": "An Agent Space update is ready",
   "93c20a60dd5c5d35": "Restart to update.",
   "9f7e11e10f43ec0f": "Restart",
   "3921cceee05d5540": "What's new",

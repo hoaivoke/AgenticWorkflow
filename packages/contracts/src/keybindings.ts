@@ -114,8 +114,6 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.new",
   "chat.newLocal",
   "chat.newWithoutProject",
-  "pm.new", // t3code-pm:
-  "pm.focusInbox", // t3code-pm:
   "chat.find",
   "chat.citeSelection",
   "editor.openFavorite",

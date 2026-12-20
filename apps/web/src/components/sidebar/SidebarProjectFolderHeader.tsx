@@ -16,7 +16,6 @@ import { resolveSidebarFolderDot, resolveThreadLastVisitedAt } from "../Sidebar.
 import { ProjectFavicon } from "../ProjectFavicon";
 import { Button } from "../ui/button";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { PmNewButton } from "../../pm/sidebar"; // t3code-pm:
 
 const PROJECT_DRAG_TYPE = "application/x-t3-project-folder";
 
@@ -200,7 +199,6 @@ export const SidebarProjectFolderHeader = memo(function SidebarProjectFolderHead
       </button>
       {/* Sits over the count, which hides on hover or focus, and left of the chevron. */}
       <span className="absolute inset-y-0 right-6 flex items-center opacity-0 focus-within:opacity-100 group-hover/project-folder:opacity-100 pointer-coarse:opacity-100">
-        <PmNewButton group={group} rowId={rowId} /* t3code-pm: */ />
         <SharedTooltipTrigger
           render={
             <Button

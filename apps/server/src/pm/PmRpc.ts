@@ -10,55 +10,27 @@ import {
   RpcScopeAuthorization,
 } from "@t3tools/contracts";
 
+import { AgentSpaceSettings } from "../agentspace/AgentSpaceSettings.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";
-import { PipelineService } from "../pipelines/PipelineService.ts"; // pipelines:
+import { PipelineService } from "../pipelines/PipelineService.ts";
 import { SwarmService } from "../swarm/SwarmService.ts";
-
-import { PmService } from "./PmService.ts";
-import { PmT3Import } from "./t3/PmT3Import.ts";
 
 // The middlewares the server group runs, so these handlers spread into its `.of`.
 const PmServerRpcGroup =
   PmRpcGroup.middleware(RpcScopeAuthorization).middleware(RpcInstrumentation);
 
-const ok = <E, R>(effect: Effect.Effect<unknown, E, R>) => Effect.as(effect, {});
-
 const missing = new PmError({
   code: "unavailable",
-  message: "This server runs without Project Managers.",
+  message: "This server runs without Agent Space services.",
 });
 
-// Servers built without the PM layer (upstream's own tests) still answer, with a refusal.
+// Servers built without the Agent Space layer (upstream's own tests) still answer cleanly.
 const refuse = () => Effect.fail(missing);
 const refuseStream = () => Stream.fail(missing);
 const unavailableHandlers = PmServerRpcGroup.of({
   [PM_WS_METHODS.subscribe]: refuseStream,
-  [PM_WS_METHODS.subscribeThread]: refuseStream,
-  [PM_WS_METHODS.create]: refuse,
-  [PM_WS_METHODS.setMission]: refuse,
-  [PM_WS_METHODS.setInstructions]: refuse,
-  [PM_WS_METHODS.remember]: refuse,
-  [PM_WS_METHODS.forget]: refuse,
-  [PM_WS_METHODS.editMemory]: refuse,
-  [PM_WS_METHODS.askAnswer]: refuse,
-  [PM_WS_METHODS.askSnooze]: refuse,
-  [PM_WS_METHODS.askWake]: refuse,
-  [PM_WS_METHODS.askDismiss]: refuse,
-  [PM_WS_METHODS.askUndoDismiss]: refuse,
-  [PM_WS_METHODS.pageGet]: refuse,
-  [PM_WS_METHODS.pageAnswer]: refuse,
-  [PM_WS_METHODS.pageMarkSeen]: refuse,
-  [PM_WS_METHODS.pageOpen]: refuse,
-  [PM_WS_METHODS.pageSnooze]: refuse,
-  [PM_WS_METHODS.pageReopen]: refuse,
-  [PM_WS_METHODS.itemArchive]: refuse,
   [PM_WS_METHODS.settingsGet]: refuse,
   [PM_WS_METHODS.settingsSet]: refuse,
-  [PM_WS_METHODS.convert]: refuse,
-  [PM_WS_METHODS.revert]: refuse,
-  [PM_WS_METHODS.t3Status]: refuse,
-  [PM_WS_METHODS.t3SetSync]: refuse,
-  [PM_WS_METHODS.t3Import]: refuse,
   [PM_WS_METHODS.swarmGet]: () => Effect.succeed(null),
   [PM_WS_METHODS.swarmSubscribe]: () => Stream.succeed(null),
   [PM_WS_METHODS.swarmPost]: refuse,
@@ -69,79 +41,32 @@ const unavailableHandlers = PmServerRpcGroup.of({
   [PM_WS_METHODS.pipelineDelete]: refuse,
 });
 
-/** Thin transport: each handler calls one PmService method. */
+/** Thin transport: each handler delegates to Agent Space services. */
 export const makePmRpcHandlers = Effect.gen(function* () {
-  const service = yield* Effect.serviceOption(PmService);
-  if (Option.isNone(service)) return unavailableHandlers;
-  const pm = service.value;
-  const t3 = Option.getOrUndefined(yield* Effect.serviceOption(PmT3Import));
+  const settings = Option.getOrUndefined(yield* Effect.serviceOption(AgentSpaceSettings));
   const swarm = Option.getOrUndefined(yield* Effect.serviceOption(SwarmService));
-  const pipelines = Option.getOrUndefined(yield* Effect.serviceOption(PipelineService)); // pipelines:
-  const t3Call = <A>(run: (service: PmT3Import["Service"]) => Effect.Effect<A, PmError>) =>
-    t3 === undefined ? Effect.fail(missing) : run(t3);
+  const pipelines = Option.getOrUndefined(yield* Effect.serviceOption(PipelineService));
+  if (settings === undefined && swarm === undefined && pipelines === undefined) {
+    return unavailableHandlers;
+  }
+  const settingsCall = <A>(
+    run: (service: AgentSpaceSettings["Service"]) => Effect.Effect<A, PmError>,
+  ) => (settings === undefined ? Effect.fail(missing) : run(settings));
   const swarmCall = <A>(run: (service: SwarmService["Service"]) => Effect.Effect<A, PmError>) =>
     swarm === undefined ? Effect.fail(missing) : run(swarm);
   const pipelinesCall = <A>(
     run: (service: PipelineService["Service"]) => Effect.Effect<A, PmError>,
   ) => (pipelines === undefined ? Effect.fail(missing) : run(pipelines));
+
   return PmServerRpcGroup.of({
-    [PM_WS_METHODS.subscribe]: ({ projectId }) => {
-      if (swarm === undefined) return pm.subscribe(projectId);
-      const attachSwarms = (event: PmSubscribeEvent) =>
-        swarm.listSidebarSummaries().pipe(
-          Effect.map((swarms): PmSubscribeEvent => ({ ...event, swarms })),
-          Effect.orElseSucceed(() => event),
-        );
-      let latestPm: PmSubscribeEvent | null = null;
-      const pmEvents = pm.subscribe(projectId).pipe(
-        Stream.tap((event) =>
-          Effect.sync(() => {
-            latestPm = event;
-          }),
-        ),
-        Stream.mapEffect(attachSwarms),
-      );
-      const swarmEvents = swarm.changes.pipe(
-        Stream.debounce("100 millis"),
-        Stream.mapEffect(() => (latestPm === null ? Effect.succeed(null) : attachSwarms(latestPm))),
-        Stream.filter((event): event is NonNullable<typeof event> => event !== null),
-      );
-      return Stream.merge(pmEvents, swarmEvents);
-    },
-    [PM_WS_METHODS.subscribeThread]: ({ pm: thread }) => pm.subscribeThread(thread),
-    [PM_WS_METHODS.create]: ({ projectId, modelSelection }) =>
-      pm.create({ projectId, modelSelection, createdBy: "user", creationSource: "web" }),
-    [PM_WS_METHODS.setMission]: ({ pm: thread, mission }) =>
-      ok(pm.setMission(thread, mission, "user")),
-    [PM_WS_METHODS.setInstructions]: ({ pm: thread, instructions }) =>
-      ok(pm.setInstructions(thread, instructions, "user")),
-    [PM_WS_METHODS.remember]: ({ pm: thread, text }) =>
-      Effect.map(pm.remember(thread, text, "user"), (number) => ({ number })),
-    [PM_WS_METHODS.forget]: ({ pm: thread, number }) => ok(pm.forget(thread, number, "user")),
-    [PM_WS_METHODS.editMemory]: ({ pm: thread, number, text }) =>
-      ok(pm.editMemory(thread, number, text)),
-    [PM_WS_METHODS.askAnswer]: ({ pm: thread, ask, answer }) =>
-      ok(pm.answerAsk(thread, ask, answer)),
-    [PM_WS_METHODS.askSnooze]: ({ pm: thread, ask, until }) => ok(pm.snoozeAsk(thread, ask, until)),
-    [PM_WS_METHODS.askWake]: ({ pm: thread, ask }) => ok(pm.snoozeAsk(thread, ask, null)),
-    [PM_WS_METHODS.askDismiss]: ({ pm: thread, ask }) => ok(pm.dismissAsk(thread, ask)),
-    [PM_WS_METHODS.askUndoDismiss]: ({ pm: thread, ask }) => ok(pm.undoDismissAsk(thread, ask)),
-    [PM_WS_METHODS.pageGet]: ({ pageId }) => pm.pageGet(pageId),
-    [PM_WS_METHODS.pageAnswer]: ({ pageId, answers }) => ok(pm.pageAnswer(pageId, answers)),
-    [PM_WS_METHODS.pageMarkSeen]: ({ pageId, reply }) => ok(pm.pageMarkSeen(pageId, reply)),
-    [PM_WS_METHODS.pageOpen]: ({ pageId }) => ok(pm.pageOpen(pageId)),
-    [PM_WS_METHODS.pageSnooze]: ({ pageId, until }) => ok(pm.pageSnooze(pageId, until)),
-    [PM_WS_METHODS.pageReopen]: ({ pageId }) => ok(pm.pageReopen(pageId)),
-    [PM_WS_METHODS.itemArchive]: ({ pm: thread, items, archived }) =>
-      ok(pm.archiveItems(thread, items, archived)),
-    [PM_WS_METHODS.settingsGet]: () => pm.getSettings,
-    [PM_WS_METHODS.settingsSet]: (input) => pm.setSettings(input),
-    [PM_WS_METHODS.convert]: ({ threadId }) => ok(pm.convert(threadId)),
-    [PM_WS_METHODS.revert]: ({ pm: thread }) => ok(pm.revert(thread)),
-    [PM_WS_METHODS.t3Status]: () => t3Call((service) => service.status),
-    [PM_WS_METHODS.t3SetSync]: ({ enabled }) =>
-      t3Call((service) => service.setSyncEnabled(enabled)),
-    [PM_WS_METHODS.t3Import]: ({ mode }) => t3Call((service) => service.importThreads(mode)),
+    [PM_WS_METHODS.subscribe]: () =>
+      swarm === undefined
+        ? Stream.succeed({ enabled: false, pms: [], swarms: [] } satisfies PmSubscribeEvent)
+        : swarm
+            .subscribeSidebarSummaries()
+            .pipe(Stream.map((swarms): PmSubscribeEvent => ({ enabled: false, pms: [], swarms }))),
+    [PM_WS_METHODS.settingsGet]: () => settingsCall((service) => service.getSettings),
+    [PM_WS_METHODS.settingsSet]: (input) => settingsCall((service) => service.setSettings(input)),
     [PM_WS_METHODS.swarmGet]: ({ threadId, beforeSeq, postLimit }) =>
       swarm === undefined
         ? Effect.succeed(null)
@@ -163,15 +88,13 @@ export const makePmRpcHandlers = Effect.gen(function* () {
   });
 });
 
-/** The server's PmService, captured where the WebSocket route is built, for each connection. */
+/** Captures Agent Space services where the WebSocket route is built, for each connection. */
 export const capturePmService = Effect.gen(function* () {
-  const service = yield* Effect.serviceOption(PmService);
-  const t3 = yield* Effect.serviceOption(PmT3Import);
+  const settings = yield* Effect.serviceOption(AgentSpaceSettings);
   const swarm = yield* Effect.serviceOption(SwarmService);
-  const pipelines = yield* Effect.serviceOption(PipelineService); // pipelines:
+  const pipelines = yield* Effect.serviceOption(PipelineService);
   return Layer.mergeAll(
-    Option.isNone(service) ? Layer.empty : Layer.succeed(PmService, service.value),
-    Option.isNone(t3) ? Layer.empty : Layer.succeed(PmT3Import, t3.value),
+    Option.isNone(settings) ? Layer.empty : Layer.succeed(AgentSpaceSettings, settings.value),
     Option.isNone(swarm) ? Layer.empty : Layer.succeed(SwarmService, swarm.value),
     Option.isNone(pipelines) ? Layer.empty : Layer.succeed(PipelineService, pipelines.value),
   );

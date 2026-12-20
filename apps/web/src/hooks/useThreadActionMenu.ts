@@ -67,7 +67,6 @@ import { useCopyToClipboard } from "./useCopyToClipboard";
 import { useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
-import { handlePmThreadAction, pmMenuState } from "../pm/menuBridge"; // t3code-pm:
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -161,7 +160,6 @@ export function useThreadActionMenu(input: {
         canRename: onStartRename !== undefined,
         ...(groups ? { grouped: !!thread.group, groups } : {}),
         branch: thread.branch ?? null,
-        pm: pmMenuState(thread, null), // t3code-pm:
         isPinned: thread.pinnedAt != null,
         isSettled: supports.settlement && thread.settledOverride === "settled",
         autoSettleEnabled: thread.autoSettleDisabledAt == null,
@@ -230,7 +228,6 @@ export function useThreadActionMenu(input: {
           failureToast(title, squashAtomCommandFailure(result), m);
         }
       };
-      if (handlePmThreadAction(action, pmMenuState(thread, null))) return; // t3code-pm:
       switch (action) {
         case "group":
           openThreadGroupDialog({ kind: "add", threads: [thread] });

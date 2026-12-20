@@ -56,12 +56,10 @@ import {
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT, plural, part } from "gt-react";
 import { PM_END4_THEMES } from "../../pm/end4Theme";
-import { PM_GHOSTEX_THEME } from "../../pm/ghostexTheme";
 
 const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  // t3code-pm: end4-pC presets and Ghostex lead the built-ins.
+  // agentspace: end4-pC presets lead the built-ins.
   ...PM_END4_THEMES,
-  PM_GHOSTEX_THEME,
   T3_CHAT_THEME,
   GROVE_THEME,
   OCEAN_THEME,

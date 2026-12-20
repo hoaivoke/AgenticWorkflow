@@ -619,7 +619,7 @@ export const makeCloudflaredRelayClient = Effect.fn("cloudflared.make")(function
     if (!releaseAsset) {
       return yield* new RelayClientInstallError({
         reason: "unsupported_platform",
-        message: `PM3code does not provide a managed relay client binary for ${platform}-${arch}.`, // t3code-pm:
+        message: `T3 Code does not provide a managed relay client binary for ${platform}-${arch}.`,
       });
     }
 

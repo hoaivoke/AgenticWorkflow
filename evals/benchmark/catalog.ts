@@ -10,7 +10,6 @@ import * as Schema from "effect/Schema";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { WorkflowToolkit } from "../../apps/server/src/mcp/toolkits/workflow/tools.ts";
 import { ToolSearchToolkit } from "../../apps/server/src/mcp/toolkits/toolSearch/tools.ts";
-import { PmToolkit } from "../../apps/server/src/pm/PmMcpTools.ts";
 import { SwarmToolkit } from "../../apps/server/src/swarm/SwarmMcpTools.ts";
 import { t3SourceTools } from "../shared/t3Tools.ts";
 import type { callModel } from "../shared/modelCli.ts";
@@ -19,8 +18,8 @@ import { providerIssue, type Side, type Trial } from "./trial.ts";
 
 const definitions = [
   ...t3SourceTools,
-  ...[WorkflowToolkit, ToolSearchToolkit, PmToolkit, SwarmToolkit].flatMap(
-    (toolkit): readonly Tool.Any[] => Object.values(toolkit.tools),
+  ...[WorkflowToolkit, ToolSearchToolkit, SwarmToolkit].flatMap((toolkit): readonly Tool.Any[] =>
+    Object.values(toolkit.tools),
   ),
 ];
 const tools = definitions.map((t) => ({
@@ -80,7 +79,7 @@ const intents: readonly Intent[] = [
     "html_preview",
     { path: "/tmp/report.html", width: 390 },
   ],
-  ["As PM, list the available worker roles.", "pm_roles", {}],
+  ["In the current Swarm, list the available worker roles.", "swarm", { action: "roles" }],
   ["Read workflow run w-2.", "t3_workflow", { action: "read", runId: "w-2" }],
   [
     "Look up just post 81 in the Swarm board, resuming at byte 712 across all channels.",

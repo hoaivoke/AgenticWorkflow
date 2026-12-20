@@ -18,7 +18,7 @@ import {
   PROJECT,
   shellFor,
   type PmWorld,
-} from "../pm/Pm.testkit.ts";
+} from "./Swarm.testkit.ts";
 import * as SwarmMcpHandlers from "./SwarmMcpHandlers.ts";
 import { SwarmToolkit } from "./SwarmMcpTools.ts";
 import {

@@ -1,4 +1,9 @@
-import { ModelSelection, OrchestratorMcpFailure, TrimmedNonEmptyString } from "@t3tools/contracts";
+import {
+  ModelSelection,
+  OrchestratorMcpFailure,
+  PmAppVerifyTargetKind,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 
@@ -124,9 +129,28 @@ const SwarmWaitTool = Tool.make("swarm_wait", {
   success: Schema.Struct({ result: Schema.String }),
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const PmVerifyAppTool = Tool.make("pm_verify_app", {
+  ...shared,
+  description:
+    "Verify a website or app (`website`, `web_app`, `fullstack_app`, `cli_or_api`) without an LLM: runs check commands (or the package.json typecheck/lint/build/test scripts) in this thread's worktree, optionally boots a dev server to probe routes, and runs headless desktop and mobile screenshots with console, overflow and accessibility checks. Needs a full-access thread.",
+  parameters: Schema.Struct({
+    target_kind: Schema.optional(PmAppVerifyTargetKind),
+    cwd: Schema.optional(TrimmedNonEmptyString),
+    commands: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    start_command: Schema.optional(TrimmedNonEmptyString),
+    url: Schema.optional(TrimmedNonEmptyString),
+    routes: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+    run_folder: Schema.optional(TrimmedNonEmptyString),
+  }),
+  success: Schema.Struct({ result: Schema.String }),
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 export const SwarmToolkit = Toolkit.make(
   SwarmManageTool,
   SwarmPostMessageTool,
   SwarmReadBoardTool,
   SwarmWaitTool,
+  PmVerifyAppTool,
 );

@@ -1,45 +1,28 @@
 import {
-  EnvironmentId,
-  EventId,
+  DEFAULT_SERVER_SETTINGS,
   MessageId,
-  NodeId,
   type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
   type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderInstanceId,
   RunId,
-  RuntimeRequestId,
   ThreadId,
-  DEFAULT_SERVER_SETTINGS,
 } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
+import type * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as PeerForwarding from "../peer/PeerForwarding.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as PmLayer from "./PmLayer.ts";
-import * as PmRemote from "./PmRemote.ts";
-import * as PmReportWatcher from "./PmReportWatcher.ts";
 
 export const PROJECT = ProjectId.make("project:mcp-test");
-/** A description long enough for `pm_ask`'s 120-character minimum. */
-export const ASK_DETAIL =
-  "CI is green on the release branch and two reviewers approved it. Shipping today puts the fix in front of users before the weekend.";
 
-/** The orchestration a PM drives, faked: shells by id, and every command and launch sent. */
+/** The orchestration a Swarm drives, faked: shells by id, and every command and launch sent. */
 export interface PmWorld {
   readonly shells: Map<string, OrchestrationV2ThreadShell>;
   readonly runs: Map<string, ReadonlyArray<OrchestrationV2Run>>;
@@ -176,88 +159,6 @@ export const layerFakes = (world: PmWorld) =>
       getSettings: Effect.succeed(DEFAULT_SERVER_SETTINGS),
     }),
   );
-
-/** PmService, its store and the fakes over the database in context, as one fresh server start. */
-export const layerPm = (world: PmWorld) =>
-  PmLayer.layerCore.pipe(Layer.provideMerge(layerFakes(world)));
-
-/** PmRemote without linked computers, for tools that only may name one; needs `layerPm`. */
-export const layerPmRemoteHere = PmRemote.layer.pipe(
-  Layer.provide(
-    Layer.mergeAll(
-      Layer.mock(PeerForwarding.PeerForwarding)({}),
-      Layer.mock(ServerEnvironment.ServerEnvironment)({
-        getEnvironmentId: Effect.succeed(EnvironmentId.make("environment:pm")),
-      }),
-      Layer.mock(HostResources.HostResources)({}),
-      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-      Layer.mock(ProjectService.ProjectService)({}),
-      Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-    ),
-  ),
-);
-
-export const layerPmWithWatcher = (world: PmWorld) =>
-  PmReportWatcher.layer.pipe(Layer.provideMerge(layerPm(world)));
-
-const at = (iso: string) => DateTime.makeUnsafe(iso);
-
-export const runOf = (
-  threadId: string,
-  id: string,
-  status: OrchestrationV2Run["status"],
-  extra: Partial<OrchestrationV2Run> = {},
-): OrchestrationV2Run => ({
-  id: RunId.make(id),
-  threadId: ThreadId.make(threadId),
-  ordinal: 1,
-  providerInstanceId: ProviderInstanceId.make("codex"),
-  modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
-  providerThreadId: null,
-  userMessageId: MessageId.make(`message:${id}`),
-  rootNodeId: null,
-  activeAttemptId: null,
-  status,
-  requestedAt: at("2026-01-01T00:00:00.000Z"),
-  startedAt: null,
-  completedAt: null,
-  checkpointId: null,
-  contextHandoffId: null,
-  ...extra,
-});
-
-export const runUpdated = (
-  run: OrchestrationV2Run,
-  occurredAt: DateTime.Utc,
-): OrchestrationV2DomainEvent => ({
-  id: EventId.make(`event:${run.id}:${run.status}`),
-  threadId: run.threadId,
-  occurredAt,
-  type: "run.updated",
-  payload: run,
-});
-
-export const requestPending = (
-  threadId: string,
-  requestId: string,
-  occurredAt: DateTime.Utc,
-): OrchestrationV2DomainEvent => ({
-  id: EventId.make(`event:${requestId}`),
-  threadId: ThreadId.make(threadId),
-  occurredAt,
-  type: "runtime-request.updated",
-  payload: {
-    id: RuntimeRequestId.make(requestId),
-    nodeId: NodeId.make(`node:${requestId}`),
-    providerTurnId: null,
-    nativeRequestRef: null,
-    kind: "user_input",
-    status: "pending",
-    responseCapability: { type: "message" },
-    createdAt: occurredAt,
-    resolvedAt: null,
-  },
-});
 
 export const assistantMessage = (
   threadId: string,

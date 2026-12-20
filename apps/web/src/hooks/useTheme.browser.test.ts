@@ -13,9 +13,16 @@ class FakeMediaQueryList extends EventTarget {
 
 const realMatchMedia = window.matchMedia;
 
-async function loadThemeModuleWithSystemDark(systemDark: boolean) {
+async function loadThemeModuleWithSystemDark(
+  systemDark: boolean,
+  savedTheme: string | null = "system",
+) {
   localStorage.clear();
+  if (savedTheme !== null) {
+    localStorage.setItem("t3code:theme", savedTheme);
+  }
   document.documentElement.classList.remove("dark");
+  delete document.documentElement.dataset.themeId;
   const mq = new FakeMediaQueryList(systemDark);
   window.matchMedia = ((query: string) =>
     query === mq.media ? mq : realMatchMedia.call(window, query)) as typeof window.matchMedia;
@@ -49,4 +56,18 @@ describe("system appearance before the first subscriber", () => {
       unsubscribe();
     },
   );
+});
+
+describe("clean-profile default theme", () => {
+  it("defaults to pm-end4 dark when no saved preference exists", async () => {
+    using system = await loadThemeModuleWithSystemDark(false, null);
+    const { theme } = system;
+    expect(theme.readThemePreference()).toBe("pm-end4");
+
+    const unsubscribe = theme.subscribeRenderedAppearance(() => {});
+    expect(document.documentElement.dataset.themeId).toBe("pm-end4");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(theme.getRenderedAppearance()).toBe("dark");
+    unsubscribe();
+  });
 });

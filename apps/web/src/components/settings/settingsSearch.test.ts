@@ -207,9 +207,9 @@ describe("searchSettings", () => {
   });
 });
 
-// t3code-pm:
-describe("PM3code settings search", () => {
-  it("offers neither T3's privacy policy, OpenTelemetry export nor an update track", () => {
+// agentspace:
+describe("Agent Space settings search", () => {
+  it("hides the Nightly update track while keeping upstream diagnostics and privacy settings", () => {
     const ids = filterAvailableSettingsSearchItems({
       hasCloudPublicConfig: true,
       hasEnvironment: true,
@@ -219,8 +219,8 @@ describe("PM3code settings search", () => {
       hasThreadAutoSettlement: true,
     }).map((item) => item.id);
     expect(ids).toContain("diagnostics");
-    expect(ids).not.toContain("privacy-policy");
-    expect(ids).not.toContain("telemetry-export");
+    expect(ids).toContain("privacy-policy");
+    expect(ids).toContain("telemetry-export");
     expect(ids).not.toContain("update-track");
   });
 });

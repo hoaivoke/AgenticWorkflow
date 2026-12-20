@@ -41,7 +41,6 @@ import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 import { observeIntersection } from "~/lib/observeIntersection";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { pmArchivedTitle } from "../../pm/sidebar"; // t3code-pm:
 import { textDirection } from "~/textDirection";
 
 const ARCHIVE_ACTIONS = [
@@ -344,9 +343,7 @@ export function ArchivedThreadsPanel() {
             contextMenuSourceOf(event),
           );
         }}
-        title={
-          <span dir={textDirection(thread.title)}>{pmArchivedTitle(thread) /* t3code-pm: */}</span>
-        }
+        title={<span dir={textDirection(thread.title)}>{thread.title}</span>}
         description={
           <span className={hasMultipleEnvironments ? "block truncate" : undefined}>
             {hasMultipleEnvironments ? `${thread.environmentLabel} · ` : null}

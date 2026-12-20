@@ -2,10 +2,8 @@ import type { ExpoConfig } from "expo/config";
 
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
-import { PM_APP_IDENTITY } from "./src/pm/appIdentity.ts"; // t3code-pm:
-import { pmAppNameCatalog } from "../../packages/pm/src/identity.ts"; // t3code-pm:
 
-type AppVariant = "development" | "preview" | "production" | "pm"; // t3code-pm: fork APK
+type AppVariant = "development" | "preview" | "production";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -23,8 +21,9 @@ const IOS_BUNDLE_IDENTIFIER_PATTERN = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
 
 // Compiled into the native project. Without a relay, Observe's native side could dispatch to
 // Expo's own ingest before observe.ts turns it off; `.invalid` never resolves (RFC 6761).
-// t3code-pm: PM3code sends no crash reports, so the endpoint never resolves whatever the relay.
-const observeEndpointUrl = "https://observe.invalid";
+const observeEndpointUrl = repoEnv.T3CODE_RELAY_URL?.trim()
+  ? new URL("/v1/mobile/observe", repoEnv.T3CODE_RELAY_URL.trim()).toString()
+  : "https://observe.invalid";
 
 const fromRepoRoot = (relativePath: string) => `../../${relativePath}`;
 const androidAdaptiveForeground = "./assets/android-icon-foreground.png";
@@ -97,8 +96,6 @@ const VARIANT_CONFIG = {
     relyingParty: "clerk.t3.codes",
     assets: RELEASE_ASSETS,
   },
-  // t3code-pm: installs beside the official app.
-  pm: { ...PM_APP_IDENTITY, relyingParty: "clerk.t3.codes", assets: PREVIEW_ASSETS },
 } as const;
 
 function resolveAppVariant(value: string | undefined): AppVariant {
@@ -106,7 +103,6 @@ function resolveAppVariant(value: string | undefined): AppVariant {
     case "development":
     case "preview":
     case "production":
-    case "pm": // t3code-pm:
       return value;
     case undefined:
       return "production";
@@ -254,8 +250,7 @@ const config: ExpoConfig = {
   icon: variant.assets.appIcon,
   userInterfaceStyle: "automatic",
   updates: {
-    // t3code-pm: never checks T3's update channel, which would send an install id to Expo.
-    enabled: false,
+    enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
     url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
@@ -309,7 +304,6 @@ const config: ExpoConfig = {
   android: {
     icon: variant.assets.appIcon,
     package: variant.androidPackage,
-    ...(APP_VARIANT === "pm" ? { versionCode: PM_APP_IDENTITY.androidVersionCode } : {}), // t3code-pm:
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),
@@ -529,5 +523,4 @@ const config: ExpoConfig = {
   },
 };
 
-// t3code-pm: permission prompts and widget text name PM3code in the fork APK.
-export default APP_VARIANT === "pm" ? pmAppNameCatalog(config) : config;
+export default config;

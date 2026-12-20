@@ -310,7 +310,6 @@ import { readIssueListPreferences } from "~/components/issue/issueListPreference
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
-import { usePmPaletteItems } from "../pm/entryPoints"; // t3code-pm:
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
 const EMPTY_BROWSE_ENTRIES: FilesystemBrowseResult["entries"] = [];
@@ -1643,7 +1642,6 @@ function OpenCommandPaletteDialog(props: {
       groups: [{ value: NEW_THREAD_IN_GROUP, label: gt`Projects`, items: projectThreadItems }],
     });
   }
-  actionItems.push(...usePmPaletteItems(currentProject, activeThread)); // t3code-pm:
 
   if (scratchTargetEnvironmentId !== null) {
     actionItems.push({

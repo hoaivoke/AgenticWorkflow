@@ -171,7 +171,6 @@ import {
 import { ActivityShimmerOverlay } from "../chat/TimelineRowParts";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
-import { PmHoverRows, usePmRow } from "../../pm/sidebar"; // t3code-pm:
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
@@ -399,7 +398,6 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
-        <PmHoverRows thread={thread} /* t3code-pm: */ />
         {environmentLabel ? (
           <div className="flex min-w-0 items-center gap-2">
             <EnvironmentMachineIcon
@@ -1131,13 +1129,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const {
-    isUnread,
-    status,
-    isWoke,
-    topStatus: threadTopStatus,
-  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
-  const pm = usePmRow(thread, status); // t3code-pm:
+  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
+    thread,
+    lastVisitedAt,
+    props.wokeAt,
+    gt,
+  );
   const shouldRecede = shouldRecedeThreadListRow({
     status,
     isUnread,
@@ -1145,7 +1142,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     isActive: props.isActive,
     isSelected,
   });
-  const topStatus = pm?.topStatus ?? threadTopStatus; // t3code-pm:
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1844,8 +1840,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         },
   );
   const middleFolds = resolvedLines.middle === null;
-  const pmMeta = pm?.meta ?? null; // t3code-pm: a PM row's counts line stands in for the bottom line
-  const bottomFolds = resolvedLines.bottom === null && pmMeta === null;
+  const bottomFolds = resolvedLines.bottom === null;
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
   // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
   // Read from the layout: agents folded in from another line join after it.
@@ -1856,7 +1851,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
-  const threadMetaLine = bottomFolds ? null : (
+  const metaLine = bottomFolds ? null : (
     <div
       className={cn(
         // A kept line holds its height with nothing on it.
@@ -1871,7 +1866,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       {renderLine("bottom", tokensFor("bottom"))}
     </div>
   );
-  const metaLine = pmMeta ?? threadMetaLine; // t3code-pm:
   const titleLineItems = renderLine("middle", tokensFor("middle"));
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
@@ -2014,7 +2008,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline ? projectFavicon : null}
             {draftIndicator}
             {title}
-            {pm?.badge /* t3code-pm: */}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2251,7 +2244,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
-            {pm?.badge /* t3code-pm: */}
             {sortable?.isDragging ? (
               dragDestination
             ) : (

@@ -10,6 +10,7 @@ import {
 import { BUG_REPRO_GUIDANCE, type ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -28,7 +29,7 @@ import {
   PROJECT,
   shellFor,
   type PmWorld,
-} from "../pm/Pm.testkit.ts";
+} from "./Swarm.testkit.ts";
 import * as SwarmMcpHandlers from "./SwarmMcpHandlers.ts";
 import { SwarmToolkit } from "./SwarmMcpTools.ts";
 import * as SwarmService from "./SwarmService.ts";
@@ -858,4 +859,59 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(switched.at(-1)?.modelSelection.model).toMatch(/^gemini-/);
     }).pipe(Effect.provide(harness(world, { providers })));
   });
+
+  it.effect(
+    "subscribeSidebarSummaries attaches before the first read so worker additions before the update stream runs are not lost",
+    () => {
+      const world = makeWorld();
+      const coordId = ThreadId.make("coord-sub-race");
+      world.shells.set(
+        coordId,
+        shellFor(coordId, {
+          projectId: PROJECT,
+          status: "running",
+          activeRunId: RunId.make("run:coord-sub-race"),
+        }),
+      );
+      return Effect.gen(function* () {
+        const swarm = yield* SwarmService.SwarmService;
+        const firstReadHeld = yield* gate;
+        const events =
+          yield* Queue.unbounded<
+            ReadonlyArray<{ readonly workerThreadIds: ReadonlyArray<ThreadId> }>
+          >();
+        let seen = 0;
+        const collector = yield* swarm.subscribeSidebarSummaries().pipe(
+          Stream.runForEach((summaries) =>
+            Effect.gen(function* () {
+              yield* Queue.offer(events, summaries);
+              seen += 1;
+              // Hold the consumer on the initial snapshot before Stream.concat switches to updates.
+              if (seen === 1) yield* firstReadHeld.hold;
+            }),
+          ),
+          Effect.forkScoped,
+        );
+
+        const first = yield* Queue.take(events);
+        expect(first).toEqual([]);
+        yield* firstReadHeld.reached;
+
+        // Publish while the consumer is still on the initial snapshot (before the update stream pulls).
+        yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "worker-a",
+          role: "builder",
+          brief: "Ship change",
+        });
+        yield* firstReadHeld.open;
+        yield* TestClock.adjust("100 millis");
+
+        const second = yield* Queue.take(events);
+        expect(second).toHaveLength(1);
+        expect(second[0]?.workerThreadIds).toHaveLength(1);
+        yield* Fiber.interrupt(collector);
+      }).pipe(Effect.scoped, Effect.provide(harness(world)));
+    },
+  );
 });

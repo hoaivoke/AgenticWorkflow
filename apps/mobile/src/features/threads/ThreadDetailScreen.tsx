@@ -262,7 +262,6 @@ import { resolveThreadFeedSubmissionAnchor } from "./thread-feed-scroll-position
 import { useOpenLinkedThread } from "./useOpenLinkedThread";
 import { useGlobalVoiceInput } from "../voice-input/VoiceInputProvider";
 import type { OrchestrationV2ProviderSession } from "@t3tools/contracts";
-import { PmDock } from "../../pm/dock"; // t3code-pm:
 import { threadOpens } from "../../state/threadOpens";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
 
@@ -2089,10 +2088,6 @@ function ThreadDetailBody(
                         onClose={props.onCloseBackground}
                       />
                     ) : null}
-                    {/* t3code-pm: */}
-                    {props.draftMode ? null : (
-                      <PmDock thread={props.selectedThread} draftKey={props.composerDraftKey} />
-                    )}
                     {props.feedbackSubmissions.map((submission) => (
                       <ComposerFeedback
                         key={submission.id}

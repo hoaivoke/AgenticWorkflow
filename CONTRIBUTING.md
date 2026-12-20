@@ -1,6 +1,6 @@
 # Contributing to Agent Space
 
-Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), built on top of [PM3code](https://github.com/maddada/pm3code), focused on running many coding agents at once: **Swarm mode** (the default), **customizable pipelines**, a **skill database**, **Scorched Earth verification**, and **Project Managers**.
+Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), focused on running many coding agents at once: **Swarm mode** (the default), **customizable pipelines**, a **skill database**, and **Scorched Earth verification**.
 
 Because this is an active fork, please report Agent Space bugs and open pull requests [here](https://github.com/hoaivoke/AgenticWorkflow/issues) against the `pm` branch rather than upstream T3 Code. For bugs in core T3 Code behavior unrelated to Agent Space features, please check or file upstream.
 
@@ -14,11 +14,11 @@ Because this is an active fork, please report Agent Space bugs and open pull req
 
 Agent Space keeps its additions separated from upstream T3 Code wherever possible:
 
-- `packages/pm` & `packages/pipelines` — PM playbook/identity, customizable pipelines, role tiers, and the Big-3 skill database.
-- `apps/server/src/agentspace` — Swarm-by-default and the `/swarm`, `/solo`, `/boost`, `/grill-me`, `/learn` commands.
-- `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines` — PM orchestration, Swarm coordinator & board, stall monitor and usage-limit failover, gates and app verification, and harness resolution.
-- `apps/web/src/pm` — PM dock, Inbox, Swarm board, Pipelines Studio, and the composer's mode button.
-- Small edits to upstream files are marked with `// t3code-pm:` or `// pipelines:`.
+- `packages/pm` & `packages/pipelines` — Fork identity/client atoms, customizable pipelines, role tiers, and the Big-3 skill database.
+- `apps/server/src/agentspace` — Swarm-by-default, Agent Space settings, and the `/swarm`, `/solo`, `/boost`, `/grill-me`, `/learn` commands.
+- `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines` — Swarm coordinator & board, stall monitor and usage-limit failover, gates and app verification, and harness resolution.
+- `apps/web/src/pm` — Swarm board, Pipelines Studio, end4 themes, and the composer's mode button.
+- Small edits to upstream files are marked with `// agentspace:`, `// pipelines:`, or `// t3code-pm:`.
 
 ## Pull request guidelines
 

@@ -86,8 +86,7 @@ import {
 } from "../../modelSelection";
 import { useTextGenerationTargets } from "../../textGenerators";
 import { ensureLocalApi, readLocalApi } from "../../localApi";
-import { PM_DEFAULT_THEME } from "../../pm/ghostexTheme";
-import { PM_COLLECTS_USAGE_DATA } from "../../pm/usageData"; // t3code-pm:
+import { PM_DEFAULT_THEME } from "../../pm/end4Theme";
 import { PmAppUpdateChecksRow } from "../../pm/appUpdateChecks"; // t3code-pm:
 import { PM_OFFERS_UPDATE_TRACK } from "../../pm/updateTrack"; // t3code-pm:
 import { isDefaultSidebarRowLayout, resolveSidebarRowLayout } from "../sidebar/sidebarRowLayout";
@@ -496,7 +495,7 @@ export function useSettingsRestore(onRestored?: () => void) {
 
   const changedSettingLabels = [
     ...(hiddenNavigationEntries.length > 0 ? [gt`Navigation entries`] : []),
-    // t3code-pm: PM3code's default theme is Ghostex, not T3's stock "system".
+    // agentspace: default theme is end4-pC, not T3's stock "system".
     ...(theme !== PM_DEFAULT_THEME ? [gt`Theme`] : []),
     ...(!followSystem ? [gt`Follow system`] : []),
     ...(themeHalves !== null ? [gt`Theme mix`] : []),
@@ -2755,26 +2754,23 @@ export function AboutSettingsPanel() {
       </SettingsSection>
 
       <SettingsSection id="legal" title={gt`Legal`}>
-        {/* t3code-pm: PM3code collects no usage data, and T3's policy is not its own */}
-        {PM_COLLECTS_USAGE_DATA ? (
-          <SettingsRow
-            {...setting("privacy-policy")}
-            description={
-              telemetryOff === undefined
-                ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
-                : gt`How we handle your data. ${{ telemetryOff }}`
-            }
-            control={
-              <Button
-                render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
-                size="sm"
-                variant="outline"
-              >
-                <T>View policy</T>
-              </Button>
-            }
-          />
-        ) : null}
+        <SettingsRow
+          {...setting("privacy-policy")}
+          description={
+            telemetryOff === undefined
+              ? gt`How we handle your data, including the pseudonymous product usage data T3 Code collects.`
+              : gt`How we handle your data. ${{ telemetryOff }}`
+          }
+          control={
+            <Button
+              render={<a href={PRIVACY_POLICY_URL} target="_blank" rel="noreferrer noopener" />}
+              size="sm"
+              variant="outline"
+            >
+              <T>View policy</T>
+            </Button>
+          }
+        />
         <SettingsRow
           {...setting("open-source-licenses")}
           description={gt`Notices for dependencies, assets, and optional tools used by T3 Code.`}

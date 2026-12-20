@@ -22,9 +22,9 @@ import * as DesktopState from "./DesktopState.ts";
 import { pmBundleAppName, pmDesktop } from "@t3tools/pm/identity"; // t3code-pm:
 
 const RELEASES_URL = pmDesktop(
-  "https://github.com/maddada/pm3code/releases",
+  "https://github.com/hoaivoke/AgenticWorkflow/releases",
   "https://github.com/pingdotgg/t3code/releases",
-); // t3code-pm:
+); // agentspace:
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
 

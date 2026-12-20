@@ -21,7 +21,7 @@ export function PmAppUpdateChecksRow() {
   return (
     <SettingsRow
       {...setting("pm-app-update-checks")}
-      description={gt`Check PM3code's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.`}
+      description={gt`Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.`}
       resetAction={
         isDefault ? null : (
           <SettingResetButton

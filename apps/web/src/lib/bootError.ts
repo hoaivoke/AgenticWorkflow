@@ -1,9 +1,9 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
-// t3code-pm: PM3code's own CLI, releases and issue tracker.
+// agentspace: Agent Space's own CLI, releases and issue tracker.
 const FALLBACK_TRIAGE_COMMAND = "t3-pm triage";
-const DOWNLOAD_URL = "https://github.com/maddada/pm3code/releases/latest";
-const ISSUE_URL = "https://github.com/maddada/pm3code/issues/new";
+const DOWNLOAD_URL = "https://github.com/hoaivoke/AgenticWorkflow/releases/latest";
+const ISSUE_URL = "https://github.com/hoaivoke/AgenticWorkflow/issues/new";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;

@@ -1,6 +1,6 @@
 <h1 align="center">Agent Space</h1>
 
-<p align="center"><b>A multi-agent workspace for Claude, Codex and Gemini.</b><br/>Project managers, Swarm mode, customizable pipelines, and a verification loop that actually tests what agents build.</p>
+<p align="center"><b>A multi-agent workspace for Claude, Codex and Gemini.</b><br/>Swarm mode, customizable pipelines, and a verification loop that actually tests what agents build.</p>
 
 <p align="center">
   <a href="https://github.com/hoaivoke/AgenticWorkflow/releases/latest"><strong>Download for macOS</strong></a> ·
@@ -9,17 +9,12 @@
   <a href="./docs/user/pipelines.md">Pipelines docs</a>
 </p>
 
-<p align="center">
-  <img src="./docs/pm/screenshots/hero.png" width="100%" alt="A Project Manager thread: the PM's plan in the chat, its Inbox above the chat box, its workers nested in the sidebar, and its work items in the details panel" />
-</p>
-
-Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code), built on top of [PM3code](https://github.com/maddada/pm3code). It keeps everything that makes T3 Code fast (bring your own subscriptions, any coding agent, web, desktop and phone) and adds a layer for running **many agents at once without babysitting them**:
+Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). It keeps everything that makes T3 Code fast (bring your own subscriptions, any coding agent, web, desktop and phone) and adds a layer for running **many agents at once without babysitting them**:
 
 - **Swarm by default**: every new thread runs as a coordinator that does small work itself and starts workers on a shared board when the task splits.
 - **Pipelines**, optional: pick one when you want fixed stages, with a role for every stage and the right model for every role.
 - **A skill database** that gives each agent the skills its role and model family need.
 - **Scorched Earth**: a pipeline with an independent playtest-and-fix loop, because agents are good at building and bad at confirming.
-- **Project managers** that split work into items, start workers, and only come back when they need you.
 
 ## Features
 
@@ -41,7 +36,7 @@ The mode button next to the paperclip shows what a message will do and lets you 
 | **Single agent**        | `/solo`                    | One agent, no workers, for this thread.                          |
 | **Swarm with pipeline** | `/swarm --pipeline <name>` | The swarm follows that pipeline's stages instead of improvising. |
 
-Change the default for new threads in **Settings → Project managers → New threads**. `/boost`, `/grill-me` and `/learn` are also in the `/` menu. Every command works on every provider.
+Change the default for new threads in **Settings → Agent Space → New threads**. `/boost`, `/grill-me` and `/learn` are also in the `/` menu. Every command works on every provider.
 
 ### Pipelines and roles
 
@@ -70,20 +65,6 @@ Agents rarely check their own work. The `scorched-earth` pipeline makes checking
 3. A **scenario generator** reads the inventory and the real diff, and writes how a person would use each piece, including edge cases and expected results, across empty, in-progress, completed and error states.
 4. A **playtester** runs those scenarios against the real app.
 5. Failures go to a **troubleshooter**, then a **builder** for the fix, then back to the playtester. Capped at 3 cycles: the tier escalates on the second retry, and on the third it stops and asks you.
-
-### Project managers
-
-The PM workflow from PM3code is still here:
-
-- **PM threads** with a mission, standing instructions and memory.
-- **Work items** (W1, W2, ...) grouped by Needs you, Blocked, In progress, Waiting and Done.
-- **Workers that report back** when they finish, ask something, go quiet or restart.
-- **An Inbox above the chat box** with one-click answers, and **Live pages** for choices that need more than a button.
-- **Workers on your other computers** over Tailscale or your local network.
-
-<p align="center">
-  <img src="./docs/pm/screenshots/inbox.png" width="80%" alt="The Inbox above the chat box: counts, two Live pages, two questions with one-click answers, Archive all, and the Snoozed and Recent drawers" />
-</p>
 
 ## Install
 
@@ -126,7 +107,7 @@ The free `Replay (dev)` provider drives the real tools without a paid model. For
 
 ## Unofficial
 
-Agent Space is a personal fork. It is **not** made, endorsed or supported by T3 Tools, Inc. or the T3 Code team, and it is not PM3code. Please report bugs [here](https://github.com/hoaivoke/AgenticWorkflow/issues), not upstream. Everything outside the features above is upstream's work: see the [T3 Code README](https://github.com/pingdotgg/t3code#readme) and [docs](./docs/README.md).
+Agent Space is a personal fork. It is **not** made, endorsed or supported by T3 Tools, Inc. or the T3 Code team. Please report bugs [here](https://github.com/hoaivoke/AgenticWorkflow/issues), not upstream. Everything outside the features above is upstream's work: see the [T3 Code README](https://github.com/pingdotgg/t3code#readme) and [docs](./docs/README.md).
 
 ## License
 

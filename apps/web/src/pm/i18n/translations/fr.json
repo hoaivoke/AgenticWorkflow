@@ -7,8 +7,8 @@
   "76413f68fb14b81c": "Agent unique",
   "df600b684e755d00": "Un seul agent fait le travail, sans travailleurs.",
   "2568239c0df99bf4": "Swarm avec un pipeline",
-  "1a3a8faaab731e8f": "Les nouveaux fils démarrent en Swarm. Changez le mode par défaut dans Réglages, Project managers.",
-  "1a0be0e16b7b8087": "Les nouveaux fils démarrent avec un agent unique. Changez le mode par défaut dans Réglages, Project managers.",
+  "d96fa36888fdeac9": "New threads start as a Swarm. Change the default in Settings, Agent Space.",
+  "98ebdcd6ee68a85a": "New threads start with a single agent. Change the default in Settings, Agent Space.",
   "40de30924fe3abea": [
     "Applies to this message. Choosing Swarm makes this thread a coordinator; edit",
     " ",
@@ -139,38 +139,11 @@
     "”"
   ],
   "c2012eda0b042861": "No skills match.",
-  "b727cc1aecf21cec": "Exécutants sur d'autres ordinateurs",
   "8b7932b5671192f3": "Impossible d’enregistrer le paramètre",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
   "67ce7f417cb81875": "Swarm : le premier message fait du fil un coordinateur qui fait lui-même les petites tâches et lance des agents travailleurs quand la tâche se divise. Agent unique : un seul agent fait le travail. Commencez un message par /solo ou /swarm pour choisir pour un fil.",
   "831733c3a0953dd5": "Mode par défaut",
-  "2e6f0e2a3aa66c14": "Chefs de projet",
-  "bff7f835ae98e1bc": "Ajoute des fils chef de projet : ils planifient le travail d’un projet, lancent des fils d’exécution et les suivent. Le désactiver masque toutes les vues, tous les outils et toutes les surveillances PM ; les fils PM s’affichent comme des fils normaux, et rien n’est supprimé.",
-  "235737e6fb90920f": "Project Managers (Agent Space)",
-  "beaacc8d135e7907": "Guide",
-  "33c6f7a51f38dea9": "Guide fourni",
-  "fa86d00283f6284a": [
-    "Version ",
-    ["version"],
-    ". Chaque PM le lit au démarrage, après un compactage et quand la version augmente."
-  ],
-  "559b9c2584333c37": "Afficher",
-  "0bfce86e3aa1bbdc": "Règles ajoutées après le guide pour chaque PM, une par ligne. Les consignes permanentes propres à un PM viennent ensuite.",
-  "54bd3f73cb88f20a": "Ajouts au guide",
-  "70a15b58dbfda86f": "Briefe les exécutants en anglais, réponds-moi en sections courtes.",
-  "a526864186e2322c": "Enregistrer les ajouts",
-  "6851af044a6a5c29": "Guide du PM",
   "0a85b907cb9dc873": "Terminé",
-  "721a8cb5e8badd58": [
-    "Activé. Un PM peut lancer des exécutants sur les ordinateurs associés dans",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "Environnements"
-    },
-    ", selon vos règles, la charge et l'usage restant de chaque ordinateur."
-  ],
   "fd0a7c2b18ce228b": "Pas commencé",
   "8e87a705b94895b2": "En cours",
   "cfc3f175863ddf0f": "Arrêté",
@@ -188,368 +161,15 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
-  "0ca7f4f8d2848259": "Impossible de remplacer les fils",
-  "028fbef0658f07ba": "Impossible d'importer les fils",
-  "2b4fd263ff9d4ff6": "Dernier lancement : T3 Code introuvable, rien n'a été lu.",
-  "5a2ab0c84902cbd5": [
-    "Dernier lancement : ",
-    ["projects"],
-    " projets ajoutés, ",
-    ["settings"],
-    " réglages mis à jour."
-  ],
-  "8c4ae6bd76f65165": "T3 Code est introuvable sur cet ordinateur.",
-  "3d011db39901c13b": [
-    "T3 Code (",
-    ["home"],
-    "): ",
-    ["threads"],
-    " threads in ",
-    ["projects"],
-    " projects. Agent Space: ",
-    ["pmThreads"],
-    " threads, ",
-    ["imported"],
-    " of them imported."
-  ],
-  "0e95b259c43cb22a": "Importer depuis T3 Code",
-  "61c7a13e9cb3eff9": "Suivre T3 Code à chaque lancement",
-  "e5b0ca6257b342b6": "Chaque lancement ajoute les nouveaux projets de T3 Code et copie les réglages que vous n'avez pas modifiés ici. Il lit une copie : les fichiers de T3 Code ne sont jamais modifiés.",
-  "3d57efc5e941cd4b": "Fils",
-  "77889b284750898c": "Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.",
-  "617ff6bc41be7bcf": "T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.",
-  "20ef7845b99603bb": "Importation…",
-  "f472c6cd157d4d7a": "Importer les fils",
-  "cae1855877242c2a": "Remplacement…",
-  "95c11beafd06ce6d": "Remplacer les fils…",
-  "7cdb803aacb0babd": "Dernière importation",
-  "cd6c24a732ff99b0": "Replace Agent Space's threads?",
-  "cf88fe2dbe158fdc": [
-    "Agent Space's ",
-    ["pmThreads"],
-    " threads, with their PMs, items and asks, are removed, and T3 Code's ",
-    ["threads"],
-    " threads are copied in. Projects and settings stay."
-  ],
-  "e3918795b93d392f": "A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.",
-  "744985ab3a0d1e4e": "Annuler",
-  "3a40b49646c14c29": "Sauvegarder et remplacer",
-  "df17cf2d913de7f3": [
-    "Avant : ",
-    ["pmBefore"],
-    " fils ici, ",
-    ["t3"],
-    " dans T3 Code. Après : ",
-    ["pmAfter"],
-    " fils ici. Importés ",
-    ["imported"],
-    ", supprimés ",
-    ["removed"],
-    ", ignorés ",
-    ["skipped"],
-    "."
-  ],
-  "f1d37f71bd0486f8": [
-    "Ignorés : ",
-    ["running"],
-    " en cours dans T3 Code, ",
-    ["already"],
-    " déjà importés, ",
-    ["noProject"],
-    " sans projet, ",
-    ["conflicts"],
-    " en échec."
-  ],
-  "61eef34fb90431c1": [
-    "Backup: ",
-    ["path"],
-    ". To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space."
-  ],
-  "ef6bc7b3f1ed1ffe": "Impossible de créer le chef de projet",
-  "623db16f79199717": "Impossible de faire de ce fil un PM",
-  "5423f58e7354affd": "Ce fil est maintenant un PM",
-  "362b5b0979c65e88": "Son prochain tour commence avec le playbook et les outils de PM.",
-  "faeca3ca431e5297": "Impossible de refaire de ce PM un fil normal",
-  "5d3ebea344f18a8d": "C'est de nouveau un fil normal",
-  "e8dfd0847bd4978f": "Ses tâches sont conservées. Refaites-en un PM pour les reprendre.",
-  "32a00bae35a5a920": "Vérifie les versions GitHub de PM3code au lancement et toutes les quatre heures. Désactivé, il ne vérifie que lorsque vous choisissez Rechercher des mises à jour.",
+  "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Réinitialiser la vérification des mises à jour de l’app",
   "ff1943c849139c6b": "Rechercher automatiquement les mises à jour de l’app",
-  "a66c4d16d0fe6e27": "Impossible d’enregistrer la mission",
-  "4c7cdd3a43cfde86": "Chef de projet",
-  "4fca46c7b349113b": "Modifier la mission et les consignes",
-  "f864dc97df2cd369": "Mission",
-  "873218f592f8558a": "Consignes permanentes",
-  "83a9f272b782c905": "Une par ligne.",
   "ab72d114d0d156a9": "Enregistrer",
-  "9bea5b2c0b7d77a7": "Pas encore de mission. Le PM la définit dès qu’il connaît le brief.",
-  "100b1c08b889889d": [
-    [
-      "count",
-      "plural",
-      {
-        "=0": "Aucune consigne permanente",
-        "one": [["count"], " consigne permanente"],
-        "other": [["count"], " consignes permanentes"]
-      }
-    ]
-  ],
-  "ce912d35bf958a15": ["Reprend après ", ["time"]],
-  "1f9cfad05401db8e": "Requiert votre attention",
-  "c18cc38604c1ef8e": "Bloqué",
-  "1a6e2983a9891b30": "En cours",
-  "e327e11baceae285": "Personne n’y travaille",
-  "fd3f2c74893dc126": "En attente",
-  "535d75e763b140c6": "Plus tard",
-  "c2dc45ea0559ed0f": "Terminé",
-  "671eae45e0e3b66a": "Abandonné",
-  "8bf6e089fb51b05d": "Tâches",
-  "14553b1ed5d29e15": [["count"], " ouvertes"],
-  "24f72c662c41ed24": "Aucune tâche pour l’instant.",
-  "67e9ccf119f75515": "ta réponse",
-  "a5a4fdb760b68cf2": "un autre élément",
-  "0c4f08fb95aaedb8": [["done"], " étapes sur ", ["total"]],
-  "e39efeb46532db15": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " pour vous"],
-        "other": [["count"], " pour vous"]
-      }
-    ]
-  ],
-  "2e56ba8fc428aa2e": "PR",
-  "c58b93a7d1fc5b54": "Issue",
-  "83e7fe6401f0176f": "Lien",
-  "5abf49ccaf378bfb": ["En attente de ", ["target"]],
   "a64bf8a49e0b84ca": "En cours",
-  "ef5edd2b47698b04": "Attend votre réponse",
-  "6a77d9517e0a9989": "Inactif",
-  "5a42afbd6757501c": "Exécutants",
-  "826d0e5f70ad5ea1": ["Sur ", ["computer"]],
-  "f82a811eb89344c1": "Perdu",
-  "22d90d8565e9c83b": "Injoignable",
-  "560f15b3edeb38cc": "Impossible d’enregistrer la note de mémoire",
-  "9a7160012020a576": "Mémoire",
-  "b76f3a0a07d56bee": "Ajouter une note de mémoire",
-  "73ccfb64b1106c0d": "Aucune note de mémoire pour l’instant.",
-  "e5a18acb8495ad31": "Note de mémoire",
-  "a916dea48c3d2823": ["Modifier la note de mémoire ", ["number"]],
-  "428cb46ac1c36bc8": ["Supprimer la note de mémoire ", ["number"]],
-  "ff473a182d2eb0ab": "Impossible de supprimer la note de mémoire",
-  "2677c0ea20f2f9d4": "Une note d’une ligne que le PM conserve",
-  "55577e4e9a4e0694": "Nouvelle note de mémoire",
-  "de45b828166cca64": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " ping de plus"],
-        "other": [["count"], " pings de plus"]
-      }
-    ]
-  ],
-  "98ec0f49b8fcf92e": [["count"], " de plus bloqués"],
-  "d5bd566473efdf90": [["count"], " de plus terminés"],
-  "d7fd5405856262ab": "Boîte de réception",
-  "c40dd083ef2241c1": "Afficher moins",
-  "727f6d70d62c2762": [["count"], " archivés"],
-  "c9d86f68f5e2e61f": "Annuler",
-  "a9c009ddc444e832": "Ignorer",
-  "0308bab3285da649": "Reportés",
-  "60642a4ddeaa5b82": "Récents",
-  "f975d2aec7ef8fde": ["Tout archiver, ", ["count"]],
-  "7c552541e120810e": "Tout archiver",
-  "cd0781ccfb5a27fc": "Archiver tous les éléments récents",
-  "2e1415ec187100ed": "Boîte de réception de la session",
-  "a92e50911a8a7a43": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "ping",
-        "other": "pings"
-      }
-    ]
-  ],
-  "524d6a6dee7071d6": "Ouvrir les pings dans Travail",
-  "7c0301d8bd045f5b": "bloqués",
-  "8ad464dfc1e6d7b4": "Ouvrir les bloqués dans Travail",
-  "c5deb8515654687f": "en cours",
-  "881ddd39347c4767": "Ouvrir les en cours dans Travail",
-  "fd85879c71628512": "Rien en cours",
-  "a7ae92df1ef99d5c": "Afficher la boîte de réception",
-  "778290161e99b9fa": "Replier la boîte de réception",
-  "e82459004a28f1e9": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " page"],
-        "other": [["count"], " pages"]
-      }
-    ]
-  ],
-  "4f02ebcb71b1b52a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tâche"],
-        "other": [["count"], " tâches"]
-      }
-    ]
-  ],
-  "2cb93273ea7d4422": "Archiver toutes les pages et tâches simples",
-  "36140ad2f4f16672": "Ce tour n’est plus chargé dans ce chat.",
-  "0656ceea3c38ca59": "Ouvrez d’abord un fil dans un projet, ou choisissez-en un avec « Nouveau PM dans… » dans la palette de commandes.",
-  "0699cc83d78e1635": "Nouveau PM",
-  "32350d23ab223346": ["Nouveau PM dans ", ["project"]],
-  "8ba7f076310683ca": "Nouveau PM dans…",
-  "ecba5df38e97ffdd": "Projets",
-  "e5452ddd03f93744": "Redevenir un fil normal",
-  "f73258e253f66924": "En faire un PM",
-  "d5c3087874b4aaba": "Impossible d’envoyer la réponse",
-  "bf5181ce71943d7f": "Impossible d’envoyer la réponse",
-  "ab2f698eb696e0b2": "Impossible d’ouvrir la page",
-  "a331c9d02a7647c0": "Impossible de réactiver",
-  "fde9879c55eaf1be": "Impossible de reporter",
-  "2f05ed82c3a86a89": "Impossible d’archiver la page",
-  "b7210f834869fb13": "Impossible d’ignorer la question",
-  "a921e476d7dd5d76": "Impossible d’annuler l’archivage",
-  "1f693c9684e891ff": "Impossible d’annuler l’action",
-  "e0be3c29992ec944": "Impossible d’archiver",
-  "6a694d19f8c4deff": "maintenant",
-  "c25ffd31337ecd74": [["count"], " min"],
-  "1f310e50b5e99c87": [["count"], " h"],
-  "43f6422e06efda0d": "hier",
-  "e65674325493e063": [["count"], " j"],
-  "c75e542ee79e63e3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " heure"],
-        "other": [["count"], " heures"]
-      }
-    ]
-  ],
-  "071e61d667dc5c90": ["Reporter « ", ["title"], " »"],
-  "b83812dcaadadf38": "Réactiver",
-  "be5d3bdca59eba81": "Ce message n’est pas chargé",
-  "83c020b3b2daec26": "Afficher dans le chat",
-  "9880fe9e17e7fe6e": "Marquer comme répondu",
-  "3da73251e71a30f9": "Archiver",
-  "487cb8e319034ca3": "Reporter",
-  "1d6d1bc6b624d711": "Copier en Markdown",
-  "be7b88abe957691a": "Mentionner dans la zone de chat",
-  "9a726dafca1759f6": "Répondre",
-  "bc711b2e252eaedc": ["Répondre à propos de ", ["title"], "…"],
-  "250605074d26c6e3": "Votre réponse…",
-  "c40cfafd34538c75": "Répondre…",
-  "705172f7a0f760f7": "Répondre dans la zone de chat",
-  "2567939ebfbc10dd": "Ajouter au prompt",
-  "e72fde0355deef79": "Envoyer la réponse",
-  "f61468b177b2655c": "Envoyer la réponse",
-  "67e3377723770ded": "Choix",
-  "00e0805f5fbcf24f": "Terminé",
-  "d1f11d922ccbe09c": [["count"], " pages du dernier tour"],
-  "b424b33516ff5cf8": [["count"], " pages d’un tour précédent"],
-  "9fe82cc5ff72fe82": "Réduire",
-  "73e8b461a9d43596": "Développer",
-  "55167a6e7d6b29e9": "Archiver toutes les pages",
-  "c1e424b1544bf550": "Détails",
-  "93a52d6802cd4bf1": "Ouvrir la page",
-  "8396730fdefc3030": ["de retour dans ", ["age"]],
   "3d7bbc303ccd2dd1": "Plus d’actions",
-  "b8d6c5f25ccf4847": "Modifier la mission",
-  "72e7f31b5ee4f668": "Le PM reçoit chaque modification sous forme de message, pour en tenir compte au tour suivant.",
-  "b82b9789bf337ac6": "N'avance pas",
-  "5ba04d135ad1b38c": "No progress for a while, even after Agent Space nudged it",
-  "c240ecc4af0eb7f8": "Impossible d’envoyer vos réponses",
-  "66a4fff23cfdaf42": "Vos réponses n’ont pas été envoyées.",
-  "62f14f894ce8f1dd": "Page en direct",
-  "cbc8c349c33c0b8b": "Plus",
-  "64b067387d0c1fc2": "Exporter la page",
-  "7160327ea6c0726c": "Ouvrir dans le navigateur",
-  "acb2dde56f6e0bf1": "Masquer",
-  "10da7d087cc8511f": "Fermer",
-  "bcc3eab18ddfbb0b": "Chargement de la page…",
-  "59b4bb772118a6c8": "APK Android",
-  "8ae630fad7cc408e": "Agent Space Android app (APK) on GitHub Releases",
   "4a0416afb15c416c": "swarm agent unique solo coordinateur travailleurs nouveau fil mode par défaut",
-  "7d5bf74631c2c1ec": "pm chef de projet coordinateur exécutants désactiver activer",
-  "391350b3c69e4643": "pm chef de projet guide règles chaque pm",
-  "0268ee43aaafc404": "t3 code importer fils remplacer projets réglages suivre lancement",
-  "8085925ed75beeae": "pm3code bureau app nouvelle version release github mise à jour automatique désactiver",
-  "52b65ad35167142b": "Chef de projet : Nouveau",
-  "5e81b3d594c754d8": "Chef de projet : Activer la boîte de réception",
-  "460ed4c44cabf74f": "PM",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " tâche"],
-        "other": [["count"], " tâches"]
-      }
-    ]
-  ],
-  "d6cf70809522e27c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " question"],
-        "other": [["count"], " questions"]
-      }
-    ]
-  ],
-  "46a2d073f3013cb7": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " exécutant"],
-        "other": [["count"], " exécutants"]
-      }
-    ]
-  ],
-  "da9a749bd04f38a5": "Bloqué",
-  "31508b4728bd6abe": "Requiert votre attention",
-  "e403c0f9727a637a": [["count"], " actifs"],
-  "d2d7cc8efe682022": [
-    [
-      "items",
-      "plural",
-      {
-        "one": [["items"], " tâche ouverte"],
-        "other": [["items"], " tâches ouvertes"]
-      }
-    ],
-    " · ",
-    [
-      "asks",
-      "plural",
-      {
-        "one": [["asks"], " question"],
-        "other": [["asks"], " questions"]
-      }
-    ],
-    " · ",
-    [
-      "workers",
-      "plural",
-      {
-        "one": [["workers"], " exécutant"],
-        "other": [["workers"], " exécutants"]
-      }
-    ],
-    " (",
-    ["running"],
-    " actifs)"
-  ],
+  "17a1bb6b9a555660": "agent space desktop app new version release github auto update off",
+  "a236d3e63d42aa76": "Agent Space",
   "73408ae11cb46216": [
     [
       "count",
@@ -560,7 +180,6 @@
       }
     ]
   ],
-  "5de720afc900ade9": "En attente",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "Saisie",
   "1381f649a54865d2": "Name",
@@ -569,26 +188,10 @@
   "58b6377aad1855b2": "Ask an agent to improve it",
   "f1c2b5efcc7cc7e7": "Unsaved changes",
   "97585565390197f6": "Discard",
-  "031c049071f40f98": "Modifier la mission…",
-  "304d3527f4241bf2": "Épingler le PM",
-  "9281033c407fcf57": "Désépingler le PM",
-  "cb59e3b3c36771e4": "Renommer le PM",
-  "be37c199ea34d4ae": "Archiver le PM",
-  "3414fd360e1fe94a": "Supprimer le PM…",
-  "cf2ee8770116d10a": "Terminé",
-  "7862254677453979": "Attend une réponse",
-  "8701a63acf2dba07": "Silencieux depuis 8 min",
-  "c985644c3dee788c": "Arrêté en plein tour",
-  "2a92fb005e97f80d": "Inactif malgré du travail dû",
-  "231cab1abe5f7c3b": "Redémarré",
-  "4324b75308ab5ce0": ["Rapport de « ", ["worker"], " »"],
-  "db682b79be90f671": ["Archivé · ", ["title"]],
-  "5fc6b908355b3b10": ["Réponses · ", ["title"]],
-  "ea9f6341ba4dddf2": "Le chef de projet a été prévenu.",
   "d37284be709c98cf": "Impossible d’installer la mise à jour",
   "922783a6b2755f58": "L’installation a échoué.",
-  "17349e0b6f8ac56e": ["PM3code ", ["version"], " est prêt"],
-  "483ac04a5ab75571": "Une mise à jour de PM3code est prête",
+  "b9fe4ab6fe750a38": ["Agent Space ", ["version"], " is ready"],
+  "c2f578dacc06b499": "An Agent Space update is ready",
   "93c20a60dd5c5d35": "Redémarrez pour mettre à jour.",
   "9f7e11e10f43ec0f": "Redémarrer",
   "3921cceee05d5540": "Nouveautés",

@@ -18,7 +18,7 @@ import {
   messagesTo,
   PROJECT,
   shellFor,
-} from "../../apps/server/src/pm/Pm.testkit.ts";
+} from "../../apps/server/src/swarm/Swarm.testkit.ts";
 import * as Handlers from "../../apps/server/src/swarm/SwarmMcpHandlers.ts";
 import { SwarmToolkit } from "../../apps/server/src/swarm/SwarmMcpTools.ts";
 import * as Swarm from "../../apps/server/src/swarm/SwarmService.ts";

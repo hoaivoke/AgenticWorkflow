@@ -409,7 +409,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
           ConfigProvider.layer(ConfigProvider.fromEnv({ env: { PM_MAC_SIGN_IDENTITY: "TESTID" } })),
         ),
       );
-      assert.isTrue(String(config.afterPack).endsWith("scripts/prepare-server-compile-cache.cjs"));
+      assert.isTrue(String(config.afterPack).endsWith("scripts/macos-after-pack.ts"));
       assert.isTrue(String(config.afterSign).endsWith("scripts/pm-mac-self-sign-after-pack.ts"));
       assert.deepEqual(config.electronFuses, {
         enableNodeCliInspectArguments: false,

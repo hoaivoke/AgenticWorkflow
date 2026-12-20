@@ -5,8 +5,8 @@
 // small prompt templates. Every command works on every provider because it becomes plain text.
 import type { AgentSpaceDefaultMode } from "@t3tools/contracts";
 
-// A synchronous mirror of the setting, read on every turn. PmService loads it at startup (where a
-// missing value means Swarm) and keeps it current; a server without the PM layer stays single.
+// A synchronous mirror of the setting, read on every turn. AgentSpaceSettings loads it at startup
+// (where a missing value means Swarm) and keeps it current; a server without the layer stays single.
 const state: { defaultMode: AgentSpaceDefaultMode } = { defaultMode: "single" };
 
 export const agentSpaceMode = {
@@ -127,11 +127,10 @@ export function expandAgentSpacePrompt(input: {
 /**
  * Whether a turn is a thread's first user message that should start as a Swarm coordinator:
  * Swarm is the default, a person typed it, and the thread is a top-level chat (not a worker,
- * subagent, side chat, fork, workflow step, delegated task or project manager).
+ * subagent, side chat, fork, workflow step or delegated task).
  */
 export function startsSwarmByDefault(input: {
   readonly defaultMode: AgentSpaceDefaultMode;
-  readonly isProjectManager: boolean;
   readonly isFirstTurn: boolean;
   readonly message: {
     readonly createdBy: string;
@@ -150,7 +149,6 @@ export function startsSwarmByDefault(input: {
   return (
     input.defaultMode === "swarm" &&
     input.isFirstTurn &&
-    !input.isProjectManager &&
     input.message.createdBy === "user" &&
     input.message.scheduledTaskId === undefined &&
     input.thread.lineage.parentThreadId === null &&

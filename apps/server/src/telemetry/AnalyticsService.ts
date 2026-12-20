@@ -82,13 +82,6 @@ const TelemetryEnvConfig = Config.all({
   wslDistroName: Config.String("WSL_DISTRO_NAME").pipe(Config.option),
 });
 
-/**
- * t3code-pm: PM3code sends no analytics, so no env var, setting or managed policy turns this on.
- * Only upstream's tests set it to false, to keep the sender below under test.
- */
-export const PmNoAnalytics = Context.Reference<boolean>("t3/telemetry/PmNoAnalytics", {
-  defaultValue: () => true,
-});
 // Users name or import their own distros, so only well-known families are reported.
 const WSL_DISTRO_FAMILIES = [
   ["ubuntu", "Ubuntu"],
@@ -156,14 +149,6 @@ function serverOsFromNodePlatform(platform: string): ClientOs {
 /** @public */
 /** @public */
 export const make = Effect.gen(function* () {
-  // t3code-pm: nothing is buffered, no install id is created and nothing is sent.
-  if (yield* PmNoAnalytics) {
-    return AnalyticsService.of({
-      record: Effect.fn("AnalyticsService.record")(() => Effect.succeed(false)),
-      flush: Effect.void,
-      recordOwners: Effect.fn("AnalyticsService.recordOwners")(() => Effect.void),
-    });
-  }
   const telemetryConfig = yield* TelemetryEnvConfig;
   const hostEnvironment = yield* HostProcess.Environment;
   const awaitingShellConsent = hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1";

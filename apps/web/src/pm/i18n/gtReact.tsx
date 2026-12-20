@@ -1,7 +1,6 @@
 // t3code-pm: upstream files import gt-react through this module (vite.config.ts redirects them),
 // so every string they show says PM3code where upstream's says T3 Code. PM files import the real one.
 import { pmAppName } from "@t3tools/pm/identity";
-import { PM_COPY_OVERRIDES } from "../phoneApp";
 import {
   Currency,
   DateTime,
@@ -74,26 +73,19 @@ T._gtt = RealT._gtt;
 
 const isTemplate = (value: unknown): value is TemplateStringsArray =>
   Array.isArray(value) && "raw" in value;
-const overrideFor = (strings: TemplateStringsArray, holes: readonly unknown[]) =>
-  holes.length === 0 && strings.length === 1 ? PM_COPY_OVERRIDES.get(strings[0]!) : undefined;
 
 // Hooks the React Compiler memoizes, so callers keep a stable function as upstream's do.
 // Builds rewrite gt`...` to gt({ $_hash })`...` or gt({ $_hash, $_tree }, values), so every
 // shape passes through and only the text it returns changes.
 export function useGT(): GT {
   const gt = useUpstreamGT() as unknown as (...args: unknown[]) => unknown;
-  const resolve = useUpstreamMessages();
-  const finish = (strings: unknown, holes: readonly unknown[], text: unknown) => {
-    const override = isTemplate(strings) ? overrideFor(strings, holes) : undefined;
-    if (override !== undefined) return resolve(override);
-    return typeof text === "string" ? pmAppName(text) : text;
-  };
+  const finish = (text: unknown) => (typeof text === "string" ? pmAppName(text) : text);
   return ((first: TemplateStringsArray | GTOptions, ...rest: unknown[]) => {
-    if (isTemplate(first)) return finish(first, rest, gt(first, ...rest));
+    if (isTemplate(first)) return finish(gt(first, ...rest));
     const result = gt(first, ...rest);
-    if (typeof result !== "function") return finish(undefined, rest, result);
+    if (typeof result !== "function") return finish(result);
     return (strings: TemplateStringsArray, ...holes: unknown[]) =>
-      finish(strings, holes, (result as (...args: unknown[]) => unknown)(strings, ...holes));
+      finish((result as (...args: unknown[]) => unknown)(strings, ...holes));
   }) as GT;
 }
 

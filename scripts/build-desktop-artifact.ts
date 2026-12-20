@@ -3149,7 +3149,10 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         artifactName:
           updateChannel === "nightly"
             ? "T3-Code-Nightly-${arch}.${ext}"
-            : pmBuild("PM3code-${arch}.${ext}", "T3-Code-${arch}.${ext}"), // t3code-pm:
+            : pmBuild(
+                `${PM.productName.replaceAll(" ", "-")}-\${arch}.\${ext}`,
+                "T3-Code-${arch}.${ext}",
+              ), // t3code-pm:
       };
     }
     buildConfig.deb = {

@@ -53,7 +53,6 @@ import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSe
 import { useCloudLinkState } from "../../cloud/cloudLinkState";
 import { hasCloudPublicConfig } from "../../cloud/publicConfig";
 import { PRIVACY_POLICY_URL } from "../../legalLinks";
-import { PM_COLLECTS_USAGE_DATA } from "../../pm/usageData"; // t3code-pm:
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { retryClerkLoad, useClerkLoadFailed } from "../clerk/clerkLoadFailure";
 import { useT3ConnectAuthPrompt } from "../clerk/useT3ConnectAuthPrompt";
@@ -328,11 +327,7 @@ export function WelcomePage({
         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
         {isElectron ? <WorkspacePageHeader electron /> : null}
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
-          {/* t3code-pm: data-pm-welcome lets the Ghostex theme set the setup page on glass. */}
-          <div
-            data-pm-welcome
-            className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20"
-          >
+          <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col px-6 pt-12 pb-8 sm:pt-20">
             <AgentsSection
               environmentId={environmentId}
               label={label}
@@ -398,7 +393,7 @@ export function WelcomePage({
                 </Button>
               </div>
             </div>
-            {PM_COLLECTS_USAGE_DATA ? <TelemetryNotice environmentId={environmentId} /> : null}
+            <TelemetryNotice environmentId={environmentId} />
           </div>
         </div>
       </div>

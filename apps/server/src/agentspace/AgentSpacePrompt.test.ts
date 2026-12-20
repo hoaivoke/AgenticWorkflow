@@ -1,21 +1,26 @@
 import { describe, expect, it } from "@effect/vitest";
 import { CommandId, MessageId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { OrchestrationEffectWorkerV2 } from "../orchestration-v2/EffectWorker.ts";
 import { OrchestratorV2 } from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import {
   type CapturedTurn,
   makeCapturingCodexAdapter,
 } from "../../testkit/CapturingCodexAdapter.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
+  agentSpaceMode,
   expandAgentSpacePrompt,
   isAgentSpaceCommand,
   startsSwarmByDefault,
 } from "./AgentSpacePrompt.ts";
+import * as AgentSpaceSettings from "./AgentSpaceSettings.ts";
 
 const topLevel = {
   lineage: { parentThreadId: null },
@@ -25,7 +30,6 @@ const topLevel = {
 
 const firstUserTurn = {
   defaultMode: "swarm" as const,
-  isProjectManager: false,
   isFirstTurn: true,
   message: { createdBy: "user" },
   thread: topLevel,
@@ -86,7 +90,6 @@ describe("startsSwarmByDefault", () => {
     expect(startsSwarmByDefault(firstUserTurn)).toBe(true);
     expect(startsSwarmByDefault({ ...firstUserTurn, defaultMode: "single" })).toBe(false);
     expect(startsSwarmByDefault({ ...firstUserTurn, isFirstTurn: false })).toBe(false);
-    expect(startsSwarmByDefault({ ...firstUserTurn, isProjectManager: true })).toBe(false);
     expect(startsSwarmByDefault({ ...firstUserTurn, message: { createdBy: "agent" } })).toBe(false);
     expect(
       startsSwarmByDefault({
@@ -164,3 +167,83 @@ it.effect.each([
     }).pipe(Effect.provide(layer));
   }),
 );
+
+describe("AgentSpaceSettings", () => {
+  it.effect("defaults to swarm on a fresh database without creating PM3 tables", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const settings = yield* AgentSpaceSettings.AgentSpaceSettings;
+      expect(yield* settings.getSettings).toEqual({
+        enabled: false,
+        defaultMode: "swarm",
+        playbookVersion: 0,
+        playbookOverrides: [],
+      });
+      expect(agentSpaceMode.get()).toBe("swarm");
+
+      const updated = yield* settings.setSettings({ defaultMode: "single" });
+      expect(updated).toEqual({
+        enabled: false,
+        defaultMode: "single",
+        playbookVersion: 0,
+        playbookOverrides: [],
+      });
+      expect(agentSpaceMode.get()).toBe("single");
+
+      const tables = yield* sql<{ readonly name: string }>`
+        SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'pm_%'
+      `;
+      const names = new Set(tables.map((row) => row.name));
+      expect(names.has("pm_swarms")).toBe(true);
+      expect(names.has("pm_settings")).toBe(true);
+      expect(names.has("pm_threads")).toBe(false);
+      expect(names.has("pm_asks")).toBe(false);
+    }).pipe(
+      Effect.provide(
+        AgentSpaceSettings.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+      ),
+    ),
+  );
+
+  it.effect("preserves and updates saved default mode when opening a legacy fork database", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        CREATE TABLE pm_migrations (
+          migration_id INTEGER PRIMARY KEY NOT NULL,
+          created_at DATETIME NOT NULL DEFAULT current_timestamp,
+          name VARCHAR(255) NOT NULL
+        )
+      `;
+      yield* sql`INSERT INTO pm_migrations (migration_id, name) VALUES (1, 'PmTables'), (5, 'PmWorkerComputers'), (103, 'PmSwarmProgress')`;
+      yield* sql`CREATE TABLE pm_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL) WITHOUT ROWID`;
+      yield* sql`INSERT INTO pm_settings (key, value_json) VALUES ('default_mode', '"single"')`;
+
+      const { initial, afterWrite } = yield* Effect.gen(function* () {
+        const settings = yield* AgentSpaceSettings.AgentSpaceSettings;
+        const initial = yield* settings.getSettings;
+        expect(agentSpaceMode.get()).toBe("single");
+        const afterWrite = yield* settings.setSettings({ defaultMode: "swarm" });
+        return { initial, afterWrite };
+      }).pipe(Effect.provide(AgentSpaceSettings.layer));
+
+      expect(initial).toEqual({
+        enabled: false,
+        defaultMode: "single",
+        playbookVersion: 0,
+        playbookOverrides: [],
+      });
+      expect(afterWrite).toEqual({
+        enabled: false,
+        defaultMode: "swarm",
+        playbookVersion: 0,
+        playbookOverrides: [],
+      });
+      expect(agentSpaceMode.get()).toBe("swarm");
+      const rows = yield* sql<{ readonly value_json: string }>`
+        SELECT value_json FROM pm_settings WHERE key = 'default_mode'
+      `;
+      expect(rows).toEqual([{ value_json: '"swarm"' }]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+});

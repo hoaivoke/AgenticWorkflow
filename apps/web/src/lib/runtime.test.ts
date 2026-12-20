@@ -1,25 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Tracer from "effect/Tracer";
-import { vi as viMock } from "vite-plus/test"; // t3code-pm:
 // Load the runtime's module graph once at collection, outside the per-test timeout;
 // each case re-evaluates it from that cache after vi.resetModules().
 import "./runtime";
-
-// t3code-pm: upstream's cases keep upstream's exporter; the PM3code case runs the real default.
-const pm = viMock.hoisted(() => ({ upstreamExporter: true }));
-viMock.mock("@t3tools/shared/relayTracing", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@t3tools/shared/relayTracing")>();
-  return {
-    ...actual,
-    layer: (...args: Parameters<typeof actual.layer>) =>
-      pm.upstreamExporter
-        ? actual.layer(...args).pipe(Layer.provide(Layer.succeed(actual.PmNoRelayTracing, false)))
-        : actual.layer(...args),
-  };
-});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -59,16 +44,8 @@ describe("web runtime relay telemetry policy", () => {
       server: false,
       exports: false,
     },
-    {
-      // t3code-pm:
-      surface: "PM3code with tracing configured",
-      desktopBridge: { getRelayTelemetryEnabled: () => true },
-      exports: false,
-      pmBuild: true,
-    },
   ])("applies $surface before the first relay span", async (surface) => {
     const { desktopBridge, exports } = surface;
-    pm.upstreamExporter = !("pmBuild" in surface && surface.pmBuild === true); // t3code-pm:
     vi.resetModules();
     vi.stubEnv("T3CODE_TELEMETRY_ENABLED", "false");
     vi.stubEnv("T3CODE_OTEL_SDK_DISABLED", "true");

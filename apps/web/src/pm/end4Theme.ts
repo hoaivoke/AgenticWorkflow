@@ -1,13 +1,19 @@
 // t3code-pm: end4-pC preset suite (layout/palettes adapted from pctrade/end4-pC; original five backgrounds from ahmad9059/HyprFlux).
 import {
   T3_CODE_DARK_THEME_COLORS,
+  type ThemeColorRole,
   type ThemeColors,
   type ThemeDefinition,
 } from "@t3tools/shared/themePalettes";
 
 import defaultArtB64 from "../../../../docs/pm/theme/end4/default.webp.b64?raw";
 import end4LayoutCss from "../../../../docs/pm/theme/pm3code-end4.css?raw";
-import { ghostexThemeVariable } from "./ghostexTheme";
+
+// Mirrors APP_THEME_VARIABLES in themePalette.ts; end4Theme.test.ts keeps the two in step.
+export function end4ThemeVariable(role: ThemeColorRole): string {
+  const name = role.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  return `--app-theme-${name}${role === "terminalSelection" ? "-background" : ""}`;
+}
 
 type ArtModule = { readonly default: string };
 
@@ -32,7 +38,7 @@ function buildEnd4Theme(spec: End4PresetSpec): ThemeDefinition {
     ...spec.colors,
   };
   const colorDecls = (Object.entries(colors) as Array<[keyof ThemeColors, string]>).map(
-    ([role, value]) => `  ${ghostexThemeVariable(role)}: ${value} !important;`,
+    ([role, value]) => `  ${end4ThemeVariable(role)}: ${value} !important;`,
   );
   const customDecls = Object.entries(spec.vars).map(([name, value]) => `  ${name}: ${value};`);
   const withArt = (artB64: string): ThemeDefinition => {
@@ -618,3 +624,6 @@ export const PM_END4_THEMES: ReadonlyArray<ThemeDefinition> = [
   PM_END4_TOKYO_THEME,
   PM_END4_FRIEREN_THEME,
 ];
+
+/** The theme a client starts with before anyone picks one. */
+export const PM_DEFAULT_THEME = PM_END4_THEME.id;

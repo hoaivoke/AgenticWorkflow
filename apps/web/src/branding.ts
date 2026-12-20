@@ -30,6 +30,6 @@ export const APP_DISPLAY_NAME =
   injectedDesktopAppBranding?.displayName ??
   formatAppDisplayName({ baseName: APP_BASE_NAME, stageLabel: APP_STAGE_LABEL });
 export const APP_VERSION = import.meta.env.APP_VERSION || "0.0.0";
-// t3code-pm: PM3code ships from its GitHub releases, the phone app as a sideloaded Android APK.
-export const DESKTOP_DOWNLOAD_URL = "https://github.com/maddada/pm3code/releases/latest";
-export const MOBILE_APP_URL = "https://github.com/maddada/pm3code/releases/latest";
+// agentspace: Agent Space ships from its GitHub releases.
+export const DESKTOP_DOWNLOAD_URL = "https://github.com/hoaivoke/AgenticWorkflow/releases/latest";
+export const MOBILE_APP_URL = "https://t3.codes/mobile";

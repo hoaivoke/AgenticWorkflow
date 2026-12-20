@@ -7,8 +7,8 @@
   "76413f68fb14b81c": "단일 에이전트",
   "df600b684e755d00": "에이전트 하나가 워커 없이 작업합니다.",
   "2568239c0df99bf4": "파이프라인이 있는 Swarm",
-  "1a3a8faaab731e8f": "새 스레드는 Swarm으로 시작합니다. 기본값은 설정의 프로젝트 매니저에서 바꿀 수 있습니다.",
-  "1a0be0e16b7b8087": "새 스레드는 단일 에이전트로 시작합니다. 기본값은 설정의 프로젝트 매니저에서 바꿀 수 있습니다.",
+  "d96fa36888fdeac9": "New threads start as a Swarm. Change the default in Settings, Agent Space.",
+  "98ebdcd6ee68a85a": "New threads start with a single agent. Change the default in Settings, Agent Space.",
   "40de30924fe3abea": [
     "Applies to this message. Choosing Swarm makes this thread a coordinator; edit",
     " ",
@@ -139,38 +139,11 @@
     "”"
   ],
   "c2012eda0b042861": "No skills match.",
-  "b727cc1aecf21cec": "다른 컴퓨터의 워커",
   "8b7932b5671192f3": "설정을 저장하지 못했습니다",
   "bd96d1be6b0a3e4e": "새 스레드",
   "67ce7f417cb81875": "Swarm: 첫 메시지로 스레드가 코디네이터가 되어 작은 작업은 직접 하고 작업이 나뉘면 워커 에이전트를 시작합니다. 단일 에이전트: 에이전트 하나가 작업합니다. 스레드마다 고르려면 메시지를 /solo 또는 /swarm 으로 시작하세요.",
   "831733c3a0953dd5": "기본 모드",
-  "2e6f0e2a3aa66c14": "프로젝트 매니저",
-  "bff7f835ae98e1bc": "프로젝트 매니저 스레드를 추가합니다. 프로젝트의 작업을 계획하고, 워커 스레드를 시작하고, 진행 상황을 추적합니다. 끄면 모든 PM 보기, 도구, 감시가 숨겨지고 PM 스레드는 일반 스레드로 표시되며, 삭제되는 것은 없습니다.",
-  "235737e6fb90920f": "Project Managers (Agent Space)",
-  "beaacc8d135e7907": "플레이북",
-  "33c6f7a51f38dea9": "기본 제공 플레이북",
-  "fa86d00283f6284a": [
-    "버전 ",
-    ["version"],
-    ". 모든 PM은 시작할 때, 압축 후, 버전이 올라갈 때 이를 읽습니다."
-  ],
-  "559b9c2584333c37": "보기",
-  "0bfce86e3aa1bbdc": "모든 PM에 대해 플레이북 다음에 추가되는 규칙으로, 한 줄에 하나씩 입력합니다. 각 PM의 상시 지침은 이 규칙 다음에 적용됩니다.",
-  "54bd3f73cb88f20a": "플레이북 재정의",
-  "70a15b58dbfda86f": "워커에게는 영어로 지시하고, 나에게는 짧은 섹션으로 답해 줘.",
-  "a526864186e2322c": "재정의 저장",
-  "6851af044a6a5c29": "PM 플레이북",
   "0a85b907cb9dc873": "완료",
-  "721a8cb5e8badd58": [
-    "켜짐. PM은",
-    " ",
-    {
-      "t": "Link",
-      "i": 1,
-      "c": "환경"
-    },
-    "에서 연결한 컴퓨터에서 워커를 시작할 수 있습니다. 규칙과 각 컴퓨터의 부하 및 남은 사용량에 따릅니다."
-  ],
   "fd0a7c2b18ce228b": "시작 안 함",
   "8e87a705b94895b2": "실행 중",
   "cfc3f175863ddf0f": "중지됨",
@@ -188,355 +161,15 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
-  "0ca7f4f8d2848259": "스레드를 바꾸지 못했습니다",
-  "028fbef0658f07ba": "스레드를 가져오지 못했습니다",
-  "2b4fd263ff9d4ff6": "마지막 실행: T3 Code를 찾지 못해 아무것도 읽지 않았습니다.",
-  "5a2ab0c84902cbd5": [
-    "마지막 실행: 프로젝트 ",
-    ["projects"],
-    "개 추가, 설정 ",
-    ["settings"],
-    "개 업데이트."
-  ],
-  "8c4ae6bd76f65165": "이 컴퓨터에서 T3 Code를 찾지 못했습니다.",
-  "3d011db39901c13b": [
-    "T3 Code (",
-    ["home"],
-    "): ",
-    ["threads"],
-    " threads in ",
-    ["projects"],
-    " projects. Agent Space: ",
-    ["pmThreads"],
-    " threads, ",
-    ["imported"],
-    " of them imported."
-  ],
-  "0e95b259c43cb22a": "T3 Code에서 가져오기",
-  "61c7a13e9cb3eff9": "실행할 때마다 T3 Code 따르기",
-  "e5b0ca6257b342b6": "실행할 때마다 T3 Code의 새 프로젝트를 추가하고 여기서 바꾸지 않은 설정을 복사합니다. 사본을 읽으므로 T3 Code의 파일은 절대 바뀌지 않습니다.",
-  "3d57efc5e941cd4b": "스레드",
-  "77889b284750898c": "Import copies T3 Code's threads in full and puts them beside yours. Replace removes Agent Space's threads first, after a backup. Threads running in T3 Code are left out.",
-  "617ff6bc41be7bcf": "T3 Code's database is newer than this Agent Space understands. Update Agent Space, then import.",
-  "20ef7845b99603bb": "가져오는 중…",
-  "f472c6cd157d4d7a": "스레드 가져오기",
-  "cae1855877242c2a": "바꾸는 중…",
-  "95c11beafd06ce6d": "스레드 바꾸기…",
-  "7cdb803aacb0babd": "마지막 가져오기",
-  "cd6c24a732ff99b0": "Replace Agent Space's threads?",
-  "cf88fe2dbe158fdc": [
-    "Agent Space's ",
-    ["pmThreads"],
-    " threads, with their PMs, items and asks, are removed, and T3 Code's ",
-    ["threads"],
-    " threads are copied in. Projects and settings stay."
-  ],
-  "e3918795b93d392f": "A backup of Agent Space's database is saved first. The result shows where it is and how to put it back.",
-  "744985ab3a0d1e4e": "취소",
-  "3a40b49646c14c29": "백업하고 바꾸기",
-  "df17cf2d913de7f3": [
-    "이전: 여기 스레드 ",
-    ["pmBefore"],
-    "개, T3 Code에 ",
-    ["t3"],
-    "개. 이후: 여기 스레드 ",
-    ["pmAfter"],
-    "개. 가져옴 ",
-    ["imported"],
-    ", 삭제 ",
-    ["removed"],
-    ", 건너뜀 ",
-    ["skipped"],
-    "."
-  ],
-  "f1d37f71bd0486f8": [
-    "건너뜀: T3 Code에서 실행 중 ",
-    ["running"],
-    "개, 이미 가져옴 ",
-    ["already"],
-    "개, 프로젝트 없음 ",
-    ["noProject"],
-    "개, 실패 ",
-    ["conflicts"],
-    "개."
-  ],
-  "61eef34fb90431c1": [
-    "Backup: ",
-    ["path"],
-    ". To put it back, quit Agent Space, copy it over statev2.sqlite in the userdata folder above it, delete statev2.sqlite-wal and statev2.sqlite-shm beside it, then start Agent Space."
-  ],
-  "ef6bc7b3f1ed1ffe": "프로젝트 매니저를 만들지 못했습니다",
-  "623db16f79199717": "이 스레드를 PM으로 만들지 못했습니다",
-  "5423f58e7354affd": "이 스레드는 이제 PM입니다",
-  "362b5b0979c65e88": "다음 턴부터 PM 플레이북과 도구를 사용합니다.",
-  "faeca3ca431e5297": "이 PM을 일반 스레드로 되돌리지 못했습니다",
-  "5d3ebea344f18a8d": "다시 일반 스레드가 되었습니다",
-  "e8dfd0847bd4978f": "항목은 유지됩니다. 다시 PM으로 만들면 이어서 진행할 수 있습니다.",
-  "32a00bae35a5a920": "실행할 때와 4시간마다 PM3code의 GitHub 릴리스에서 새 버전을 확인합니다. 끄면 업데이트 확인을 선택할 때만 확인합니다.",
+  "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "앱 업데이트 확인을 기본값으로 재설정",
   "ff1943c849139c6b": "앱 업데이트 자동 확인",
-  "a66c4d16d0fe6e27": "미션을 저장하지 못했습니다",
-  "4c7cdd3a43cfde86": "프로젝트 매니저",
-  "4fca46c7b349113b": "미션 및 지침 편집",
-  "f864dc97df2cd369": "미션",
-  "873218f592f8558a": "상시 지침",
-  "83a9f272b782c905": "한 줄에 하나씩.",
   "ab72d114d0d156a9": "저장",
-  "9bea5b2c0b7d77a7": "아직 미션이 없습니다. PM이 요청 내용을 파악하면 설정합니다.",
-  "100b1c08b889889d": [
-    [
-      "count",
-      "plural",
-      {
-        "=0": "상시 지침 없음",
-        "other": ["상시 지침 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "ce912d35bf958a15": [["time"], " 이후 재개"],
-  "1f9cfad05401db8e": "확인 필요",
-  "c18cc38604c1ef8e": "차단됨",
-  "1a6e2983a9891b30": "진행 중",
-  "e327e11baceae285": "작업 중이 아님",
-  "fd3f2c74893dc126": "대기 중",
-  "535d75e763b140c6": "나중에",
-  "c2dc45ea0559ed0f": "완료",
-  "671eae45e0e3b66a": "중단됨",
-  "8bf6e089fb51b05d": "작업 항목",
-  "14553b1ed5d29e15": [["count"], "개 열림"],
-  "24f72c662c41ed24": "아직 작업 항목이 없습니다.",
-  "67e9ccf119f75515": "당신의 답변",
-  "a5a4fdb760b68cf2": "다른 작업 항목",
-  "0c4f08fb95aaedb8": [["total"], "단계 중 ", ["done"], "단계"],
-  "e39efeb46532db15": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["나에게 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "2e56ba8fc428aa2e": "PR",
-  "c58b93a7d1fc5b54": "이슈",
-  "83e7fe6401f0176f": "링크",
-  "5abf49ccaf378bfb": [["target"], " 대기 중"],
   "a64bf8a49e0b84ca": "작업 중",
-  "ef5edd2b47698b04": "답변을 기다리는 중",
-  "6a77d9517e0a9989": "유휴",
-  "5a42afbd6757501c": "워커",
-  "826d0e5f70ad5ea1": [["computer"], "에서"],
-  "f82a811eb89344c1": "연결 끊김",
-  "22d90d8565e9c83b": "연결할 수 없음",
-  "560f15b3edeb38cc": "메모리 노트를 저장하지 못했습니다",
-  "9a7160012020a576": "메모리",
-  "b76f3a0a07d56bee": "메모리 노트 추가",
-  "73ccfb64b1106c0d": "아직 메모리 노트가 없습니다.",
-  "e5a18acb8495ad31": "메모리 노트",
-  "a916dea48c3d2823": ["메모리 노트 ", ["number"], " 편집"],
-  "428cb46ac1c36bc8": ["메모리 노트 ", ["number"], " 삭제"],
-  "ff473a182d2eb0ab": "메모리 노트를 삭제하지 못했습니다",
-  "2677c0ea20f2f9d4": "PM이 기억하는 한 줄 메모",
-  "55577e4e9a4e0694": "새 메모리 노트",
-  "de45b828166cca64": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["알림 ", ["count"], "개 더"]
-      }
-    ]
-  ],
-  "98ec0f49b8fcf92e": ["차단됨 ", ["count"], "개 더"],
-  "d5bd566473efdf90": ["완료됨 ", ["count"], "개 더"],
-  "d7fd5405856262ab": "받은편지함",
-  "c40dd083ef2241c1": "간략히 보기",
-  "727f6d70d62c2762": [["count"], "개 보관됨"],
-  "c9d86f68f5e2e61f": "실행 취소",
-  "a9c009ddc444e832": "닫기",
-  "0308bab3285da649": "다시 알림 대기",
-  "60642a4ddeaa5b82": "최근",
-  "f975d2aec7ef8fde": ["모두 보관, ", ["count"]],
-  "7c552541e120810e": "모두 보관",
-  "cd0781ccfb5a27fc": "최근 항목 모두 보관",
-  "2e1415ec187100ed": "세션 받은편지함",
-  "a92e50911a8a7a43": [
-    [
-      "count",
-      "plural",
-      {
-        "other": "개 알림"
-      }
-    ]
-  ],
-  "524d6a6dee7071d6": "작업에서 알림 열기",
-  "7c0301d8bd045f5b": "차단됨",
-  "8ad464dfc1e6d7b4": "작업에서 차단됨 열기",
-  "c5deb8515654687f": "진행 중",
-  "881ddd39347c4767": "작업에서 진행 중 열기",
-  "fd85879c71628512": "진행 중인 항목 없음",
-  "a7ae92df1ef99d5c": "받은편지함 보기",
-  "778290161e99b9fa": "받은편지함 접기",
-  "e82459004a28f1e9": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["페이지 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "4f02ebcb71b1b52a": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["할 일 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "2cb93273ea7d4422": "모든 페이지와 일반 할 일 보관",
-  "36140ad2f4f16672": "해당 턴은 더 이상 이 채팅에 로드되어 있지 않습니다.",
-  "0656ceea3c38ca59": "먼저 프로젝트의 스레드를 열거나, 명령 팔레트에서 \"새 PM 위치…\"로 프로젝트를 선택하세요.",
-  "0699cc83d78e1635": "새 PM",
-  "32350d23ab223346": [["project"], "에 새 PM"],
-  "8ba7f076310683ca": "새 PM 위치…",
-  "ecba5df38e97ffdd": "프로젝트",
-  "e5452ddd03f93744": "일반 스레드로 되돌리기",
-  "f73258e253f66924": "PM으로 만들기",
-  "d5c3087874b4aaba": "답변을 보내지 못했습니다",
-  "bf5181ce71943d7f": "답장을 보낼 수 없습니다",
-  "ab2f698eb696e0b2": "페이지를 열지 못했습니다",
-  "a331c9d02a7647c0": "다시 알림을 해제할 수 없습니다",
-  "fde9879c55eaf1be": "다시 알림을 설정할 수 없습니다",
-  "2f05ed82c3a86a89": "페이지를 보관할 수 없습니다",
-  "b7210f834869fb13": "질문을 닫지 못했습니다",
-  "a921e476d7dd5d76": "보관을 실행 취소할 수 없습니다",
-  "1f693c9684e891ff": "닫기를 실행 취소하지 못했습니다",
-  "e0be3c29992ec944": "보관할 수 없습니다",
-  "6a694d19f8c4deff": "지금",
-  "c25ffd31337ecd74": [["count"], "분"],
-  "1f310e50b5e99c87": [["count"], "시간"],
-  "43f6422e06efda0d": "어제",
-  "e65674325493e063": [["count"], "일"],
-  "c75e542ee79e63e3": [
-    [
-      "count",
-      "plural",
-      {
-        "other": [["count"], "시간"]
-      }
-    ]
-  ],
-  "071e61d667dc5c90": ["‘", ["title"], "’ 다시 알림"],
-  "b83812dcaadadf38": "다시 알림 해제",
-  "be5d3bdca59eba81": "해당 메시지가 로드되지 않았습니다",
-  "83c020b3b2daec26": "채팅에서 보기",
-  "9880fe9e17e7fe6e": "답변함으로 표시",
-  "3da73251e71a30f9": "보관",
-  "487cb8e319034ca3": "다시 알림",
-  "1d6d1bc6b624d711": "Markdown으로 복사",
-  "be7b88abe957691a": "채팅 입력란에 언급",
-  "9a726dafca1759f6": "답장",
-  "bc711b2e252eaedc": [["title"], "에 대해 답장…"],
-  "250605074d26c6e3": "답변…",
-  "c40cfafd34538c75": "답장…",
-  "705172f7a0f760f7": "채팅 입력란에서 답장",
-  "2567939ebfbc10dd": "프롬프트에 추가",
-  "e72fde0355deef79": "답변 보내기",
-  "f61468b177b2655c": "답장 보내기",
-  "67e3377723770ded": "선택지",
-  "00e0805f5fbcf24f": "완료",
-  "d1f11d922ccbe09c": ["지난 턴의 페이지 ", ["count"], "개"],
-  "b424b33516ff5cf8": ["이전 턴의 페이지 ", ["count"], "개"],
-  "9fe82cc5ff72fe82": "접기",
-  "73e8b461a9d43596": "펼치기",
-  "55167a6e7d6b29e9": "모든 페이지 보관",
-  "c1e424b1544bf550": "세부 정보",
-  "93a52d6802cd4bf1": "페이지 열기",
-  "8396730fdefc3030": [["age"], " 후 돌아옴"],
   "3d7bbc303ccd2dd1": "추가 작업",
-  "b8d6c5f25ccf4847": "미션 편집",
-  "72e7f31b5ee4f668": "PM은 각 변경 사항을 메시지로 받으므로 다음 턴에서 알게 됩니다.",
-  "b82b9789bf337ac6": "진행 없음",
-  "5ba04d135ad1b38c": "No progress for a while, even after Agent Space nudged it",
-  "c240ecc4af0eb7f8": "답변을 보내지 못했습니다",
-  "66a4fff23cfdaf42": "답변이 전송되지 않았습니다.",
-  "62f14f894ce8f1dd": "라이브 페이지",
-  "cbc8c349c33c0b8b": "더 보기",
-  "64b067387d0c1fc2": "페이지 내보내기",
-  "7160327ea6c0726c": "브라우저에서 열기",
-  "acb2dde56f6e0bf1": "숨기기",
-  "10da7d087cc8511f": "닫기",
-  "bcc3eab18ddfbb0b": "페이지를 불러오는 중…",
-  "59b4bb772118a6c8": "Android APK",
-  "8ae630fad7cc408e": "Agent Space Android app (APK) on GitHub Releases",
   "4a0416afb15c416c": "swarm 단일 에이전트 solo 코디네이터 워커 새 스레드 기본 모드",
-  "7d5bf74631c2c1ec": "pm 프로젝트 매니저 코디네이터 워커 끄기 켜기",
-  "391350b3c69e4643": "pm 프로젝트 매니저 플레이북 규칙 모든 pm",
-  "0268ee43aaafc404": "t3 code 가져오기 스레드 바꾸기 프로젝트 설정 따르기 실행",
-  "8085925ed75beeae": "pm3code 데스크톱 앱 새 버전 릴리스 github 자동 업데이트 끄기",
-  "52b65ad35167142b": "프로젝트 매니저: 새로 만들기",
-  "5e81b3d594c754d8": "프로젝트 매니저: 받은편지함으로 이동",
-  "460ed4c44cabf74f": "PM",
-  "de3f2fa2c1500ee8": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["항목 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "d6cf70809522e27c": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["질문 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "46a2d073f3013cb7": [
-    [
-      "count",
-      "plural",
-      {
-        "other": ["워커 ", ["count"], "개"]
-      }
-    ]
-  ],
-  "da9a749bd04f38a5": "차단됨",
-  "31508b4728bd6abe": "확인 필요",
-  "e403c0f9727a637a": [["count"], "개 실행 중"],
-  "d2d7cc8efe682022": [
-    [
-      "items",
-      "plural",
-      {
-        "other": ["열린 작업 항목 ", ["items"], "개"]
-      }
-    ],
-    " · ",
-    [
-      "asks",
-      "plural",
-      {
-        "other": ["질문 ", ["asks"], "개"]
-      }
-    ],
-    " · ",
-    [
-      "workers",
-      "plural",
-      {
-        "other": ["워커 ", ["workers"], "개"]
-      }
-    ],
-    " (",
-    ["running"],
-    "개 실행 중)"
-  ],
+  "17a1bb6b9a555660": "agent space desktop app new version release github auto update off",
+  "a236d3e63d42aa76": "Agent Space",
   "73408ae11cb46216": [
     [
       "count",
@@ -547,7 +180,6 @@
       }
     ]
   ],
-  "5de720afc900ade9": "대기 중",
   "4e36ecfa529e06a6": "Approval",
   "853f8ef3cf7eddc8": "입력",
   "1381f649a54865d2": "Name",
@@ -556,26 +188,10 @@
   "58b6377aad1855b2": "Ask an agent to improve it",
   "f1c2b5efcc7cc7e7": "Unsaved changes",
   "97585565390197f6": "Discard",
-  "031c049071f40f98": "미션 편집…",
-  "304d3527f4241bf2": "PM 고정",
-  "9281033c407fcf57": "PM 고정 해제",
-  "cb59e3b3c36771e4": "PM 이름 바꾸기",
-  "be37c199ea34d4ae": "PM 보관",
-  "3414fd360e1fe94a": "PM 삭제…",
-  "cf2ee8770116d10a": "완료됨",
-  "7862254677453979": "답변 대기 중",
-  "8701a63acf2dba07": "8분간 활동 없음",
-  "c985644c3dee788c": "턴 도중 중지됨",
-  "2a92fb005e97f80d": "남은 작업이 있는데 유휴 상태",
-  "231cab1abe5f7c3b": "다시 시작됨",
-  "4324b75308ab5ce0": ["\"", ["worker"], "\"의 보고"],
-  "db682b79be90f671": ["보관됨 · ", ["title"]],
-  "5fc6b908355b3b10": ["답변 · ", ["title"]],
-  "ea9f6341ba4dddf2": "프로젝트 매니저에게 알렸습니다.",
   "d37284be709c98cf": "업데이트를 설치할 수 없음",
   "922783a6b2755f58": "설치에 실패했습니다.",
-  "17349e0b6f8ac56e": ["PM3code ", ["version"], " 준비 완료"],
-  "483ac04a5ab75571": "PM3code 업데이트 준비 완료",
+  "b9fe4ab6fe750a38": ["Agent Space ", ["version"], " is ready"],
+  "c2f578dacc06b499": "An Agent Space update is ready",
   "93c20a60dd5c5d35": "다시 시작하여 업데이트하세요.",
   "9f7e11e10f43ec0f": "다시 시작",
   "3921cceee05d5540": "새로운 기능",

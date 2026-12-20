@@ -5,7 +5,6 @@ import type {
 } from "@t3tools/contracts";
 import { redactConfiguredUrl } from "@t3tools/shared/httpObservability";
 import { layerOtlpSerialization } from "@t3tools/shared/observability";
-import { PmNoOtlpExport } from "@t3tools/shared/otelEnvironment"; // t3code-pm:
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -43,7 +42,6 @@ const emptyExport = (
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const httpClient = yield* HttpClient.HttpClient;
-  const pmNoExport = yield* PmNoOtlpExport; // t3code-pm:
   const serverSettings = yield* ServerSettings.ServerSettingsService;
 
   const running = {
@@ -61,8 +59,6 @@ const make = Effect.gen(function* () {
     signal,
     url,
   }: OtlpEndpointCheckInput) {
-    // t3code-pm: PM3code sends nothing to an OTLP receiver, not even an empty check.
-    if (pmNoExport) return { _tag: "Unreachable", timedOut: false } as const;
     const { url: runningUrl, export: signalExport } = running[signal];
     const saved =
       runningUrl !== undefined && url === runningUrl

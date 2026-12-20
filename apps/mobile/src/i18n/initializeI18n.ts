@@ -1,7 +1,6 @@
 import { initializeGT } from "gt-react-native";
 
 import { DEFAULT_LOCALE, SUPPORTED_LOCALES } from "./locales";
-import { withPmCatalog } from "../pm/i18n/loadPmTranslations"; // t3code-pm:
 
 // Committed catalogs, so forks and offline installs never reach GT's CDN. English is the source.
 // Required on demand: Metro runs every statically imported module at startup, and only one
@@ -22,6 +21,5 @@ const CATALOGS: Readonly<Record<string, () => unknown>> = {
 initializeGT({
   defaultLocale: DEFAULT_LOCALE,
   locales: [...SUPPORTED_LOCALES],
-  // t3code-pm: merges the fork's PM catalog
-  loadTranslations: async (locale: string) => withPmCatalog(locale, CATALOGS[locale]?.()),
+  loadTranslations: async (locale: string) => CATALOGS[locale]?.() ?? {},
 });

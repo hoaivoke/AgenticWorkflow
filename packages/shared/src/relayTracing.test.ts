@@ -15,7 +15,6 @@ import { vi } from "vite-plus/test";
 
 import {
   layer,
-  PmNoRelayTracing,
   nonInterferingTracer,
   RelayClientTracer,
   withLocalTracing,
@@ -126,7 +125,6 @@ it.effect.each([true, false])("filters relay exports at flush (%s)", (enabledAtF
     Layer.provide(testRelay(() => enabled)),
     Layer.provide(FetchHttpClient.layer),
     Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchFn)),
-    Layer.provide(Layer.succeed(PmNoRelayTracing, false)), // t3code-pm: exercise upstream's exporter
     Layer.provide(
       ConfigProvider.layer(
         ConfigProvider.fromEnvRecord({ OTEL_RESOURCE_ATTRIBUTES: "host.name=private-host" }),
@@ -199,7 +197,6 @@ it.effect.each([-1, 60])("repairs relay spans across sleep and resync (%i min sk
       ),
       Layer.provide(FetchHttpClient.layer),
       Layer.provide(Layer.succeed(FetchHttpClient.Fetch, capture)),
-      Layer.provide(Layer.succeed(PmNoRelayTracing, false)), // t3code-pm: exercise upstream's exporter
       Layer.build,
       Effect.scoped,
       Effect.provideService(Clock.Clock, {

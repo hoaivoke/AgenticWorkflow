@@ -39,7 +39,6 @@ import {
   useThreadGitMenuDefinition,
   type ThreadGitControlsProps,
 } from "./ThreadGitControls";
-import { usePmHeaderActions } from "../../pm/header"; // t3code-pm:
 
 export function ThreadHeader(props: {
   readonly thread?: EnvironmentThreadShell;
@@ -138,7 +137,6 @@ export function ThreadHeader(props: {
       onPress: filesVisible ? toggleAuxiliaryPane : props.onOpenFilesInspector,
     });
   }
-  actions.push(...usePmHeaderActions()); // t3code-pm:
   if (props.cwd && serverConfig?.availableEditors.includes("devin")) {
     actions.push({
       accessibilityLabel: gt`Open in ${{ editor: "Devin" }}`,

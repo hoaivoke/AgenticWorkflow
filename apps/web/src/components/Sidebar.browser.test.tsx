@@ -499,14 +499,15 @@ describe("sidebar render isolation", () => {
     vi.mocked(projectFaviconUrlAtom).mockClear();
     await userEvent.click(screen.getByRole("combobox", { name: "Projects: project-095" }));
     const reopenedSearch = page.getByPlaceholder("Search projects...");
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    const reopenedMenu = page.getByRole("listbox");
+    await expect.element(reopenedMenu.getByText("project-095")).toBeVisible();
     await vi.waitFor(() => expect(requestedMenuProjectCwds().size).toBeGreaterThan(0));
     expect(requestedMenuProjectCwds().has("/projects/project-002")).toBe(false);
 
     await userEvent.type(reopenedSearch, "project-001");
-    await expect.element(page.getByText("project-001")).toBeVisible();
+    await expect.element(reopenedMenu.getByText("project-001")).toBeVisible();
     await userEvent.clear(reopenedSearch);
-    await expect.element(page.getByText("project-095")).toBeVisible();
+    await expect.element(reopenedMenu.getByText("project-095")).toBeVisible();
 
     await userEvent.keyboard("{ArrowDown}{Shift>}{Enter}{/Shift}");
     await vi.waitFor(() =>
@@ -773,6 +774,17 @@ describe("sidebar settled pagination", () => {
         },
       };
     });
+    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
+    using _restoreGroupMode = {
+      [Symbol.dispose]: () => {
+        if (previousGroupMode === null) {
+          window.localStorage.removeItem("t3code:sidebar:group-mode");
+        } else {
+          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
+        }
+      },
+    };
+    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
     const activeProject = project("active");
     const threads = Array.from({ length: 70 }, (_, index) =>
       makeThreadFixture({
@@ -830,6 +842,17 @@ describe("sidebar settled pagination", () => {
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
   it("reveals loaded rows while another environment's page has failed", async () => {
+    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
+    using _restoreGroupMode = {
+      [Symbol.dispose]: () => {
+        if (previousGroupMode === null) {
+          window.localStorage.removeItem("t3code:sidebar:group-mode");
+        } else {
+          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
+        }
+      },
+    };
+    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
     const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
     using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
       ...originalShelf(input),
@@ -888,6 +911,17 @@ describe("sidebar settled pagination", () => {
 describe("sidebar settled placement", () => {
   // regression: #57384 a settled thread showed in Active while its environment's config was missing
   it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
+    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
+    using _restoreGroupMode = {
+      [Symbol.dispose]: () => {
+        if (previousGroupMode === null) {
+          window.localStorage.removeItem("t3code:sidebar:group-mode");
+        } else {
+          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
+        }
+      },
+    };
+    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
     const activeProject = project("active");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -1178,7 +1212,9 @@ describe("sidebar thread card layout", () => {
             : state === "plain"
               ? null
               : "fix/login",
-        pinnedAt: state === "pinned" ? "2026-01-01T00:00:00.000Z" : null,
+        // Agent Space defaults to project folders where non-pinned threads render as compact folder rows;
+        // pinning exercises the full card variant across all 5 thread states inside Sidebar.
+        pinnedAt: "2026-01-01T00:00:00.000Z",
         ...(state === "working" && {
           runtime: {
             status: "running" as const,
@@ -1252,8 +1288,6 @@ describe("sidebar thread card layout", () => {
         </div>
       </SidebarProvider>,
     );
-    const working = screen.getByRole("button", { name: "Working 1" });
-    if (working.element().getAttribute("aria-expanded") !== "true") await userEvent.click(working);
     for (const state of states) {
       await expect.element(screen.getByText(thread(state).title).first()).toBeVisible();
     }
@@ -1352,6 +1386,7 @@ describe("sidebar thread card layout", () => {
       id: ThreadId.make("thread-working-subagents"),
       projectId: proj.id,
       title: "J: Three-Tier Telemetry Privacy Audit",
+      pinnedAt: "2026-06-20T00:00:00.000Z",
       runtime: {
         status: "running",
         activeRunId: RunId.make("run-active"),
@@ -1376,6 +1411,7 @@ describe("sidebar thread card layout", () => {
       id: ThreadId.make("thread-working-solo"),
       projectId: proj.id,
       title: "Solo working thread",
+      pinnedAt: "2026-06-20T00:00:00.000Z",
       runtime: {
         status: "running",
         activeRunId: RunId.make("run-solo"),
@@ -1419,11 +1455,6 @@ describe("sidebar thread card layout", () => {
       </SidebarProvider>,
     );
 
-    const workingToggle = screen.getByRole("button", { name: /^Working\s*2$/ });
-    if (workingToggle.element().getAttribute("aria-expanded") !== "true") {
-      await userEvent.click(workingToggle);
-    }
-
     await expect.element(screen.getByText(workingWithSubagents.title)).toBeVisible();
     await expect.element(screen.getByText(workingWithoutSubagents.title)).toBeVisible();
 
@@ -1442,8 +1473,8 @@ describe("sidebar thread card layout", () => {
 });
 
 describe("sidebar thread group collapse", () => {
-  // regression: #51884 toggling a group in Snoozed collapsed the same group in Active above it
-  it("expands a group in Snoozed without collapsing it in Active", async () => {
+  // regression: #51884 toggling a group in Snoozed collapsed the same group in another section above it
+  it("expands a group in Snoozed without collapsing it in Pinned", async () => {
     using stack = new DisposableStack();
     for (const key of ["t3code:sidebar:collapsed-groups", "t3code:sidebar:snoozed-expanded"]) {
       const previous = window.localStorage.getItem(key);
@@ -1467,13 +1498,13 @@ describe("sidebar thread group collapse", () => {
         group,
         ...(snoozed
           ? { snoozedAt: "2026-01-01T00:00:00.000Z", snoozedUntil: "2099-01-01T00:00:00.000Z" }
-          : {}),
+          : { pinnedAt: "2026-01-01T00:00:00.000Z" }),
       });
 
     vi.mocked(useProjects).mockReturnValue([proj]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
-      thread("active-1", false),
-      thread("active-2", false),
+      thread("pinned-1", false),
+      thread("pinned-2", false),
       thread("snoozed-1", true),
       thread("snoozed-2", true),
     ]);
@@ -1508,7 +1539,78 @@ describe("sidebar thread group collapse", () => {
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
-    expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+    expect(heading("pinned").getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("toggles between project folders by default and provider folders", async () => {
+    using stack = new DisposableStack();
+    const key = "t3code:sidebar:group-mode";
+    const previous = window.localStorage.getItem(key);
+    stack.defer(() =>
+      previous === null
+        ? window.localStorage.removeItem(key)
+        : window.localStorage.setItem(key, previous),
+    );
+    window.localStorage.removeItem(key);
+
+    const projA = project("alpha");
+    const projB = project("beta");
+    vi.mocked(useProjects).mockReturnValue([projA, projB]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([
+      makeThreadFixture({
+        environmentId: projA.environmentId,
+        id: ThreadId.make("alpha-codex"),
+        projectId: projA.id,
+        title: "Alpha Codex",
+        runtime: {
+          status: "idle",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          providerName: "Codex",
+          lastError: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      }),
+      makeThreadFixture({
+        environmentId: projB.environmentId,
+        id: ThreadId.make("beta-claude"),
+        projectId: projB.id,
+        title: "Beta Claude",
+        runtime: {
+          status: "idle",
+          activeRunId: null,
+          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          providerName: "Claude",
+          lastError: null,
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      }),
+    ]);
+    vi.mocked(useThreadRouteTarget).mockReturnValue(null);
+
+    await using screen = await render(
+      <SidebarProvider>
+        <div className="flex w-64 min-w-0 flex-col overflow-hidden">
+          <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+        </div>
+      </SidebarProvider>,
+    );
+
+    await expect.element(screen.getByRole("button", { name: "alpha" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "beta" })).toBeVisible();
+    await expect.element(screen.getByText("Alpha Codex")).toBeVisible();
+    await expect.element(screen.getByText("Beta Claude")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Group threads by provider" }));
+    await expect
+      .element(screen.getByRole("button", { name: "Group threads by project" }))
+      .toBeVisible();
+    await expect.element(screen.getByText("Alpha Codex")).toBeVisible();
+    await expect.element(screen.getByText("Beta Claude")).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Group threads by project" }));
+    await expect.element(screen.getByRole("button", { name: "alpha" })).toBeVisible();
+    await expect.element(screen.getByRole("button", { name: "beta" })).toBeVisible();
   });
 });
 

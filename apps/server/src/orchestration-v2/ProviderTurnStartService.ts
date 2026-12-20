@@ -128,7 +128,6 @@ import {
   expandAgentSpacePrompt,
   startsSwarmByDefault,
 } from "../agentspace/AgentSpacePrompt.ts"; // agentspace:
-import { pmVisibility } from "../pm/PmVisibility.ts"; // agentspace:
 
 export class ProviderTurnStartError extends Schema.TaggedError<ProviderTurnStartError>()(
   "ProviderTurnStartError",
@@ -1864,7 +1863,6 @@ export const layer: Layer.Layer<
             text: projectedPrompt,
             startsSwarm: startsSwarmByDefault({
               defaultMode: agentSpaceMode.get(),
-              isProjectManager: pmVisibility.isPm(projection.thread.id),
               isFirstTurn: projection.runs.every(
                 (other) => other.userMessageId === run.userMessageId,
               ),
