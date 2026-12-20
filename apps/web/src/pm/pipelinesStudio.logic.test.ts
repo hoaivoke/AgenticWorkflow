@@ -1,12 +1,18 @@
-import type { PmPipelineDefinition, PmWorkspacePipelinesSnapshot } from "@t3tools/contracts";
+import type {
+  PmPipelineDefinition,
+  PmPipelineRole,
+  PmWorkspacePipelinesSnapshot,
+} from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   autoMatchedCatalogSkills,
   draftToPipeline,
+  draftToRole,
   pipelineToDraft,
   removeStage,
   renameStage,
+  roleToDraft,
 } from "./pipelinesStudio.logic";
 
 const pipeline: PmPipelineDefinition = {
@@ -77,5 +83,39 @@ describe("pipeline drafts", () => {
     expect(
       autoMatchedCatalogSkills(snapshot, "architect", ["architecture-planning"]).map((s) => s.name),
     ).toEqual([]);
+  });
+});
+
+describe("role drafts", () => {
+  const role: PmPipelineRole = {
+    name: "note-taker",
+    description: "Takes notes",
+    instructions: "Take notes.",
+    runInstructions: "Save them to notes.md.",
+  } as PmPipelineRole;
+
+  it("never resends runInstructions on edit, copy or rename", () => {
+    const draft = roleToDraft(role);
+    for (const variant of [
+      draft,
+      { ...draft, instructions: "Take better notes." },
+      { ...draft, name: "note-taker-copy", previousName: undefined },
+      { ...draft, name: "scribe" },
+    ]) {
+      const saved = draftToRole(variant);
+      expect(saved).not.toBeNull();
+      expect(saved && "runInstructions" in saved).toBe(false);
+    }
+    expect(draftToRole(draft)).toEqual({
+      name: "note-taker",
+      description: "Takes notes",
+      instructions: "Take notes.",
+    });
+  });
+
+  it("does not resurrect runInstructions that YAML removed after the draft loaded", () => {
+    const stale = roleToDraft(role);
+    const saved = draftToRole({ ...stale, description: "Takes better notes" });
+    expect(saved?.runInstructions).toBeUndefined();
   });
 });

@@ -178,6 +178,7 @@ export const PmPipelineRole = Schema.Struct({
   toolkits: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   outputContract: Schema.optional(Schema.String),
   instructions: Schema.optional(Schema.String),
+  runInstructions: Schema.optional(Schema.String),
 });
 export type PmPipelineRole = typeof PmPipelineRole.Type;
 

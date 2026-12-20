@@ -123,6 +123,8 @@ export const Role = Schema.Struct({
   outputContract: Schema.optional(NonEmpty),
   /** Instructions added to every brief in this role. */
   instructions: NonEmpty,
+  /** Added after `instructions` only when the worker runs a pipeline stage. */
+  runInstructions: Schema.optional(NonEmpty),
 });
 export type Role = typeof Role.Type;
 

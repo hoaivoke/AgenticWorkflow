@@ -1,6 +1,5 @@
 import { CONFIG_DIR, RUNS_DIR } from "./load.ts";
 import { resolveRole, type ProviderSnapshot } from "./router.ts";
-import { BUILTIN_ROLES } from "./builtin/roles.ts";
 import type { PipelineConfig, Role, Stage, Tier } from "./schema.ts";
 
 const stageRole = (stage: Stage) => stage.role ?? "gatekeeper";
@@ -96,8 +95,7 @@ export function renderRoles(
       : `none available (${resolution.reason})`;
     const source = config.sources.get(`role:${role.name}`);
     const from = source === undefined || source === "built-in" ? "" : ` [${source}]`;
-    const description = BUILTIN_ROLES.find((entry) => entry === role)?.ordinary ?? role.description;
-    return `- ${role.name}${from}: ${role.tier} tier${role.maxTier === undefined ? "" : `, up to ${role.maxTier}`}${role.access === "read-only" ? ", read-only" : ""}. ${description} Now: ${now}.`;
+    return `- ${role.name}${from}: ${role.tier} tier${role.maxTier === undefined ? "" : `, up to ${role.maxTier}`}${role.access === "read-only" ? ", read-only" : ""}. ${role.description} Now: ${now}.`;
   });
   const limits =
     limited.size === 0
@@ -130,7 +128,7 @@ export interface ResolvedRoleHarness {
   readonly contextFiles?: ReadonlyArray<string>;
 }
 
-const ORDINARY_CODING_ROLES = new Set(["builder", "ui-builder"]);
+const CODING_ROLES = new Set(["builder", "ui-builder"]);
 
 export const BUG_REPRO_GUIDANCE =
   "For bug fixes only: run the smallest safe check that reproduces the bug before editing, rerun that same check after, and report observed evidence (or why reproduction was blocked) without inventing results. Keep temporary repros out unless a permanent test is warranted; skip this for non-bug work.";
@@ -153,34 +151,41 @@ export function workerGuidance(
   return options?.bugRepro ? `${base}\n${BUG_REPRO_GUIDANCE}` : base;
 }
 
-/** Only built-in pipeline procedures can be elided. Project overrides own their entire contract. */
+/**
+ * The role's instructions, then guidance for the selected tier and its references. `builtin` is
+ * where the role came from (`config.sources`): a project file owns its whole contract, so it keeps
+ * its description and required skills, while a built-in's skills are optional and its coding roles
+ * get the bug-repro guidance outside pipelines.
+ */
 export function renderRoleBrief(
   role: Role,
   tier: Tier,
   harness?: ResolvedRoleHarness,
   pipeline = false,
+  builtin = false,
 ): string {
-  const builtin = BUILTIN_ROLES.find((entry) => entry === role);
-  const ordinary = !pipeline && builtin !== undefined;
   const lines = [`## Your role: ${role.name} (${tier} tier)`];
-  if (role.access === "read-only" || (ordinary && role.name === "qa")) {
+  if (role.access === "read-only") {
     lines.push(
       pipeline
         ? "You are read-only except for your assigned outputs in the run folder."
         : "You are read-only. Do not edit project files.",
     );
   }
-  if (ordinary) {
-    lines.push(builtin.ordinary);
-  } else {
-    lines.push(role.description, role.instructions);
-    if (role.outputContract) lines.push(`Output contract: ${role.outputContract}`);
-  }
+  if (pipeline && builtin)
+    lines.push(
+      "The brief gives the run folder's absolute path. Read the files it names from there and write your outputs there, even from a separate worktree.",
+    );
+  if (!builtin) lines.push(role.description);
+  lines.push(role.instructions);
+  if (pipeline && role.runInstructions) lines.push(role.runInstructions);
+  if (role.outputContract) lines.push(`Output contract: ${role.outputContract}`);
   if (role.toolkits?.length)
     lines.push(`Suggested tools within your permissions: ${role.toolkits.join(", ")}.`);
+  // Pipelines own their reproduction stages.
   lines.push(
     workerGuidance(tier, pipeline, {
-      bugRepro: ordinary && ORDINARY_CODING_ROLES.has(role.name),
+      bugRepro: !pipeline && builtin && CODING_ROLES.has(role.name),
     }),
   );
   if (harness?.contextFiles?.length)

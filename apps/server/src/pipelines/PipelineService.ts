@@ -234,6 +234,7 @@ const toContractRole = (role: Role): PmPipelineRole => ({
   ...(role.toolkits !== undefined ? { toolkits: role.toolkits } : {}),
   ...(role.outputContract !== undefined ? { outputContract: role.outputContract } : {}),
   instructions: role.instructions,
+  ...(role.runInstructions !== undefined ? { runInstructions: role.runInstructions } : {}),
 });
 
 const toContractPipeline = (pipeline: Pipeline): PmPipelineDefinition => ({
@@ -491,8 +492,17 @@ const make = Effect.gen(function* () {
       const root = yield* requireWorkspaceRoot(input.projectId);
       const { candidates: rawCandidates, ...restRole } = input.role;
       const description = restRole.description.trim();
+      // Studio edits cannot send runInstructions; an omitted field keeps the role being saved,
+      // copied or renamed. Removing it is a YAML edit.
+      const previous = input.previousName?.trim();
+      const sourceName = previous !== undefined && isValidPipelineSlug(previous) ? previous : name;
+      const keptRunInstructions =
+        restRole.runInstructions === undefined
+          ? (yield* configFor(input.projectId)).config.roles.get(sourceName)?.runInstructions
+          : undefined;
       const role: Role = {
         ...restRole,
+        ...(keptRunInstructions !== undefined ? { runInstructions: keptRunInstructions } : {}),
         name,
         description,
         instructions:
@@ -666,6 +676,9 @@ export const layerTest = (input: {
   readonly providers?: ReadonlyArray<ProviderSnapshot>;
   readonly limitedProviders?: ReadonlyMap<string, string>;
   readonly files?: TestFiles;
+  /** Skill names that exist as a project `SKILL.md`, so lookups resolve to a path. */
+  readonly diskSkills?: ReadonlyArray<string>;
+  readonly root?: string;
 }) => {
   const testProviders = input.providers ?? [];
   const testLimited = input.limitedProviders ?? new Map<string, string>();
@@ -682,7 +695,7 @@ export const layerTest = (input: {
     );
   return Layer.succeed(PipelineService, {
     configFor: Effect.fn("PipelineService.test.configFor")(() =>
-      Effect.sync(() => ({ ...loadPipelineConfig(input.files ?? []), root: null })),
+      Effect.sync(() => ({ ...loadPipelineConfig(input.files ?? []), root: input.root ?? null })),
     ),
     snapshotFor: Effect.fn("PipelineService.test.snapshotFor")(testSnapshot),
     saveRole: Effect.fn("PipelineService.test.saveRole")(({ projectId }) =>
@@ -707,8 +720,12 @@ export const layerTest = (input: {
             role,
             modelFamily: options?.modelFamily,
           })
-            .filter((match) => match.entry !== null)
-            .map(({ name }) => ({ name })),
+            .filter((match) => match.entry !== null || input.diskSkills?.includes(match.name))
+            .map(({ name }) =>
+              input.diskSkills?.includes(name)
+                ? { name, path: `.agents/skills/${name}/SKILL.md` }
+                : { name },
+            ),
         }),
     ),
     runGates: Effect.fn("PipelineService.test.runGates")(

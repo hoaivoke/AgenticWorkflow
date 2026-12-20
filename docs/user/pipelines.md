@@ -84,7 +84,11 @@ because those vendors lead with image understanding.
 
 ## Built-in roles
 
-The table describes pipeline assignments. Outside a pipeline the same roles report their results directly.
+A built-in role has one `instructions` text for every brief. Its `runInstructions` (artifact files,
+commits) are added only for pipeline workers. Project role files can set both; Studio edits keep an existing `runInstructions` but cannot change or remove it, so edit the role file for that. Its `description` labels it in listings, and the
+model comes from the tiers or the role's `candidates`, never from the instructions. A project role
+file replaces the built-in entirely: workers get its description, instructions, output contract and
+required skills.
 
 | Role               | Tier              | Access                | Job                                                                        |
 | ------------------ | ----------------- | --------------------- | -------------------------------------------------------------------------- |
@@ -95,6 +99,8 @@ The table describes pipeline assignments. Outside a pipeline the same roles repo
 | plan-reviewer      | frontier          | read-only             | Challenge the plan before code.                                            |
 | builder            | mid               | write                 | Implement one task card with tests.                                        |
 | ui-builder         | mid, multimodal   | write                 | Build UI and check it in a browser.                                        |
+| ux-reviewer        | mid, multimodal   | read-only             | Review rendered UI for layout, keyboard access and dead controls.          |
+| verifier           | mid               | read-only             | Recheck another worker's diff and results without editing.                 |
 | gatekeeper         | small only        | read-only             | Run check commands, report exit codes.                                     |
 | qa                 | mid, multimodal   | write (only `passes`) | Test features end to end.                                                  |
 | scenario-generator | frontier          | read-only             | Build seeded state-matrix scenarios from `surface-inventory.json` + diff.  |
@@ -203,7 +209,7 @@ stages:
 Stage fields: `id`, `role`, `goal`, `reads`, `produces`, `run`, `foreach: each-task`, `parallel`,
 `workspace` (`shared` or `worktree`), `differentProviderFrom`, `approval`, `skipWhen`, `onFail`.
 Role fields: `name`, `description`, `tier`, `maxTier`, `access`, `multimodal`, `candidates`,
-`effort`, `instructions`.
+`effort`, `instructions`, `runInstructions`.
 
 ## Limits
 

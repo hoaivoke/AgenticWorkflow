@@ -962,13 +962,39 @@ const make = Effect.gen(function* () {
   ) {
     if (input.action === "skill") {
       const shell = yield* projectShellFor(callerThreadId);
-      const { config } = yield* pipelines.configFor(shell.projectId);
-      const skill = config.skills.get(input.name?.trim() ?? "");
-      if (!skill)
-        return yield* notFound("Pass the exact name of a catalog skill for this project.");
+      const { config, root } = yield* pipelines.configFor(shell.projectId);
+      const name = input.name?.trim() ?? "";
+      if (name.length === 0)
+        return yield* notFound("Pass the name of a skill folder or catalog skill.");
       const family =
         detectModelFamily(shell.modelSelection.model) ??
         detectModelFamily(shell.providerInstanceId);
+      // The same project-first lookup as a brief: a SKILL.md on disk wins over the catalog body.
+      const found = (yield* pipelines.resolveHarness(
+        {
+          name: "skill-lookup",
+          description: "skill lookup",
+          tier: "mid",
+          instructions: "-",
+          skills: [name],
+        },
+        root,
+        { skillCatalog: config.skills, modelFamily: family },
+      )).skills?.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+      const skill = config.skills.get(name);
+      if (found?.path !== undefined) {
+        const note = family ? skill?.familyGuidance?.[family] : undefined;
+        // Project references are relative to the project root, which a worktree caller is not in.
+        const file =
+          root === null || /^(?:[A-Za-z]:)?[\\/]/.test(found.path)
+            ? found.path
+            : `${root}/${found.path}`;
+        return { result: [`Read ${file}.`, note].filter(Boolean).join("\n") };
+      }
+      if (!skill)
+        return yield* notFound(
+          "Pass the exact name of a skill folder or catalog skill for this project.",
+        );
       const note = family ? skill.familyGuidance?.[family] : undefined;
       const content = [skill.instructions, note].filter(Boolean).join("\n");
       const source = config.sources.get(`skill:${skill.name}`);
@@ -1759,7 +1785,13 @@ const make = Effect.gen(function* () {
           skillCatalog: config.skills,
           modelFamily,
         });
-        const rendered = renderRoleBrief(role, tier, harness, inPipeline);
+        const rendered = renderRoleBrief(
+          role,
+          tier,
+          harness,
+          inPipeline,
+          config.sources.get(`role:${role.name}`) === "built-in",
+        );
         preambleCache.set(cacheKey, rendered);
         return rendered;
       }

@@ -1,11 +1,7 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  detectModelFamily,
-  findGeminiOrchestratorUpgrade,
-  matchSkillsForRole,
-} from "./builtin/skills.ts";
-import { loadPipelineConfig } from "./load.ts";
+import { detectModelFamily, matchSkillsForRole } from "./builtin/skills.ts";
+import { loadPipelineConfig, serializeRoleYaml } from "./load.ts";
 import {
   BUG_REPRO_GUIDANCE,
   renderPipeline,
@@ -458,34 +454,6 @@ describe("skill database", () => {
     expect(detectModelFamily(null)).toBeNull();
   });
 
-  it("finds the matching Antigravity Orchestrator upgrade for standard Gemini models", () => {
-    const models = [
-      { slug: "gemini-4-neon", name: "Gemini 4 Neon" },
-      { slug: "gemini-pro-orchestrator-neon", name: "Orchestrator (Neon)" },
-      { slug: "gemini-pro-orchestrator", name: "Orchestrator (Carbon)" },
-      { slug: "gemini-pro-orchestrator-argon", name: "Orchestrator (Argon)" },
-      { slug: "gemini-4-hydrogen-orchestrator", name: "Orchestrator (Hydrogen)" },
-    ];
-    expect(findGeminiOrchestratorUpgrade("gemini-4-neon-medium", models)).toEqual({
-      slug: "gemini-pro-orchestrator-neon",
-      name: "Orchestrator (Neon)",
-    });
-    expect(findGeminiOrchestratorUpgrade("gemini-4-carbon-high", models)).toEqual({
-      slug: "gemini-pro-orchestrator",
-      name: "Orchestrator (Carbon)",
-    });
-    expect(findGeminiOrchestratorUpgrade("gemini-4-argon-low", models)).toEqual({
-      slug: "gemini-pro-orchestrator-argon",
-      name: "Orchestrator (Argon)",
-    });
-    expect(findGeminiOrchestratorUpgrade("gemini-4-hydrogen-medium", models)).toEqual({
-      slug: "gemini-4-hydrogen-orchestrator",
-      name: "Orchestrator (Hydrogen)",
-    });
-    expect(findGeminiOrchestratorUpgrade("gemini-pro-orchestrator-neon", models)).toBeNull();
-    expect(findGeminiOrchestratorUpgrade("claude-opus-5-5", models)).toBeNull();
-  });
-
   it("matches role skills first, then catalog skills for the role's family", () => {
     const uiBuilder = config.roles.get("ui-builder")!;
     const names = (family: "claude" | "codex" | "gemini" | null) =>
@@ -576,20 +544,100 @@ describe("render", () => {
   });
 
   it("writes a role brief", () => {
-    const brief = renderRoleBrief(config.roles.get("reviewer")!, "mid");
+    const builtin = (name: string, tier: "small" | "mid" | "frontier", pipeline = false) =>
+      renderRoleBrief(config.roles.get(name)!, tier, undefined, pipeline, true);
+    const brief = builtin("reviewer", "mid");
     expect(brief).toContain("## Your role: reviewer (mid tier)");
     expect(brief).toContain("read-only");
     expect(brief).not.toContain(BUG_REPRO_GUIDANCE);
 
-    expect(renderRoleBrief(config.roles.get("builder")!, "mid")).toContain(BUG_REPRO_GUIDANCE);
-    expect(renderRoleBrief(config.roles.get("ui-builder")!, "frontier")).toContain(
-      BUG_REPRO_GUIDANCE,
-    );
+    expect(builtin("builder", "mid")).toContain(BUG_REPRO_GUIDANCE);
+    expect(builtin("ui-builder", "frontier")).toContain(BUG_REPRO_GUIDANCE);
     // Explicit pipelines (like bugfix) own their own reproduction stages.
-    expect(renderRoleBrief(config.roles.get("builder")!, "mid", undefined, true)).not.toContain(
-      BUG_REPRO_GUIDANCE,
+    expect(builtin("builder", "mid", true)).not.toContain(BUG_REPRO_GUIDANCE);
+    expect(builtin("writer", "small")).not.toContain(BUG_REPRO_GUIDANCE);
+
+    // A copy of a built-in behaves like the built-in, whatever object it is.
+    const copy = { ...config.roles.get("builder")! };
+    expect(renderRoleBrief(copy, "mid", undefined, false, true)).toBe(builtin("builder", "mid"));
+  });
+
+  it("keeps ordinary built-in briefs free of anything only a pipeline run needs", () => {
+    const ordinary = (name: string) =>
+      renderRoleBrief(config.roles.get(name)!, "mid", undefined, false, true);
+    const pipeline = (name: string) =>
+      renderRoleBrief(config.roles.get(name)!, "mid", undefined, true, true);
+    for (const role of config.roles.values()) {
+      const brief = ordinary(role.name);
+      if (role.runInstructions) expect(brief).not.toContain(role.runInstructions);
+      expect(brief).not.toMatch(/\.(?:md|json)\b/);
+      expect(brief).not.toMatch(/run folder/i);
+      expect(brief).not.toMatch(/commit/i);
+      expect(brief).not.toContain("Stop only if");
+      // No input an ordinary assignment may not supply: a pipeline list, or an output file.
+      expect(brief).not.toMatch(/Recommend one pipeline|Write the answer to the file/i);
+      const run = pipeline(role.name);
+      expect(run).toContain(role.instructions);
+      if (role.runInstructions) expect(run).toContain(role.runInstructions);
+      expect(run).toContain("run folder's absolute path");
+    }
+    // A read-only role that writes a run artifact must not be told to edit nothing at all.
+    for (const role of config.roles.values()) {
+      if (role.access !== "read-only" || !role.runInstructions) continue;
+      expect(`${role.description} ${role.instructions}`).not.toMatch(
+        /edit nothing|never edits\.|write nothing/i,
+      );
+    }
+    expect(ordinary("qa")).toContain("Edit no project files");
+    expect(ordinary("troubleshooter")).toContain("You are read-only. Do not edit project files.");
+    expect(pipeline("troubleshooter")).toContain("write diagnosis.md");
+    // Parallel research workers get distinct brief-assigned files, so the pipeline brief cannot fix one name.
+    expect(pipeline("researcher")).toContain("the file the brief names");
+    expect(pipeline("researcher")).not.toMatch(/Write research\.md/);
+    expect(ordinary("researcher")).toContain("You are read-only. Do not edit project files.");
+    expect(pipeline("builder")).toContain("Commit when the checks pass");
+    expect(pipeline("playtester")).toContain("verdict (PASS or FAIL)");
+    expect(pipeline("qa")).toContain("set only `passes` in features.json");
+    expect(pipeline("scenario-generator")).toContain("surface-inventory.json");
+  });
+
+  it("renders a project role as its own contract: description, output contract and required skills", () => {
+    const { config: custom } = loadPipelineConfig([
+      {
+        path: "roles/builder.yaml",
+        text: "description: Owns the billing module only.\ntier: mid\nskills: [gemini-frontend-design]\noutputContract: Report results in JSON.\ninstructions: Build it.\n",
+      },
+    ]);
+    const role = custom.roles.get("builder")!;
+    const brief = renderRoleBrief(
+      role,
+      "mid",
+      { skills: [{ name: "gemini-frontend-design" }] },
+      true,
+      custom.sources.get("role:builder") === "built-in",
     );
-    expect(renderRoleBrief(config.roles.get("writer")!, "small")).not.toContain(BUG_REPRO_GUIDANCE);
+    // A project role is not told where to write: its own contract decides.
+    expect(brief).not.toContain("run folder's absolute path");
+    expect(brief).toContain("Owns the billing module only.");
+    expect(brief).toContain("Build it.");
+    expect(brief).toContain("Output contract: Report results in JSON.");
+    expect(brief).toContain("Apply project-required skills: gemini-frontend-design.");
+    expect(brief).not.toContain(BUG_REPRO_GUIDANCE);
+    const missing = renderRoleBrief(role, "mid", {}, false, false);
+    expect(missing).toContain("A required project skill was unavailable");
+  });
+
+  it("adds a role's runInstructions only for pipeline workers, and keeps them through a Studio save", () => {
+    const builder = config.roles.get("builder")!;
+    expect(builder.runInstructions).toContain("progress.md");
+    const saved = loadPipelineConfig([
+      { path: "roles/builder.yaml", text: serializeRoleYaml(builder) },
+    ]);
+    expect(saved.problems).toEqual([]);
+    const copy = saved.config.roles.get("builder")!;
+    expect(copy.runInstructions).toBe(builder.runInstructions);
+    expect(renderRoleBrief(copy, "mid", undefined, false)).not.toContain("progress.md");
+    expect(renderRoleBrief(copy, "mid", undefined, true)).toContain("progress.md");
   });
 
   it("loads scorched-earth cleanly with 9 stages, resolvable roles, Big-3 QA skill, and capped loops", () => {

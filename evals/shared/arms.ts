@@ -116,7 +116,14 @@ export async function loadArm(input: {
       const tier = instanceId
         ? pipelines.selectedTier(config, [], { instanceId, model }, role.tier)
         : role.tier;
-      const rolePreamble = pipelines.renderRoleBrief(role, tier, harness, false);
+      // Commits before provenance existed ignore the last argument and tell built-ins apart themselves.
+      const rolePreamble = pipelines.renderRoleBrief(
+        role,
+        tier,
+        harness,
+        false,
+        config.sources.get(`role:${roleName}`) === "built-in",
+      );
       return renderSwarmWorkerEnvelope({
         swarmTitle: "Synthetic benchmark",
         memberName: roleName,

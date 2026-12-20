@@ -78,7 +78,9 @@ export function draftToRole(draft: RoleDraft): PmPipelineRole | null {
   const name = trimmed(draft.name);
   const description = trimmed(draft.description);
   if (!name || !description) return null;
-  const { previousName: _previous, ...rest } = draft;
+  // runInstructions is YAML-only: Studio never shows it, so sending the loaded copy would
+  // overwrite newer YAML edits. Omitting it lets the server keep the latest value.
+  const { previousName: _previous, runInstructions: _runInstructions, ...rest } = draft;
   return compact({ ...rest, name, description, instructions: trimmed(draft.instructions) });
 }
 

@@ -80,11 +80,17 @@ const harness = (
   pipelineOptions?: {
     readonly providers?: ReadonlyArray<ProviderSnapshot>;
     readonly limitedProviders?: ReadonlyMap<string, string>;
+    readonly diskSkills?: ReadonlyArray<string>;
+    readonly root?: string;
+    readonly files?: ReadonlyArray<{ readonly path: string; readonly text: string }>;
   },
 ) => {
   const swarmLayer = SwarmService.layer.pipe(Layer.provideMerge(SwarmStore.layer));
   const pipelineLayer = PipelineService.layerTest({
     providers: pipelineOptions?.providers ?? PROVIDERS,
+    ...(pipelineOptions?.diskSkills ? { diskSkills: pipelineOptions.diskSkills } : {}),
+    ...(pipelineOptions?.root ? { root: pipelineOptions.root } : {}),
+    ...(pipelineOptions?.files ? { files: pipelineOptions.files } : {}),
     ...(pipelineOptions?.limitedProviders
       ? { limitedProviders: pipelineOptions.limitedProviders }
       : {}),
@@ -437,6 +443,65 @@ describe("Swarm mode MCP toolkit & service", () => {
                 ],
               },
               PROVIDERS[1]!,
+            ],
+          }),
+        ),
+      );
+    },
+  );
+
+  it.effect(
+    "looks a skill up project-first: a disk SKILL.md wins, then the catalog with family notes",
+    () => {
+      const world = makeWorld();
+      const coordId = ThreadId.make("thread:coord-skill-lookup");
+      world.shells.set(
+        coordId,
+        shellFor(coordId, {
+          projectId: ProjectId.make(PROJECT),
+          title: "Skill lookup",
+          status: "running",
+          activeRunId: RunId.make("run:coord-skill-lookup"),
+        }),
+      );
+      return Effect.gen(function* () {
+        const disk = yield* callAs(world, coordId, "swarm", {
+          action: "skill",
+          name: "house-style",
+        });
+        // Project references resolve against the project root, since the caller may be in a worktree.
+        expect(disk.result).toBe("Read /repo/.agents/skills/house-style/SKILL.md.");
+        // A disk skill shadows the catalog entry of the same name, so no stale body is served.
+        const shadowed = yield* callAs(world, coordId, "swarm", {
+          action: "skill",
+          name: "tdd-verification",
+        });
+        expect(shadowed.result).toContain("Read /repo/.agents/skills/tdd-verification/SKILL.md.");
+        expect(shadowed.result).not.toContain("Write focused tests");
+        const catalog = yield* callAs(world, coordId, "swarm", {
+          action: "skill",
+          name: "diff-discipline",
+        });
+        expect(catalog.result).toContain("Touch only the files required");
+        const missing = yield* callAs(world, coordId, "swarm", {
+          action: "skill",
+          name: "nothing-here",
+        });
+        expect(missing.code).toBe("invalid_request");
+        // Only the exact name is served, never another skill the lookup role happens to match.
+        const omitted = yield* callAs(world, coordId, "swarm", { action: "skill" });
+        expect(omitted.code).toBe("invalid_request");
+      }).pipe(
+        Effect.provide(
+          harness(world, {
+            diskSkills: ["house-style", "tdd-verification", "collision"],
+            root: "/repo",
+            // A catalog entry that names the lookup's own synthetic role must never answer for another name.
+            files: [
+              {
+                path: "skills.yaml",
+                text: "- { name: collision, title: C, description: C, category: docs, roles: [skill-lookup], families: [claude, codex, gemini], instructions: Collide. }\n",
+              },
             ],
           }),
         ),

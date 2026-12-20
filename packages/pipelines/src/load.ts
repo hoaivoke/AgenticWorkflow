@@ -259,6 +259,9 @@ export function serializeRoleYaml(role: RoleType): string {
     doc.outputContract = role.outputContract.trim();
   }
   doc.instructions = role.instructions.trim().length > 0 ? role.instructions.trim() : description;
+  if (role.runInstructions !== undefined && role.runInstructions.trim().length > 0) {
+    doc.runInstructions = role.runInstructions.trim();
+  }
   return stringifyYaml(doc, { lineWidth: 100 });
 }
 
