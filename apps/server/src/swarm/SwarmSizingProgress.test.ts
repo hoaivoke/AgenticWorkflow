@@ -95,13 +95,10 @@ const harness = (
             const base = yield* PipelineService.PipelineService;
             return {
               ...base,
-              configFor: (projectId) =>
-                base.configFor(projectId).pipe(
-                  Effect.map((loaded) => ({
-                    ...loaded,
-                    root: options.workspaceRoot ?? loaded.root,
-                  })),
-                ),
+              workspaceRootFor: (projectId) =>
+                options.workspaceRoot === undefined
+                  ? base.workspaceRootFor(projectId)
+                  : Effect.succeed(options.workspaceRoot),
               runGates: (input) => {
                 if (options.gateResults === undefined) return base.runGates(input);
                 const passed = options.gateResults.every((r) => r.exitCode === 0);
@@ -172,8 +169,6 @@ describe("Swarm automatic sizing", () => {
       baseName: "fix",
       brief: "Fix independent modules.",
       tasks: ["Fix src/a.ts", "Fix src/b.ts", "Fix src/c.ts", "Fix src/d.ts", "Fix src/e.ts"],
-      roleName: "builder",
-      roleAccess: "write",
       requestedWorkspace: "worktree",
       canUseWorktree: true,
       runtimeMode: "full-access",
@@ -197,8 +192,6 @@ describe("Swarm automatic sizing", () => {
       baseName: "fix",
       brief: "Fix independent modules.",
       tasks: ["Fix src/a.ts", "Fix src/b.ts", "Fix src/c.ts"],
-      roleName: "builder",
-      roleAccess: "write",
       requestedWorkspace: "worktree",
       canUseWorktree: true,
       runtimeMode: "full-access",
@@ -220,8 +213,6 @@ describe("Swarm automatic sizing", () => {
         "1. Update schema in src/db.ts",
         "2. After step 1, update query helpers in src/queries.ts",
       ],
-      roleName: "builder",
-      roleAccess: "write",
       requestedWorkspace: "worktree",
       canUseWorktree: true,
       runtimeMode: "full-access",
@@ -243,8 +234,6 @@ describe("Swarm automatic sizing", () => {
         "Reject wrong audience in src/token.ts",
         "Clamp quota in src/billing.ts",
       ],
-      roleName: "builder",
-      roleAccess: "write",
       canUseWorktree: true,
       runtimeMode: "full-access",
       interactionMode: "default",
@@ -264,7 +253,7 @@ describe("Swarm automatic sizing", () => {
   });
 
   it.effect(
-    "auto-sizes multi-task fanout end-to-end across providers, isolates parallel writers, respects workspace=inherit, approval-required, explicit n, and reviewer family avoidance",
+    "auto-sizes multi-task fanout end-to-end across providers, isolates parallel writers, respects workspace=inherit, approval-required, explicit n, and read-only sharing",
     () => {
       const world = makeWorld();
       const coordId = setupCoord(world, "thread:size-e2e");
@@ -277,7 +266,7 @@ describe("Swarm automatic sizing", () => {
         const addedWriters = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "fix",
-          role: "builder",
+          tier: "frontier",
           tasks: ["Fix src/alpha.ts", "Fix src/beta.ts"],
           brief: "Fix each module and run its tests.",
         });
@@ -294,7 +283,7 @@ describe("Swarm automatic sizing", () => {
         const serialized = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "ser",
-          role: "builder",
+          tier: "frontier",
           workspace: "inherit",
           tasks: ["Update src/one.ts", "Update src/two.ts"],
           brief: "Apply both edits.",
@@ -311,7 +300,7 @@ describe("Swarm automatic sizing", () => {
         const explicitN = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "grp",
-          role: "researcher",
+          tier: "small",
           n: 2,
           tasks: ["Inspect A", "Inspect B", "Inspect C"],
           brief: "Report findings.",
@@ -337,7 +326,7 @@ describe("Swarm automatic sizing", () => {
           {
             action: "add",
             name: "safe",
-            role: "builder",
+            tier: "frontier",
             tasks: ["Edit src/x.ts", "Edit src/y.ts"],
             brief: "Edit carefully.",
           },
@@ -346,27 +335,19 @@ describe("Swarm automatic sizing", () => {
         expect(approvalWriter.result).not.toContain("@safe-2");
         expect(approvalWriter.result).toContain("approval-required");
 
-        // 5) Read-only reviewer fanout keeps every reviewer off the builder's provider/family.
-        // Mark only claudeAgent as the author in a fresh swarm to verify 1 remaining provider still fans out >1 reviewers.
-        const coordRev = setupCoord(world, "thread:size-rev");
-        yield* callAs(world, coordRev, "swarm", {
-          action: "add",
-          name: "coder",
-          role: "builder",
-          brief: "Build feature.",
-          modelSelection: { instanceId: "claudeAgent", model: "claude-sonnet-5-5" },
-        });
-        const revFanout = yield* callAs(world, coordRev, "swarm", {
+        // 5) Read-only workers never collide, so their fan-out shares the checkout.
+        const revFanout = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "rev",
-          role: "reviewer",
+          readonly: true,
           tasks: ["Review src/a.ts", "Review src/b.ts"],
           brief: "Review cold.",
         });
         expect(revFanout.result).toContain("@rev-1");
         expect(revFanout.result).toContain("@rev-2");
+        expect(revFanout.result).toContain("workspace=inherit");
         const revLaunches = world.launches.slice(-2);
-        expect(revLaunches.every((l) => l.modelSelection.instanceId === "antigravity")).toBe(true);
+        expect(revLaunches.every((l) => l.workspaceStrategy.type === "root")).toBe(true);
       }).pipe(Effect.provide(harness(world, { providers })));
     },
   );
@@ -409,7 +390,7 @@ describe("Swarm persisted worker progress and bounded resume context", () => {
   });
 
   it.effect(
-    "persists worker checkpoints, separates self-reports from server-run gates, enforces reviewer/sibling isolation, and delivers bounded resume context on failover, model switch, and context recovery",
+    "persists worker checkpoints, separates self-reports from server-run gates, enforces sibling isolation, and delivers bounded resume context on failover, model switch, and context recovery",
     () => {
       const world = makeWorld();
       const coordId = setupCoord(world, "thread:prog-main");
@@ -417,7 +398,7 @@ describe("Swarm persisted worker progress and bounded resume context", () => {
         yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "coder",
-          role: "builder",
+          tier: "mid",
           brief: "Implement token parser in src/token.ts",
         });
         const coderThread = world.launches.at(-1)!.threadId!;
@@ -471,7 +452,8 @@ describe("Swarm persisted worker progress and bounded resume context", () => {
         yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "rev",
-          role: "reviewer",
+          tier: "small",
+          readonly: true,
           brief: "Review diff in src/token.ts cold.",
         });
         const revThread = world.launches.at(-1)!.threadId!;
@@ -489,7 +471,7 @@ describe("Swarm persisted worker progress and bounded resume context", () => {
           name: "coder",
         });
         expect(revSnooping.code).toBe("invalid_request");
-        expect(revSnooping.message).toContain("cannot read @coder's progress");
+        expect(revSnooping.message).toContain("may only read its own progress");
 
         const revTamper = yield* callAs(world, revThread, "swarm", {
           action: "progress",

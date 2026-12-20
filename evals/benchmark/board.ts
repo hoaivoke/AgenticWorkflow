@@ -110,9 +110,8 @@ export const openBoard = Effect.fn("benchmark.openBoard")(function* (spec: Model
       action: "add",
       name,
       brief,
-      role: "builder",
+      agent: "poteto-agent",
       workspace: "inherit",
-      fresh: true,
       modelSelection,
     });
     const launch = world.launches.at(-1);

@@ -4,6 +4,7 @@ import {
   PmAppVerifyTargetKind,
   TrimmedNonEmptyString,
 } from "@t3tools/contracts";
+import { Tier } from "@t3tools/pipelines";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as Schema from "effect/Schema";
 
@@ -28,12 +29,8 @@ const shared = {
 const SwarmAction = Schema.Literals([
   "status",
   "models",
-  "skill",
   "resources",
-  "pipelines",
-  "roles",
   "gates",
-  "pipeline",
   "model",
   "progress",
   "recover",
@@ -49,12 +46,10 @@ const SwarmWorkspace = Schema.Literals(["inherit", "worktree"]);
 const SwarmManageTool = Tool.make("swarm", {
   ...shared,
   description:
-    'Manage workers on a shared board. `skill` reads a catalog entry by `name`. `resources` reports this thread’s available quota, context and timing data. `add` starts worker(s): give `name`, `brief` and a `role` so tier routing picks an available model. Send follow-ups to a known worker with `post_message @name`. Outside pipelines, if one of your own live writers in the shared root has the same role and model, `add` starts nothing and names it instead; reviewers, `fork`, multi-slice `tasks` and `fresh: true` start a new worker. `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `pipelines`, `pipeline`, `roles`, `gates` (full-access; optional `name` records verified checks for that worker), `model` (`escalate`), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
+    'Manage workers on a shared board. `add` starts worker(s) from a `name` and `brief`. `tier` ("small", "mid" or "frontier") routes each worker to the account with the most usage left in that tier; without `tier` or `modelSelection` it runs on your model. `agent: "poteto-agent"` makes the worker read pstack\'s agent file and poteto-mode skill. `readonly: true` forbids file edits. Every `add` starts a fresh worker; send a follow-up to a known one with `post_message @name`. `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `resources` reports this thread’s quota, context and timing data. `gates` runs `commands` (full-access; optional `name` records verified checks for that worker), `model` (`escalate` moves a worker up a tier), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
   parameters: Schema.Struct({
     action: SwarmAction,
     title: Schema.optional(TrimmedNonEmptyString),
-    pipeline: Schema.optional(TrimmedNonEmptyString),
-    goal: Schema.optional(TrimmedNonEmptyString),
     name: Schema.optional(TrimmedNonEmptyString),
     fork: Schema.optional(
       TrimmedNonEmptyString.annotate({
@@ -63,7 +58,9 @@ const SwarmManageTool = Tool.make("swarm", {
       }),
     ),
     brief: Schema.optional(TrimmedNonEmptyString),
-    role: Schema.optional(TrimmedNonEmptyString),
+    tier: Schema.optional(Tier),
+    agent: Schema.optional(Schema.Literal("poteto-agent")),
+    readonly: Schema.optional(Schema.Boolean),
     workspace: Schema.optional(SwarmWorkspace),
     channels: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     channel: Schema.optional(TrimmedNonEmptyString),
@@ -72,11 +69,6 @@ const SwarmManageTool = Tool.make("swarm", {
     n: Schema.optional(Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1))),
     tasks: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     independent: Schema.optional(Schema.Boolean),
-    fresh: Schema.optional(
-      Schema.Boolean.annotate({
-        description: "`add` only: start a new worker even if a matching one exists.",
-      }),
-    ),
     assignment: Schema.optional(TrimmedNonEmptyString),
     completed: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
     verification: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
@@ -87,9 +79,7 @@ const SwarmManageTool = Tool.make("swarm", {
       Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(0)),
     ),
     commands: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-    stage: Schema.optional(TrimmedNonEmptyString),
     cwd: Schema.optional(TrimmedNonEmptyString),
-    run_folder: Schema.optional(TrimmedNonEmptyString),
   }),
   success: Schema.Struct({ result: Schema.String }),
 }).annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);

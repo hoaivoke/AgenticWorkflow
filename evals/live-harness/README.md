@@ -12,18 +12,16 @@ Strong and small models may react to a leaner harness in opposite directions, so
 
 ## What the prompt contains
 
-For each arm, [arms.ts](../shared/arms.ts) extracts that commit's `packages/pipelines/src` and `HarnessResolver.ts` with `git archive` and imports them. The brief is the real worker prompt from source:
+For each arm, [arms.ts](../shared/arms.ts) extracts that commit's worker prompt code with `git archive` and imports it.
 
-1. `loadPipelineConfig([])` gives the built-in roles and skill catalog.
-2. `resolveRoleHarness` resolves skills and context files for the role and model family. At the earlier commit it pastes their text; at the later one it lists their names or paths.
-3. `renderRoleBrief(role, role.tier, harness, false)`.
-4. `renderSwarmWorkerEnvelope` from `SwarmService.ts`, which cannot be imported on its own. The eval cuts that one function out of the source text and fails if it is missing.
+- **Since pstack** (commits with `apps/server/src/swarm/SwarmKickoff.ts`), the brief is `renderSwarmWorkerEnvelope` from that file: pstack's `worker.md` line, the poteto-agent lines, then the board rules. Read-only roles (reviewers, verifiers, researchers) become read-only small-tier workers; the rest become `poteto-agent` mid-tier workers.
+- **Before pstack**, it imports `packages/pipelines/src` and `HarnessResolver.ts`: `loadPipelineConfig([])` gives the built-in roles and skill catalog, `resolveRoleHarness` resolves skills and context files, then `renderRoleBrief(role, role.tier, harness, false)` and `renderSwarmWorkerEnvelope`, cut out of `SwarmService.ts`'s source text.
 
 Known gaps:
 
 - Skills and context files resolve against a synthetic workspace ([workspace/](workspace/), copied to `AGENTS.md`, `docs/ui.md` and `docs/design-system.md`) and an empty home folder. Skills on your machine are never read, so the earlier arm falls back to catalog text. A real project with large `AGENTS.md` files or installed skills sends the earlier arm more text than this, up to the resolver's caps.
 - The role is routed at its own tier. Live routing, pipeline runs, forks and board posts are not modeled.
-- Workers run with no tools. The later arm names skills and files for the worker to read, and here it cannot read them. That measures a worker that does not look them up.
+- Workers run with no tools. Later arms name skills, files and pstack's `worker.md` for the worker to read, and here it cannot read them. That measures a worker that does not look them up.
 - Claude is the default. Gemini 4 Hydrogen (Medium) through `agy` and GPT-6.2 Sol (medium effort) through `codex exec` are opt-in; see [Other providers](#other-providers).
 
 ## Run it

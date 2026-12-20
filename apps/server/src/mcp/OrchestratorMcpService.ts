@@ -76,7 +76,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { detectModelFamily, resolveRole } from "@t3tools/pipelines";
+import { detectModelFamily, resolveTier } from "@t3tools/pipelines";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -173,7 +173,7 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
-import { capabilityUsage, pipelineRoleFor } from "./delegateRouting.ts";
+import { capabilityUsage, tierForTaskRole } from "./delegateRouting.ts";
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -1987,9 +1987,6 @@ const make = Effect.gen(function* () {
       input.runtimeMode === undefined || input.runtimeMode === "inherit"
         ? parent.thread.runtimeMode
         : input.runtimeMode;
-    const { config } = yield* pipelines.value.configFor(projectId);
-    const role = pipelineRoleFor(config, input.role);
-    if (role === undefined) return undefined;
     const adapters = yield* loadOrchestrationCapableInstanceIds();
     const settings = yield* serverSettings.getSettings;
     const nowMs = yield* Clock.currentTimeMillis;
@@ -2006,9 +2003,9 @@ const make = Effect.gen(function* () {
     const family =
       detectModelFamily(modelSelection.model) ??
       detectModelFamily(driver ?? modelSelection.instanceId);
-    const resolution = resolveRole({
-      config,
-      role,
+    const resolution = resolveTier({
+      tiers: pipelines.value.tiers,
+      tier: tierForTaskRole(input.role),
       providers: candidates,
       avoidDrivers: input.role === "review" && driver ? [driver] : [],
       avoidFamilies: input.role === "review" && family ? [family] : [],

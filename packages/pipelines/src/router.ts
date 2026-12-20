@@ -1,14 +1,12 @@
-import { detectModelFamily } from "./builtin/skills.ts";
-import { MULTIMODAL_HINTS, PROVIDER_ALIASES } from "./builtin/tiers.ts";
+import { PROVIDER_ALIASES } from "./tiers.ts";
 import {
   EFFORT_ORDER,
   TIER_ORDER,
   type Candidate,
   type Effort,
   type ModelFamily,
-  type PipelineConfig,
-  type Role,
   type Tier,
+  type TierMap,
 } from "./schema.ts";
 
 /** What the router needs to know about one installed model. */
@@ -48,10 +46,10 @@ export interface OptionSelection {
 }
 
 export interface ResolveInput {
-  readonly config: PipelineConfig;
-  readonly role: string;
+  readonly tiers: TierMap;
+  readonly tier: Tier;
   readonly providers: ReadonlyArray<ProviderSnapshot>;
-  /** Tiers to climb above the role's tier, after failed attempts. Capped at the role's maxTier. */
+  /** Tiers to climb above `tier`, after failed attempts. Capped at `frontier`. */
   readonly escalate?: number | undefined;
   /** Provider instances out of usage until the given time (ISO). */
   readonly limited?: ReadonlyMap<string, string> | undefined;
@@ -71,18 +69,17 @@ export interface ResolvedSelection {
   readonly options: ReadonlyArray<OptionSelection>;
 }
 
-export interface EligibleRoleOption {
+export interface EligibleTierOption {
   readonly tier: Tier;
   readonly candidate: Candidate;
   readonly selection: ResolvedSelection;
   readonly remainingPercent: number | undefined;
 }
 
-export type RolePoolResolution =
+export type TierPoolResolution =
   | {
       readonly ok: true;
-      readonly role: Role;
-      readonly options: ReadonlyArray<EligibleRoleOption>;
+      readonly options: ReadonlyArray<EligibleTierOption>;
       /** Plain-language notes on any compromise the router made. */
       readonly notes: ReadonlyArray<string>;
     }
@@ -96,7 +93,6 @@ export type RolePoolResolution =
 export type Resolution =
   | {
       readonly ok: true;
-      readonly role: Role;
       readonly tier: Tier;
       readonly selection: ResolvedSelection;
       readonly candidate: Candidate;
@@ -109,6 +105,46 @@ export type Resolution =
       /** Why each candidate was passed over. */
       readonly tried: ReadonlyArray<string>;
     };
+
+/** Map a provider driver, instance id, or model slug to one of the Big-3 model families. */
+export function detectModelFamily(driverOrModel: string | null | undefined): ModelFamily | null {
+  const normalized = (driverOrModel ?? "").trim().toLowerCase();
+  if (!normalized) return null;
+  if (
+    normalized.includes("claude") ||
+    normalized.includes("anthropic") ||
+    normalized.includes("opus") ||
+    normalized.includes("sonnet") ||
+    normalized.includes("haiku") ||
+    normalized.includes("fable")
+  ) {
+    return "claude";
+  }
+  if (
+    normalized.includes("codex") ||
+    normalized.includes("openai") ||
+    normalized.includes("chatgpt") ||
+    normalized.includes("gpt") ||
+    normalized.includes("astra") ||
+    normalized.includes("terra") ||
+    /(?:^|[-_/.\s])(sol|o1|o3|o4)(?:$|[-_/.\s])/.test(normalized)
+  ) {
+    return "codex";
+  }
+  if (
+    normalized.includes("gemini") ||
+    normalized.includes("antigravity") ||
+    normalized.includes("google") ||
+    normalized.includes("hydrogen") ||
+    normalized.includes("helium") ||
+    normalized.includes("neon") ||
+    normalized.includes("carbon") ||
+    normalized.includes("argon")
+  ) {
+    return "gemini";
+  }
+  return null;
+}
 
 const words = (text: string) =>
   text
@@ -191,9 +227,6 @@ export function pickEffort(choices: ReadonlyArray<string>, wanted: Effort): stri
   return undefined;
 }
 
-const isMultimodalHint = (candidate: Candidate) =>
-  MULTIMODAL_HINTS.some((hint) => words(candidate.model).some((word) => word.includes(hint)));
-
 /** An undefined scope means the window applies to the entire account. */
 export function usageWindowScope(
   window: Pick<ProviderUsageWindow, "id" | "label" | "modelIds" | "providerIds">,
@@ -266,9 +299,9 @@ export function remainingQuotaFor(
   return { remainingPercent: undefined, exhaustedResetAt: undefined };
 }
 
-/** Pins can name an older installed version or a model outside the role's usual tier. */
+/** Pins can name an older installed version or a model outside the requested tier. */
 export function selectedTier(
-  config: PipelineConfig,
+  tiers: TierMap,
   providers: ReadonlyArray<ProviderSnapshot>,
   selection: { readonly instanceId: string; readonly model: string },
   fallback: Tier,
@@ -285,7 +318,7 @@ export function selectedTier(
   };
   const order = [fallback, ...TIER_ORDER.filter((tier) => tier !== fallback)];
   const matches = order.flatMap((tier) =>
-    config.tiers[tier]
+    tiers[tier]
       .filter(
         (candidate) =>
           matchProviders([provider], candidate.provider).length > 0 &&
@@ -301,10 +334,10 @@ export function selectedTier(
 
 const tierIndex = (tier: Tier) => TIER_ORDER.indexOf(tier);
 
-/** Tiers to try, in order: the target tier, higher ones up to the cap, then lower ones. */
-const tierWalk = (role: Role, escalate: number): ReadonlyArray<Tier> => {
-  const cap = tierIndex(role.maxTier ?? "frontier");
-  const start = Math.min(tierIndex(role.tier) + Math.max(0, escalate), cap);
+/** Tiers to try, in order: the target tier, higher ones, then lower ones. */
+const tierWalk = (tier: Tier, escalate: number): ReadonlyArray<Tier> => {
+  const cap = TIER_ORDER.length - 1;
+  const start = Math.min(tierIndex(tier) + Math.max(0, escalate), cap);
   const walk: Array<Tier> = [];
   for (let index = start; index <= cap; index++) walk.push(TIER_ORDER[index]!);
   for (let index = start - 1; index >= 0; index--) walk.push(TIER_ORDER[index]!);
@@ -312,18 +345,10 @@ const tierWalk = (role: Role, escalate: number): ReadonlyArray<Tier> => {
 };
 
 /**
- * Eligible models for a worker in `role`, ordered best first using the same tier, usage-limit,
- * family/vendor avoidance and remaining-quota rules as `resolveRole`.
+ * Eligible models for a worker on `tier`, ordered best first using the same tier, usage-limit,
+ * family/vendor avoidance and remaining-quota rules as `resolveTier`.
  */
-export function resolveRolePool(input: ResolveInput): RolePoolResolution {
-  const role = input.config.roles.get(input.role);
-  if (role === undefined) {
-    return {
-      ok: false,
-      reason: `There is no role "${input.role}". Roles: ${[...input.config.roles.keys()].join(", ")}.`,
-      tried: [],
-    };
-  }
+export function resolveTierPool(input: ResolveInput): TierPoolResolution {
   const escalate = input.escalate ?? 0;
   const avoid = new Set((input.avoidDrivers ?? []).map((driver) => driver.toLowerCase()));
   const avoidFamilies = new Set<ModelFamily>(input.avoidFamilies ?? []);
@@ -334,35 +359,18 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
     candidate: Candidate;
     provider: ProviderSnapshot;
     model: ProviderModelInfo;
-    isRoleCandidate: boolean;
     remainingPercent: number | undefined;
   };
   const options: Array<Option> = [];
-  const walk = tierWalk(role, escalate);
-  walk.forEach((tier, position) => {
-    const fromTier = input.config.tiers[tier];
-    const ordered =
-      role.multimodal === true
-        ? [...fromTier.filter(isMultimodalHint), ...fromTier.filter((c) => !isMultimodalHint(c))]
-        : fromTier;
-    const rolePinnedCount =
-      position === 0 && escalate === 0 && role.candidates !== undefined
-        ? role.candidates.length
-        : 0;
-    const list =
-      rolePinnedCount > 0 && role.candidates !== undefined
-        ? [...role.candidates, ...ordered]
-        : ordered;
-    list.forEach((candidate, candidateIndex) => {
-      const isRoleCandidate =
-        candidateIndex < rolePinnedCount ||
-        (role.multimodal === true && isMultimodalHint(candidate));
+  const walk = tierWalk(input.tier, escalate);
+  for (const tier of walk) {
+    for (const candidate of input.tiers[tier]) {
       const providers = matchProviders(input.providers, candidate.provider);
       if (providers.length === 0) {
         tried.push(
           `${candidate.provider}/${candidate.model}: no ${candidate.provider} account is set up.`,
         );
-        return;
+        continue;
       }
       for (const provider of providers) {
         const label = `${provider.instanceId}/${candidate.model}`;
@@ -390,17 +398,16 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
           candidate,
           provider,
           model,
-          isRoleCandidate,
           remainingPercent: quota.remainingPercent,
         });
       }
-    });
-  });
+    }
+  }
 
   if (options.length === 0) {
     return {
       ok: false,
-      reason: `No signed-in account can run role ${role.name} right now.`,
+      reason: `No signed-in account can run a ${input.tier} tier worker right now.`,
       tried,
     };
   }
@@ -417,13 +424,11 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
     (option) => !avoid.has(option.provider.driver.toLowerCase()),
   );
   const pool = nonAvoided.length > 0 ? nonAvoided : familyPool;
-  const rolePinnedPool = pool.filter((option) => option.isRoleCandidate);
-  const selectionPool = rolePinnedPool.length > 0 ? rolePinnedPool : pool;
 
-  const hasKnownUsage = selectionPool.some((option) => option.remainingPercent !== undefined);
+  const hasKnownUsage = pool.some((option) => option.remainingPercent !== undefined);
   const ranked = hasKnownUsage
-    ? selectionPool.toSorted((a, b) => (b.remainingPercent ?? -1) - (a.remainingPercent ?? -1))
-    : selectionPool;
+    ? pool.toSorted((a, b) => (b.remainingPercent ?? -1) - (a.remainingPercent ?? -1))
+    : pool;
 
   const seen = new Set<string>();
   const deduped: Array<Option> = [];
@@ -441,7 +446,7 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
     notes.push(
       tierIndex(chosen.tier) > tierIndex(target)
         ? `Ran on the ${chosen.tier} tier because no ${target} model was available.`
-        : `Ran on the ${chosen.tier} tier, below the ${target} tier this role wants, because nothing at or above it was available.`,
+        : `Ran on the ${chosen.tier} tier, below the ${target} tier it asked for, because nothing at or above it was available.`,
     );
   }
   const chosenFamily = familyOf(chosen.provider, chosen.model);
@@ -457,8 +462,8 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
   const skippedLimited = tried.filter((line) => line.includes("usage limit"));
   if (skippedLimited.length > 0) notes.push(`Skipped: ${skippedLimited.join(" ")}`);
 
-  const toResolved = (option: Option): EligibleRoleOption => {
-    const effort = option.candidate.effort ?? role.effort;
+  const toResolved = (option: Option): EligibleTierOption => {
+    const effort = option.candidate.effort;
     const selections: Array<OptionSelection> = [];
     if (effort !== undefined && option.model.reasoning !== undefined) {
       const value = pickEffort(option.model.reasoning.choices, effort);
@@ -468,14 +473,7 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
       if (!selections.some((selection) => selection.id === id)) selections.push({ id, value });
     }
     return {
-      tier: role.candidates?.includes(option.candidate)
-        ? selectedTier(
-            input.config,
-            input.providers,
-            { instanceId: option.provider.instanceId, model: option.model.slug },
-            option.tier,
-          )
-        : option.tier,
+      tier: option.tier,
       candidate: option.candidate,
       selection: {
         instanceId: option.provider.instanceId,
@@ -487,27 +485,20 @@ export function resolveRolePool(input: ResolveInput): RolePoolResolution {
     };
   };
 
-  return {
-    ok: true,
-    role,
-    options: deduped.map(toResolved),
-    notes,
-  };
+  return { ok: true, options: deduped.map(toResolved), notes };
 }
 
 /**
- * Pick the model for a worker in `role`. Walks the role's own candidates, then its tier's,
- * across every signed-in account; skips accounts at their usage limit; prefers a model family
- * other than `avoidFamilies`, then a vendor other than `avoidDrivers`, but takes the same family
- * or vendor rather than nothing.
+ * Pick the model for a worker on `tier` across every signed-in account; skips accounts at their
+ * usage limit; prefers a model family other than `avoidFamilies`, then a vendor other than
+ * `avoidDrivers`, but takes the same family or vendor rather than nothing.
  */
-export function resolveRole(input: ResolveInput): Resolution {
-  const pool = resolveRolePool(input);
+export function resolveTier(input: ResolveInput): Resolution {
+  const pool = resolveTierPool(input);
   if (!pool.ok) return pool;
   const chosen = pool.options[0]!;
   return {
     ok: true,
-    role: pool.role,
     tier: chosen.tier,
     candidate: chosen.candidate,
     selection: chosen.selection,

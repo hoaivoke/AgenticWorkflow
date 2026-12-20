@@ -23,8 +23,8 @@ export interface SwarmSizingInput {
   readonly tasks?: ReadonlyArray<string> | undefined;
   readonly requestedCopies?: number | undefined;
   readonly independent?: boolean | undefined;
-  readonly roleName?: string | undefined;
-  readonly roleAccess?: "read-only" | "write" | undefined;
+  /** A read-only worker never collides with another writer. */
+  readonly readOnly?: boolean | undefined;
   readonly requestedWorkspace?: SwarmWorkspaceMode | undefined;
   readonly canUseWorktree: boolean;
   readonly runtimeMode: RuntimeMode;
@@ -314,7 +314,7 @@ function renderSliceBrief(
  */
 export function planSwarmSizing(input: SwarmSizingInput): SwarmSizingPlan {
   const tasks = input.tasks ?? [];
-  const isWriter = input.interactionMode !== "plan" && input.roleAccess !== "read-only";
+  const isWriter = input.interactionMode !== "plan" && input.readOnly !== true;
   const capacity = computeCapacity(input.eligibleOptions, input.activeWorkersByInstance);
 
   // Case 1: no tasks list provided.

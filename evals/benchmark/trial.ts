@@ -141,7 +141,7 @@ export async function trial(input: {
       remaining
         ? `You have ${remaining} more attempt(s) if a check fails.`
         : "This is your final attempt.",
-      app && remaining
+      app && remaining && harness.skill
         ? 'Alternatively spend this turn looking up a catalog skill with {"tool":"swarm","action":"skill","name":"..."}.'
         : "",
     ]
@@ -169,7 +169,7 @@ export async function trial(input: {
       };
     }
     const { answer, usage, elapsedMs, costUsd, resolvedModel, toolAttempts } = reply;
-    const name = app && remaining ? skillRequest(answer) : undefined;
+    const name = app && remaining && harness.skill ? skillRequest(answer) : undefined;
     calls.push({
       usage,
       elapsedMs,
@@ -179,7 +179,7 @@ export async function trial(input: {
       action: name === undefined ? "edit" : "swarm skill",
     });
     if (name !== undefined) {
-      note = harness.skill(spec.id, name) ?? "Unknown catalog skill.";
+      note = harness.skill?.(spec.id, name) ?? "Unknown catalog skill.";
       continue;
     }
     const parsed = parseControlledActions(answer);

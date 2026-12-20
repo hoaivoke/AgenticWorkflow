@@ -23,7 +23,6 @@ import { formatShortTimestamp } from "../timestampFormat";
 import { runPmCommand } from "./actions";
 import { GeminiOrchestratorPrompt } from "./GeminiOrchestratorPrompt";
 import { pmCommands, useSwarmBoard } from "./state";
-import { pipelineStageRows, type StageStatus } from "./swarmBoard.logic";
 
 type ThreadRef = { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
 
@@ -36,14 +35,6 @@ const MEMBER_STATE_TONE: Record<PmSwarmMemberState, string> = {
 
 /** Posts shown at first, and how many more each "Show older" adds or fetches. */
 const FEED_PAGE = 60;
-
-const STAGE_STATUS_TONE: Record<StageStatus, string> = {
-  "not-started": "text-muted-foreground",
-  running: "text-emerald-600 dark:text-emerald-400",
-  stopped: "text-amber-600 dark:text-amber-400",
-  waiting: "text-sky-600 dark:text-sky-400",
-  done: "text-foreground",
-};
 
 /** Live Swarm Board shown for coordinator or worker threads belonging to an active/recent swarm. */
 export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
@@ -82,9 +73,6 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
   }, [live, swarmStatus, refresh]);
 
   const channels = (board?.channels ?? []).filter((channel) => !channel.archived);
-  const mainChannel = channels.find((channel) => channel.name === "main");
-  const boundPipelineName =
-    board?.pipeline?.name ?? mainChannel?.topic.match(/^pipeline:([a-z0-9_-]+)/i)?.[1] ?? null;
   const livePosts = board?.posts ?? [];
   const firstLiveSeq = livePosts[0]?.seq ?? Infinity;
   const olderPosts =
@@ -134,14 +122,6 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
 
   if (!board) return null;
 
-  const stageView = pipelineStageRows(board);
-  const stageStatusLabel: Record<StageStatus, string> = {
-    "not-started": gt`Not started`,
-    running: gt`Running`,
-    stopped: gt`Stopped`,
-    waiting: gt`Waiting`,
-    done: gt`Done`,
-  };
   const memberChip = (member: PmSwarmMember) => (
     <Tooltip key={member.name}>
       <TooltipTrigger
@@ -244,11 +224,6 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
       separated={false}
       actions={
         <div className="flex items-center gap-1.5">
-          {boundPipelineName ? (
-            <Badge variant="secondary" size="sm">
-              {boundPipelineName}
-            </Badge>
-          ) : null}
           <UsersIcon className="size-3.5 text-muted-foreground" aria-hidden />
           <Badge variant={board.swarm.status === "active" ? "info" : "outline"} size="sm">
             {board.swarm.status === "active" ? gt`Active` : gt`Done`}
@@ -266,43 +241,7 @@ export function SwarmBoardSection(props: { readonly threadRef: ThreadRef }) {
           </span>
         </div>
 
-        {stageView.stages.length > 0 ? (
-          <ol className="flex flex-col gap-1 rounded-md border border-border/60 bg-background/50 p-2">
-            {stageView.stages.map((stage, index) => (
-              <li key={stage.id} className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2 text-2xs">
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={<span className="min-w-0 truncate font-medium text-foreground" />}
-                    >
-                      {index + 1}. {stage.id}
-                      <span className="ms-1 font-normal text-muted-foreground">{stage.role}</span>
-                    </TooltipTrigger>
-                    <TooltipPopup className="max-w-xs">{stage.goal}</TooltipPopup>
-                  </Tooltip>
-                  <span className={cn("shrink-0 text-3xs", STAGE_STATUS_TONE[stage.status])}>
-                    {stageStatusLabel[stage.status]}
-                  </span>
-                </div>
-                {stage.members.length > 0 ? (
-                  <div className="flex flex-wrap items-center gap-1 ps-3">
-                    {stage.members.map(memberChip)}
-                  </div>
-                ) : null}
-              </li>
-            ))}
-            {stageView.others.length > 0 ? (
-              <li className="flex flex-col gap-1 border-t border-border/40 pt-1">
-                <span className="text-2xs text-muted-foreground">{gt`Other workers`}</span>
-                <div className="flex flex-wrap items-center gap-1 ps-3">
-                  {stageView.others.map(memberChip)}
-                </div>
-              </li>
-            ) : null}
-          </ol>
-        ) : (
-          <div className="flex flex-wrap items-center gap-1">{board.members.map(memberChip)}</div>
-        )}
+        <div className="flex flex-wrap items-center gap-1">{board.members.map(memberChip)}</div>
 
         {channels.length > 1 ? (
           <div className="flex flex-wrap items-center gap-1">

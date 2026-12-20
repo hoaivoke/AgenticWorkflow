@@ -412,8 +412,6 @@ async function runCaseArm(input: {
           brief: input.testCase.brief,
           tasks: input.testCase.tasks,
           independent: input.testCase.independent,
-          roleName: "builder",
-          roleAccess: "write",
           requestedWorkspace: "worktree",
           canUseWorktree: true,
           runtimeMode: "full-access",

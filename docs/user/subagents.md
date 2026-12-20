@@ -3,7 +3,8 @@
 T3 Code supports running parallel agents—either spawned natively by a provider or delegated through T3 Code's orchestration tools—so a parent thread can split up research, implementation, or reviews across models, worktrees, or machines.
 
 When you ask for a subagent in the same environment without naming a provider or model, T3 Code uses
-the [pipeline role](./pipelines.md#how-a-model-is-picked) to choose a model tier. Within that tier
+the [task's tier](./swarm.md#how-a-model-is-picked): research runs on `small`, design on
+`frontier`, and everything else on `mid`. Within that tier
 it favors the account with the most quota left for the model. Reviews prefer a different model
 family from the parent. If routing is unavailable, the subagent inherits the parent's selection.
 

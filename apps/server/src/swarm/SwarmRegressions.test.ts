@@ -346,24 +346,6 @@ describe("swarm regressions", () => {
 });
 
 describe("swarm coordinator tools", () => {
-  it.effect("lists pipelines and roles without starting a swarm", () => {
-    const world = makeWorld();
-    const coordId = setupCoord(world, "thread:tools");
-    return Effect.gen(function* () {
-      const list = yield* callAs(world, coordId, "swarm", { action: "pipelines" });
-      expect(list.result).toContain("- feature");
-      const one = yield* callAs(world, coordId, "swarm", {
-        action: "pipelines",
-        pipeline: "scorched-earth",
-      });
-      expect(one.result).toContain("playtest");
-      const roles = yield* callAs(world, coordId, "swarm", { action: "roles" });
-      expect(roles.result).toContain("builder");
-      const board = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
-      expect(board).toBeNull();
-    }).pipe(Effect.provide(harness(world)));
-  });
-
   it.effect("refuses gates outside a full-access thread", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:gates");
@@ -388,7 +370,8 @@ describe("swarm coordinator tools", () => {
       yield* callAs(world, coordId, "swarm", {
         action: "add",
         name: "w",
-        role: "builder",
+        tier: "frontier",
+        modelSelection: { instanceId: "antigravity", model: "claude-sonnet-5" },
         brief: "Build.",
       });
       const service = yield* SwarmService.SwarmService;
@@ -427,7 +410,7 @@ describe("swarm coordinator tools", () => {
       yield* callAs(world, coordId, "swarm", {
         action: "add",
         name: "w",
-        role: "builder",
+        tier: "mid",
         brief: "build it",
       });
       const service = yield* SwarmService.SwarmService;

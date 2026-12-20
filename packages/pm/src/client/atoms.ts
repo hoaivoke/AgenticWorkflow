@@ -60,12 +60,6 @@ export function createPmClient<R, ER>(
         ),
       ),
   });
-  const pipelinesSnapshot = createEnvironmentRpcQueryAtomFamily(runtime, {
-    label: "environment-data:pm:pipelines-get",
-    tag: PM_WS_METHODS.pipelinesGet,
-    staleTimeMs: 5_000,
-    idleTtlMs: 60_000,
-  });
   const commands = {
     settingsSet: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pm:settings-set",
@@ -78,22 +72,6 @@ export function createPmClient<R, ER>(
     swarmPost: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:pm:swarm-post",
       tag: PM_WS_METHODS.swarmPost,
-    }),
-    roleSave: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:pm:role-save",
-      tag: PM_WS_METHODS.roleSave,
-    }),
-    roleDelete: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:pm:role-delete",
-      tag: PM_WS_METHODS.roleDelete,
-    }),
-    pipelineSave: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:pm:pipeline-save",
-      tag: PM_WS_METHODS.pipelineSave,
-    }),
-    pipelineDelete: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:pm:pipeline-delete",
-      tag: PM_WS_METHODS.pipelineDelete,
     }),
   };
 
@@ -124,7 +102,6 @@ export function createPmClient<R, ER>(
     settingsQuery,
     swarmBoard,
     swarmBoardLive,
-    pipelinesSnapshot,
     commands,
     indexAtom,
   };

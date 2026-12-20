@@ -21,6 +21,7 @@ import {
   startsSwarmByDefault,
 } from "./AgentSpacePrompt.ts";
 import * as AgentSpaceSettings from "./AgentSpaceSettings.ts";
+import { pstack } from "./Pstack.ts";
 
 const topLevel = {
   lineage: { parentThreadId: null },
@@ -38,10 +39,9 @@ const firstUserTurn = {
 describe("expandAgentSpacePrompt", () => {
   it("wraps a first message in the coordinator brief when Swarm is the default", () => {
     const text = expandAgentSpacePrompt({ text: "Add dark mode", startsSwarm: true }) ?? "";
-    expect(text).toContain("Swarm coordinator");
-    expect(text).not.toContain("read-only");
-    expect(text).toContain('role: "builder"');
-    expect(text).toContain('role: "reviewer"');
+    expect(text).toContain("Run pstack's poteto-mode");
+    expect(text).toContain(pstack.file("skills/poteto-mode/SKILL.md"));
+    expect(text).toContain(pstack.file("docs/harness/agent-space.md"));
     expect(text.endsWith("Add dark mode")).toBe(true);
   });
 
@@ -56,23 +56,8 @@ describe("expandAgentSpacePrompt", () => {
       "fix the typo",
     );
     expect(expandAgentSpacePrompt({ text: "/swarm ship it", startsSwarm: false })).toContain(
-      "Swarm coordinator",
+      "Run pstack's poteto-mode",
     );
-  });
-
-  it("/swarm --pipeline binds the pipeline before anything else", () => {
-    const text =
-      expandAgentSpacePrompt({
-        text: "/swarm --pipeline scorched-earth verify the counters",
-        startsSwarm: false,
-      }) ?? "";
-    expect(text).toContain('pipeline "scorched-earth"');
-    expect(text).not.toContain("read-only");
-    expect(text).toContain('role: "builder"');
-    expect(text).toContain('role: "reviewer"');
-    expect(text).toContain("without `fork`");
-    expect(text).toContain("acceptance criteria");
-    expect(text.endsWith("verify the counters")).toBe(true);
   });
 
   it("knows its own commands from a provider's", () => {
@@ -158,7 +143,7 @@ it.effect.each([
       });
       yield* worker.drain();
       const [turn] = yield* Ref.get(turns);
-      expect(turn?.text).toContain("Swarm coordinator");
+      expect(turn?.text).toContain("Run pstack's poteto-mode");
       expect(turn?.runtimePolicy).toMatchObject({
         ...policy,
         runtimeMode: "approval-required",

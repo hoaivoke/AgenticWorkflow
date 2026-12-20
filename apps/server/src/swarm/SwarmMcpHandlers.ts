@@ -31,12 +31,12 @@ const asCaller = Effect.fn("SwarmMcp.asCaller")(function* <A, R = never>(
 export const layer = McpToolAccess.toLayer(SwarmToolkit, {
   swarm: McpToolAccess.startsThreads(
     () => ({}),
-    ({ run_folder, next_action, ...input }, { runtimeMode, interactionMode, linkOrigin }) =>
+    ({ next_action, ...input }, { runtimeMode, interactionMode, linkOrigin }) =>
       asCaller((service, threadId) =>
         service.swarmAction(
           threadId,
           { runtimeMode, interactionMode, linkOrigin },
-          { ...input, runFolder: run_folder, nextAction: next_action },
+          { ...input, nextAction: next_action },
         ),
       ),
     "stamped",
@@ -79,7 +79,7 @@ export const layer = McpToolAccess.toLayer(SwarmToolkit, {
           });
         }
         const pipelines = yield* PipelineService;
-        const { root } = yield* pipelines.configFor(shell.projectId);
+        const root = yield* pipelines.workspaceRootFor(shell.projectId);
         if (root === null) {
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",

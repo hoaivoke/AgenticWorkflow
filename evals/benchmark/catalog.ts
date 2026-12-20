@@ -79,7 +79,7 @@ const intents: readonly Intent[] = [
     "html_preview",
     { path: "/tmp/report.html", width: 390 },
   ],
-  ["In the current Swarm, list the available worker roles.", "swarm", { action: "roles" }],
+  ["In the current Swarm, list the models workers can run on.", "swarm", { action: "models" }],
   ["Read workflow run w-2.", "t3_workflow", { action: "read", runId: "w-2" }],
   [
     "Look up just post 81 in the Swarm board, resuming at byte 712 across all channels.",

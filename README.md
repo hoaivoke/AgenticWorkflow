@@ -1,28 +1,27 @@
 <h1 align="center">Agent Space</h1>
 
-<p align="center"><b>A multi-agent workspace for Claude, Codex and Gemini.</b><br/>Swarm mode, customizable pipelines, and a verification loop that actually tests what agents build.</p>
+<p align="center"><b>A multi-agent workspace for Claude, Codex and Gemini.</b><br/>Swarm mode running pstack's poteto-mode, with tier routing across every account you have.</p>
 
 <p align="center">
   <a href="https://github.com/hoaivoke/AgenticWorkflow/releases/latest"><strong>Download for macOS</strong></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
-  <a href="./docs/user/pipelines.md">Pipelines docs</a>
+  <a href="./docs/user/swarm.md">Swarm docs</a>
 </p>
 
 Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3code). It keeps everything that makes T3 Code fast (bring your own subscriptions, any coding agent, web, desktop and phone) and adds a layer for running **many agents at once without babysitting them**:
 
 - **Swarm by default**: every new thread runs as a coordinator that does small work itself and starts workers on a shared board when the task splits.
-- **Pipelines**, optional: pick one when you want fixed stages, with a role for every stage and the right model for every role.
-- **A skill database** that gives each agent the skills its role and model family need.
-- **Scorched Earth**: a pipeline with an independent playtest-and-fix loop, because agents are good at building and bad at confirming.
+- **[pstack](https://github.com/backnotprop/pstack)'s loop and agent files**, unchanged: the coordinator runs poteto-mode and its playbooks, and every worker reads pstack's operator rules first.
+- **Tier routing**: workers ask for a tier, not a model, and land on whichever account in that tier has usage left.
 
 ## Features
 
 ### Swarm is the default
 
-A new thread's first message makes it a **Swarm coordinator**. For a small job the coordinator just does the work; when the task splits, it starts workers on a shared board:
+A new thread's first message makes it a **Swarm coordinator** running pstack's poteto-mode. It picks a playbook, keeps a todo list and starts a fresh worker for each task on a shared board:
 
-- Workers get a **role** instead of a pinned model, so tier routing picks an account with usage left.
+- Workers get a **tier** instead of a pinned model, so routing picks an account with usage left.
 - Parallel writers get their own **worktree**; readers and reviewers share yours.
 - A worker that **hits a usage limit** is moved to another account and resumed. The coordinator is told when a worker finishes, stops, or ends its turn without reporting, so nothing waits on a stall timer.
 - The coordinator runs the checks itself before it reports back, instead of taking a worker's word for it.
@@ -30,41 +29,24 @@ A new thread's first message makes it a **Swarm coordinator**. For a small job t
 
 The mode button next to the paperclip shows what a message will do and lets you change it:
 
-| Choice                  | Typed as                   | What it does                                                     |
-| ----------------------- | -------------------------- | ---------------------------------------------------------------- |
-| **Swarm**               | `/swarm`                   | A coordinator that starts workers when the work splits.          |
-| **Single agent**        | `/solo`                    | One agent, no workers, for this thread.                          |
-| **Swarm with pipeline** | `/swarm --pipeline <name>` | The swarm follows that pipeline's stages instead of improvising. |
+| Choice           | Typed as | What it does                                            |
+| ---------------- | -------- | ------------------------------------------------------- |
+| **Swarm**        | `/swarm` | A coordinator that starts workers when the work splits. |
+| **Single agent** | `/solo`  | One agent, no workers, for this thread.                 |
 
 Change the default for new threads in **Settings → Agent Space → New threads**. `/boost`, `/grill-me` and `/learn` are also in the `/` menu. Every command works on every provider.
 
-### Pipelines and roles
+### pstack and tiers
 
-A pipeline is an optional recipe for a swarm: fixed stages (spec, plan, build, checks, QA, review, security), each run by a role, and each role picks a model tier:
+Agent Space bundles a pinned copy of [pstack](https://github.com/backnotprop/pstack) (MIT) and writes it to `~/.t3-pm/userdata/pstack/` on start. The coordinator reads poteto-mode's `SKILL.md` and an Agent Space harness file that maps pstack's Cursor names to Swarm tools. Every worker starts by reading pstack's `worker.md`; a worker started as a `poteto-agent` also reads pstack's agent file. Update the copy with `vp run pstack:sync -- --ref <commit>`.
 
-| Tier     | Claude       | Codex         | Antigravity                          |
-| -------- | ------------ | ------------- | ------------------------------------ |
-| small    | Haiku        | GPT-6.1 Terra | Gemini 4 Hydrogen                    |
-| mid      | Sonnet       | GPT Sol       | Claude Sonnet / Gemini 4 Neon        |
-| frontier | Opus / Fable | GPT Astra     | Claude Opus / Gemini 4 Carbon / Neon |
+| Tier     | Used for                       | Models tried                                                  |
+| -------- | ------------------------------ | ------------------------------------------------------------- |
+| small    | Light research and small tasks | GPT Sol (medium), Claude Sonnet (medium)                      |
+| mid      | Normal work                    | Gemini Helium (high), Claude Opus (medium)                    |
+| frontier | Heavy-duty work                | GPT Astra (medium), Gemini Neon (medium), Claude Opus (xhigh) |
 
-When an account runs out of usage, work moves to another account or vendor **in the same tier** instead of waiting. Built-in pipelines: `feature`, `bugfix`, `quick-fix`, `research-spike`, `refactor`, `ui`, `security-audit`, `code-review`, `website-studio`, `app-studio` and `scorched-earth`. Edit them or add your own in `.pipelines/` or in **Pipelines Studio**. When a swarm runs a pipeline, its board in the thread's details panel shows each stage, the workers on it, and whether they are running, waiting, stopped or done. See [Pipelines and roles](./docs/user/pipelines.md).
-
-### Skill database
-
-Every role has the skills it needs, tuned per model family (Claude, Codex, Gemini); a worker gets them in its brief when it starts.
-
-Skills are discovered from your project (`.agents/skills`, `.claude/skills`, `.pipelines/skills`), your home folder, and installed Antigravity plugins, so the science, Firebase, DevTools and web skills you already have work in Agent Space too.
-
-### Scorched Earth verification
-
-Agents rarely check their own work. The `scorched-earth` pipeline makes checking a separate job:
-
-1. **Builders** list everything they built (buttons, functions, UI text) in `surface-inventory.json`.
-2. **Gates** run first: format, lint, typecheck, tests, app checks. Free and deterministic.
-3. A **scenario generator** reads the inventory and the real diff, and writes how a person would use each piece, including edge cases and expected results, across empty, in-progress, completed and error states.
-4. A **playtester** runs those scenarios against the real app.
-5. Failures go to a **troubleshooter**, then a **builder** for the fix, then back to the playtester. Capped at 3 cycles: the tier escalates on the second retry, and on the third it stops and asks you.
+When an account runs out of usage, work moves to another account or vendor **in the same tier** instead of waiting. See [Swarm and pstack](./docs/user/swarm.md).
 
 ## Install
 
@@ -99,11 +81,11 @@ vp run dev
 vp run check:changed -- origin/pm
 ```
 
-The free `Replay (dev)` provider drives the real tools without a paid model. Fork code lives in `apps/*/src/pm`, `apps/server/src/agentspace`, `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines`, `packages/pm` and `packages/pipelines`; small edits to upstream files are marked `t3code-pm:`, `pipelines:` or `agentspace:`. Agent Space's prompt commands and Swarm-by-default live in `apps/server/src/agentspace`.
+The free `Replay (dev)` provider drives the real tools without a paid model. Fork code lives in `apps/*/src/pm`, `apps/server/src/agentspace`, `apps/server/src/pm`, `apps/server/src/swarm`, `apps/server/src/pipelines`, `packages/pm` and `packages/pipelines` (tier routing); small edits to upstream files are marked `t3code-pm:`, `pipelines:` or `agentspace:`. Agent Space's prompt commands and Swarm-by-default live in `apps/server/src/agentspace`.
 
 - [AGENTS.md](./AGENTS.md): how to work in this repo.
-- [Development notes](./docs/pm/development.md): building, syncing with upstream, translations.
-- [Pipelines and roles](./docs/user/pipelines.md).
+- [Upstream sync](./docs/operations/upstream-sync.md): keeping the fork on T3 Code main.
+- [Swarm and pstack](./docs/user/swarm.md).
 
 ## Unofficial
 

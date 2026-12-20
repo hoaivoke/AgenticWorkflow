@@ -24,22 +24,16 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
-  detectModelFamily,
   remainingQuotaFor,
-  renderPipeline,
-  renderPipelineList,
-  renderRoleBrief,
-  renderRoles,
-  resolveRole,
-  resolveRolePool,
+  resolveTier,
+  resolveTierPool,
   selectedTier,
-  workerGuidance,
-  WORKER_RESOURCES,
-  type EligibleRoleOption,
-  type ModelFamily,
+  type EligibleTierOption,
   type ProviderSnapshot,
   type Tier,
 } from "@t3tools/pipelines";
+
+import { pstack } from "../agentspace/Pstack.ts";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
@@ -68,6 +62,13 @@ import {
   renderWorkerProgress,
   type SwarmWorkerProgressRow,
 } from "./SwarmProgress.ts";
+import {
+  decodeProfile,
+  encodeProfile,
+  kickoffLines,
+  renderSwarmWorkerEnvelope,
+  type WorkerProfile,
+} from "./SwarmKickoff.ts";
 import { planSwarmSizing, type EligibleCapacityOption } from "./SwarmSizing.ts";
 import {
   SwarmStore,
@@ -100,18 +101,7 @@ const LIVE_BOARD_POSTS = 100;
 const NOTICE_TAIL_CHARS = 800;
 const NUDGE_MEMORY_MS = 24 * 60 * 60_000;
 /** Actions that only read: they never create a swarm. */
-const READ_ACTIONS = new Set(["status", "models", "pipelines", "roles", "gates"]);
-/** Review/verification roles that must start cold (no `fork`) and avoid the author's provider. */
-const ISOLATED_REVIEW_ROLES = new Set([
-  "reviewer",
-  "plan-reviewer",
-  "verifier",
-  "ux-reviewer",
-  "security-scout",
-  "security-reviewer",
-  "security-validator",
-]);
-const AUTHOR_ROLES = new Set(["builder", "ui-builder", "qa", "writer", "architect", "product"]);
+const READ_ACTIONS = new Set(["status", "models", "gates"]);
 
 const decodeModelSelection = Schema.decodeUnknownSync(ModelSelection);
 const invalid = (message: string) => new PmError({ code: "invalid_request", message });
@@ -125,15 +115,6 @@ export interface SwarmBoardSnapshot {
   readonly members: ReadonlyArray<SwarmMemberRow>;
   readonly channels: ReadonlyArray<SwarmChannelRow>;
   readonly posts: ReadonlyArray<SwarmPostRow>;
-  /** The pipeline bound to #main, with its stages, or null when the swarm runs free-form. */
-  readonly pipeline: {
-    readonly name: string;
-    readonly stages: ReadonlyArray<{
-      readonly id: string;
-      readonly role: string;
-      readonly goal: string;
-    }>;
-  } | null;
   readonly viewerRole: "coordinator" | "member";
   readonly viewerName: string;
   readonly hasOlderPosts: boolean;
@@ -143,12 +124,8 @@ export interface SwarmManageInput {
   readonly action:
     | "status"
     | "models"
-    | "skill"
     | "resources"
-    | "pipelines"
-    | "roles"
     | "gates"
-    | "pipeline"
     | "model"
     | "progress"
     | "recover"
@@ -158,12 +135,15 @@ export interface SwarmManageInput {
     | "channel"
     | "done";
   readonly title?: string | undefined;
-  readonly pipeline?: string | undefined;
-  readonly goal?: string | undefined;
   readonly name?: string | undefined;
   readonly fork?: string | undefined;
   readonly brief?: string | undefined;
-  readonly role?: string | undefined;
+  /** `add`: the model tier to route to; omitted, the worker runs on the caller's model. */
+  readonly tier?: Tier | undefined;
+  /** `add`: `poteto-agent` makes the worker read pstack's agent file and poteto-mode skill. */
+  readonly agent?: "poteto-agent" | undefined;
+  /** `add`: the worker shares the caller's checkout and must not edit files. */
+  readonly readonly?: boolean | undefined;
   readonly workspace?: "inherit" | "worktree" | undefined;
   readonly channels?: ReadonlyArray<string> | undefined;
   readonly channel?: string | undefined;
@@ -172,8 +152,6 @@ export interface SwarmManageInput {
   readonly n?: number | undefined;
   readonly tasks?: ReadonlyArray<string> | undefined;
   readonly independent?: boolean | undefined;
-  /** `add`: start a new worker even when an idle one of the same role could take the brief. */
-  readonly fresh?: boolean | undefined;
   readonly assignment?: string | undefined;
   readonly completed?: ReadonlyArray<string> | undefined;
   readonly verification?: ReadonlyArray<string> | undefined;
@@ -181,11 +159,9 @@ export interface SwarmManageInput {
   readonly blockers?: ReadonlyArray<string> | undefined;
   readonly modelSelection?: ModelSelection | undefined;
   readonly escalate?: number | undefined;
-  /** `gates`: commands to run, or a `pipeline` plus `stage` whose `run` commands to use. */
+  /** `gates`: the shell commands to run. */
   readonly commands?: ReadonlyArray<string> | undefined;
-  readonly stage?: string | undefined;
   readonly cwd?: string | undefined;
-  readonly runFolder?: string | undefined;
 }
 
 const tail = (text: string, limit: number) =>
@@ -195,13 +171,6 @@ const tail = (text: string, limit: number) =>
 const matchesMember = (memberName: string, target: string) =>
   memberName === target ||
   (memberName.startsWith(`${target}-`) && /^\d+$/.test(memberName.slice(target.length + 1)));
-
-function extractBoundPipeline(channels: ReadonlyArray<SwarmChannelRow>): string | null {
-  const main = channels.find((c) => c.name === "main");
-  if (!main) return null;
-  const match = /^pipeline:([a-z0-9][a-z0-9_-]*)/i.exec(main.topic.trim());
-  return match?.[1] ?? null;
-}
 
 function parseMentions(text: string): ReadonlyArray<string> {
   const seen = new Set<string>();
@@ -268,34 +237,6 @@ function formatWakePosts(posts: ReadonlyArray<SwarmPostRow>, member: SwarmMember
   return { text: entries.slice(kept).join("\n\n"), dropped: kept };
 }
 
-function renderSwarmWorkerEnvelope(input: {
-  readonly swarmTitle: string;
-  readonly memberName: string;
-  readonly coordinatorThreadId: string;
-  readonly primaryChannel: string;
-  readonly rolePreamble: string;
-  readonly brief: string;
-}): string {
-  const lines = [
-    input.rolePreamble,
-    "",
-    `## Swarm member: @${input.memberName}`,
-    input.swarmTitle
-      ? `Swarm: ${input.swarmTitle}`
-      : `Swarm coordinator: ${input.coordinatorThreadId}`,
-    `Your primary channel is #${input.primaryChannel}.`,
-    "",
-    "Use `post_message` with @names and #seq references. Post `@coordinator [done]` with results and checks only when the work is complete. If you cannot finish, post `@coordinator [blocked]` with the blocker and what you need next; never mark blocked work `[done]`. Call `swarm_wait` and end your turn when waiting for peers.",
-    'Use `swarm` action "progress" to checkpoint or read your own progress, and "recover" for a fresh context.',
-    "Never push, delete branches or run destructive commands unless explicitly asked.",
-    WORKER_RESOURCES,
-    "",
-    "## Assignment",
-    input.brief.trim(),
-  ];
-  return lines.join("\n");
-}
-
 const make = Effect.gen(function* () {
   const store = yield* SwarmStore;
   const threads = yield* ThreadManagement.ThreadManagementService;
@@ -327,49 +268,6 @@ const make = Effect.gen(function* () {
       Effect.provideService(ThreadManagement.ThreadManagementService, threads),
       Effect.orElseSucceed(() => ({ limited: new Map<string, string>(), providers })),
     );
-
-  /** What a review role steers away from: its swarm's authors' drivers and model families. */
-  const reviewerAvoidance = Effect.fn("SwarmService.reviewerAvoidance")(function* (input: {
-    readonly roleName: string;
-    readonly members: ReadonlyArray<SwarmMemberRow>;
-    readonly providers: ReadonlyArray<{ readonly instanceId: string; readonly driver: string }>;
-    /** Whose model to avoid when the swarm has no author yet, such as the coordinator's. */
-    readonly fallbackThreadId: string;
-  }) {
-    const avoidDrivers: Array<string> = [];
-    const avoidFamilies: Array<ModelFamily> = [];
-    if (!ISOLATED_REVIEW_ROLES.has(input.roleName)) return { avoidDrivers, avoidFamilies };
-    const driverByInstance = new Map(input.providers.map((p) => [p.instanceId, p.driver]));
-    const avoid = (
-      shell: {
-        readonly providerInstanceId: string;
-        readonly modelSelection: { readonly model: string };
-      } | null,
-    ) => {
-      if (shell === null) return;
-      const driver = driverByInstance.get(shell.providerInstanceId);
-      if (driver !== undefined && !avoidDrivers.includes(driver)) avoidDrivers.push(driver);
-      const family =
-        detectModelFamily(shell.modelSelection.model) ??
-        detectModelFamily(driver ?? shell.providerInstanceId);
-      if (family !== null && !avoidFamilies.includes(family)) avoidFamilies.push(family);
-    };
-    const authors = input.members.filter((member) =>
-      input.roleName === "security-validator"
-        ? member.role === "security-reviewer"
-        : member.role !== null && AUTHOR_ROLES.has(member.role),
-    );
-    const authorShells = yield* Effect.forEach(
-      authors,
-      (member) => shellOf(member.threadId).pipe(Effect.orElseSucceed(() => null)),
-      { concurrency: "unbounded" },
-    );
-    for (const shell of authorShells) avoid(shell);
-    if (avoidDrivers.length === 0 && avoidFamilies.length === 0) {
-      avoid(yield* shellOf(input.fallbackThreadId).pipe(Effect.orElseSucceed(() => null)));
-    }
-    return { avoidDrivers, avoidFamilies };
-  });
 
   const dispatchWakeup = Effect.fn("SwarmService.dispatchWakeup")(function* (input: {
     readonly targetThreadId: string;
@@ -835,64 +733,41 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A model for `member` on another account or tier: its role's routing, skipping accounts at
+   * A model for `member` on another account or tier: its tier's routing, skipping accounts at
    * their usage limit, and preferring another vendor when the current one still has usage.
    */
   const pickModelFor = Effect.fn("SwarmService.pickModelFor")(function* (input: {
-    readonly swarm: SwarmRow;
     readonly member: SwarmMemberRow;
-    readonly currentInstanceId: string;
+    readonly current: { readonly instanceId: string; readonly model: string };
     readonly escalate?: number | undefined;
     readonly threadIds: ReadonlyArray<string>;
     readonly stopped?: OrchestrationV2ThreadShell;
   }) {
-    const { config } = yield* pipelines.configFor(input.swarm.projectId);
-    const roleName =
-      input.member.role && config.roles.has(input.member.role)
-        ? input.member.role
-        : config.roles.has("builder")
-          ? "builder"
-          : [...config.roles.keys()][0];
-    if (!roleName) {
-      return yield* invalid("No pipeline roles available to resolve a failover model.");
-    }
     const { providers, limited } = yield* limitedFor(
       input.threadIds,
       yield* pipelines.providers,
       input.stopped,
     );
-    const currentDriver = providers.find((p) => p.instanceId === input.currentInstanceId)?.driver;
+    const tier =
+      decodeProfile(input.member.role).tier ??
+      selectedTier(pipelines.tiers, providers, input.current, "mid");
+    const currentDriver = providers.find((p) => p.instanceId === input.current.instanceId)?.driver;
     const preferDifferentDriver =
       input.escalate === undefined &&
       currentDriver !== undefined &&
       input.stopped === undefined &&
-      !limited.has(input.currentInstanceId);
-    // A reviewer that fails over or switches models still keeps away from the work's authors.
-    const reviewer = yield* reviewerAvoidance({
-      roleName,
-      members: yield* store.listMembers(input.swarm.swarmId),
-      providers,
-      fallbackThreadId: input.swarm.coordinatorThreadId,
-    });
-    let resolution = resolveRole({
-      config,
-      role: roleName,
-      providers,
-      limited,
-      escalate: input.escalate,
-      avoidFamilies: reviewer.avoidFamilies,
-      avoidDrivers: [...reviewer.avoidDrivers, ...(preferDifferentDriver ? [currentDriver] : [])],
-    });
-    if (!resolution.ok && preferDifferentDriver) {
-      resolution = resolveRole({
-        config,
-        role: roleName,
+      !limited.has(input.current.instanceId);
+    const route = (avoidDrivers: ReadonlyArray<string>) =>
+      resolveTier({
+        tiers: pipelines.tiers,
+        tier,
         providers,
         limited,
         escalate: input.escalate,
-        ...reviewer,
+        avoidDrivers,
       });
-    }
+    let resolution = route(preferDifferentDriver ? [currentDriver] : []);
+    if (!resolution.ok && preferDifferentDriver) resolution = route([]);
     if (!resolution.ok) {
       return yield* new PmError({
         code: "unavailable",
@@ -931,25 +806,9 @@ const make = Effect.gen(function* () {
     return shell;
   });
 
-  const switchGuidance = Effect.fn("SwarmService.switchGuidance")(function* (
-    swarm: SwarmRow,
-    member: SwarmMemberRow,
-    selection: ModelSelection,
-    routedTier?: Tier,
-  ) {
-    let tier = routedTier;
-    if (!tier) {
-      const { config } = yield* pipelines.configFor(swarm.projectId);
-      tier = selectedTier(
-        config,
-        yield* pipelines.providers,
-        selection,
-        config.roles.get(member.role ?? "")?.tier ?? "mid",
-      );
-    }
-    const pipeline = extractBoundPipeline(yield* store.listChannels(swarm.swarmId));
-    return workerGuidance(tier, pipeline !== null);
-  });
+  /** The kickoff lines again, for a worker whose model or context just changed. */
+  const switchGuidance = (member: SwarmMemberRow) =>
+    kickoffLines(pstack.root(), decodeProfile(member.role)).join(" ");
 
   const swarmAction = Effect.fn("SwarmService.swarmAction")(function* (
     callerThreadId: string,
@@ -960,52 +819,6 @@ const make = Effect.gen(function* () {
     },
     input: SwarmManageInput,
   ) {
-    if (input.action === "skill") {
-      const shell = yield* projectShellFor(callerThreadId);
-      const { config, root } = yield* pipelines.configFor(shell.projectId);
-      const name = input.name?.trim() ?? "";
-      if (name.length === 0)
-        return yield* notFound("Pass the name of a skill folder or catalog skill.");
-      const family =
-        detectModelFamily(shell.modelSelection.model) ??
-        detectModelFamily(shell.providerInstanceId);
-      // The same project-first lookup as a brief: a SKILL.md on disk wins over the catalog body.
-      const found = (yield* pipelines.resolveHarness(
-        {
-          name: "skill-lookup",
-          description: "skill lookup",
-          tier: "mid",
-          instructions: "-",
-          skills: [name],
-        },
-        root,
-        { skillCatalog: config.skills, modelFamily: family },
-      )).skills?.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
-      const skill = config.skills.get(name);
-      if (found?.path !== undefined) {
-        const note = family ? skill?.familyGuidance?.[family] : undefined;
-        // Project references are relative to the project root, which a worktree caller is not in.
-        const file =
-          root === null || /^(?:[A-Za-z]:)?[\\/]/.test(found.path)
-            ? found.path
-            : `${root}/${found.path}`;
-        return { result: [`Read ${file}.`, note].filter(Boolean).join("\n") };
-      }
-      if (!skill)
-        return yield* notFound(
-          "Pass the exact name of a skill folder or catalog skill for this project.",
-        );
-      const note = family ? skill.familyGuidance?.[family] : undefined;
-      const content = [skill.instructions, note].filter(Boolean).join("\n");
-      const source = config.sources.get(`skill:${skill.name}`);
-      return {
-        result:
-          content.length <= 6000
-            ? content
-            : `${content.slice(0, 6000)}\n[Truncated. Read ${source} for the full entry.]`,
-      };
-    }
-
     if (input.action === "resources") {
       const shell = yield* projectShellFor(callerThreadId);
       const provider = (yield* pipelines.providers).find(
@@ -1056,34 +869,6 @@ const make = Effect.gen(function* () {
       };
     }
 
-    if (input.action === "pipelines") {
-      const callerShell = yield* projectShellFor(callerThreadId);
-      const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
-      const name = input.pipeline?.trim();
-      if (!name) return { result: renderPipelineList(config, problems) };
-      const text = renderPipeline(config, name, problems);
-      if (text === undefined) {
-        return yield* notFound(
-          `Unknown pipeline "${name}". Available: ${[...config.pipelines.keys()].join(", ")}.`,
-        );
-      }
-      return { result: text };
-    }
-
-    if (input.action === "roles") {
-      const callerShell = yield* projectShellFor(callerThreadId);
-      const { config, problems } = yield* pipelines.configFor(callerShell.projectId);
-      const existing = yield* store.findSwarmForThread(callerThreadId);
-      const members = existing === null ? [] : yield* store.listMembers(existing.swarm.swarmId);
-      const { providers, limited } = yield* limitedFor(
-        members.map((m) => m.threadId),
-        yield* pipelines.providers,
-      );
-      return {
-        result: renderRoles(config, providers, limited, problems),
-      };
-    }
-
     if (input.action === "gates") {
       if (callContext.runtimeMode !== "full-access" || callContext.interactionMode !== "default") {
         return yield* new PmError({
@@ -1093,28 +878,15 @@ const make = Effect.gen(function* () {
         });
       }
       const callerShell = yield* projectShellFor(callerThreadId);
-      const { config, root } = yield* pipelines.configFor(callerShell.projectId);
+      const root = yield* pipelines.workspaceRootFor(callerShell.projectId);
       if (root === null) return yield* invalid("This project has no workspace root on disk.");
-      let commands = (input.commands ?? []).map((c) => c.trim()).filter((c) => c.length > 0);
-      if (commands.length === 0 && input.pipeline) {
-        const pipeline = config.pipelines.get(input.pipeline);
-        if (pipeline === undefined) {
-          return yield* notFound(`Unknown pipeline "${input.pipeline}".`);
-        }
-        const stageId = input.stage ?? "gates";
-        commands = [...(pipeline.stages.find((stage) => stage.id === stageId)?.run ?? [])];
-      }
-      if (commands.length === 0) {
-        return yield* invalid(
-          "Pass `commands`, or a `pipeline` and `stage` whose stage defines `run` commands.",
-        );
-      }
+      const commands = (input.commands ?? []).map((c) => c.trim()).filter((c) => c.length > 0);
+      if (commands.length === 0) return yield* invalid("Pass `commands` to run.");
       const outcome = yield* pipelines.runGates({
         commands,
         workspaceRoot: callerShell.worktreePath ?? root,
         extraRoots: [root],
         cwd: input.cwd,
-        runFolder: input.runFolder,
       });
       const swarmCtx = yield* store
         .findSwarmForThread(callerThreadId)
@@ -1153,13 +925,12 @@ const make = Effect.gen(function* () {
       const members = yield* store.listMembers(swarm.swarmId);
       const channels = yield* store.listChannels(swarm.swarmId);
       const headSeq = Math.max(0, swarm.nextSeq - 1);
-      const boundPipeline = extractBoundPipeline(channels);
       const memberLines =
         members.length === 0
           ? ["(no workers added yet)"]
           : members.map(
               (m) =>
-                `- @${m.name} [${m.state}]${m.role ? ` role=${m.role}` : ""} workspace=${m.workspaceMode} channels=${m.channels.map((c) => `#${c}`).join(",")} thread=${m.threadId}`,
+                `- @${m.name} [${m.state}]${m.role ? ` ${m.role}` : ""} workspace=${m.workspaceMode} channels=${m.channels.map((c) => `#${c}`).join(",")} thread=${m.threadId}`,
             );
       const channelLines = channels.map(
         (c) => `#${c.name}${c.archived ? " (archived)" : ""}${c.topic ? `: ${c.topic}` : ""}`,
@@ -1167,7 +938,6 @@ const make = Effect.gen(function* () {
       return {
         result: [
           `Swarm: ${swarm.title || swarm.swarmId} (${swarm.status}, head #${headSeq})`,
-          ...(boundPipeline ? [`Pipeline: ${boundPipeline}`] : []),
           `Channels: ${channelLines.join(", ")}`,
           "Members:",
           ...memberLines,
@@ -1178,7 +948,6 @@ const make = Effect.gen(function* () {
     // Starting work may open a new swarm; managing workers needs the one that exists.
     const startsWork =
       input.action === "add" ||
-      input.action === "pipeline" ||
       input.action === "title" ||
       (input.action === "channel" && input.op === "create");
     const ctx = startsWork
@@ -1216,56 +985,6 @@ const make = Effect.gen(function* () {
       yield* changed(swarm.swarmId);
       return {
         result: `Swarm "${swarm.title || swarm.swarmId}" marked done. Adding a worker later starts a new swarm in this thread.`,
-      };
-    }
-
-    if (input.action === "pipeline") {
-      if (memberName !== "coordinator") {
-        return yield* invalid("Only the swarm coordinator can bind a pipeline.");
-      }
-      const { config, problems } = yield* pipelines.configFor(swarm.projectId);
-      const pipelineName = input.pipeline?.trim() ?? "";
-      if (!pipelineName) {
-        return yield* invalid(
-          `Pass \`pipeline\` when calling action \`pipeline\`. Available: ${[...config.pipelines.keys()].join(", ")}.`,
-        );
-      }
-      const pipeline = config.pipelines.get(pipelineName);
-      if (pipeline === undefined) {
-        return yield* notFound(
-          `Unknown pipeline "${pipelineName}". Available: ${[...config.pipelines.keys()].join(", ")}.`,
-        );
-      }
-      const goalText = input.goal?.trim() ?? "";
-      const at = yield* nowIso;
-      if (!swarm.title.trim() || swarm.title.trim() === "Swarm") {
-        const nextTitle = goalText
-          ? `${pipeline.name}: ${goalText.slice(0, 60)}`
-          : `Pipeline: ${pipeline.name}`;
-        yield* store.setSwarmTitle(swarm.swarmId, nextTitle, at);
-      }
-      yield* store.upsertChannel({
-        swarmId: swarm.swarmId,
-        name: "main",
-        topic: goalText ? `pipeline:${pipeline.name}: ${goalText}` : `pipeline:${pipeline.name}`,
-        archived: false,
-        createdBy: "coordinator",
-        createdAt: at,
-      });
-      const rendered =
-        renderPipeline(config, pipeline.name, problems) ??
-        `Pipeline ${pipeline.name}: ${pipeline.description}`;
-      const post = yield* store.appendPost({
-        swarmId: swarm.swarmId,
-        channel: "main",
-        sender: memberName,
-        text: goalText ? `Goal: ${goalText}\n\n${rendered}` : rendered,
-        mentions: [],
-        at,
-      });
-      yield* changed(swarm.swarmId);
-      return {
-        result: `Bound pipeline "${pipeline.name}" to the swarm (blueprint posted as #${post.seq} in #main).\n\n${rendered}`,
       };
     }
 
@@ -1329,11 +1048,6 @@ const make = Effect.gen(function* () {
         return yield* notFound(`No swarm member @${targetName}.`);
       }
       if (ctx.member !== null && target.name !== ctx.member.name) {
-        if (ctx.member.role !== null && ISOLATED_REVIEW_ROLES.has(ctx.member.role)) {
-          return yield* invalid(
-            `Role "${ctx.member.role}" cannot read @${target.name}'s progress so reviews stay independent.`,
-          );
-        }
         if (target.addedBy !== ctx.member.name) {
           return yield* invalid(
             `@${ctx.member.name} may only read its own progress or workers it added.`,
@@ -1368,7 +1082,7 @@ const make = Effect.gen(function* () {
       }
       const progress = yield* captureFallbackProgress(swarm, target);
       const resumeBlock = renderBoundedResumeContext(progress, "context_reset");
-      const guidance = yield* switchGuidance(swarm, target, targetShell.modelSelection);
+      const guidance = switchGuidance(target);
       yield* store.updateMemberState({
         swarmId: swarm.swarmId,
         name: target.name,
@@ -1426,14 +1140,13 @@ const make = Effect.gen(function* () {
       const next = input.modelSelection
         ? { selection: input.modelSelection, tier: undefined }
         : yield* pickModelFor({
-            swarm,
             member: target,
-            currentInstanceId: targetShell.modelSelection.instanceId,
+            current: targetShell.modelSelection,
             escalate: input.escalate,
             threadIds: [target.threadId],
           });
       const nextModelSelection = next.selection;
-      const guidance = yield* switchGuidance(swarm, target, nextModelSelection, next.tier);
+      const guidance = switchGuidance(target);
       const progress = yield* captureFallbackProgress(swarm, target);
       const resumeBlock = renderBoundedResumeContext(progress, "model_switch");
       yield* setMemberModel(target, nextModelSelection);
@@ -1562,25 +1275,13 @@ const make = Effect.gen(function* () {
     const callerShell = yield* shellOf(callerThreadId);
     if (callerShell === null) return yield* notFound(`Caller thread ${callerThreadId} is gone.`);
 
-    const { config, root } = yield* pipelines.configFor(swarm.projectId);
     const liveProviders = yield* pipelines.providers;
     const existingMembers = yield* store.listMembers(swarm.swarmId);
-    const inPipeline = extractBoundPipeline(yield* store.listChannels(swarm.swarmId)) !== null;
-
-    let role = undefined as ReturnType<typeof config.roles.get>;
-    if (input.role !== undefined) {
-      if (input.fork !== undefined && ISOLATED_REVIEW_ROLES.has(input.role)) {
-        return yield* invalid(
-          `Role "${input.role}" must start cold without \`fork\` so it stays independent from chat and builder context.`,
-        );
-      }
-      role = config.roles.get(input.role);
-      if (role === undefined) {
-        return yield* invalid(
-          `Unknown role "${input.role}". Available: ${[...config.roles.keys()].join(", ")}.`,
-        );
-      }
-    }
+    const profile: WorkerProfile = {
+      tier: input.tier ?? null,
+      agent: input.agent ?? null,
+      readonly: input.readonly === true,
+    };
 
     const activeWorkersByInstance = new Map<string, number>();
     const workingMembers = existingMembers.filter((m) => m.state === "working");
@@ -1595,7 +1296,7 @@ const make = Effect.gen(function* () {
       activeWorkersByInstance.set(instanceId, (activeWorkersByInstance.get(instanceId) ?? 0) + 1);
     }
 
-    let routedPool: ReadonlyArray<EligibleRoleOption> = [];
+    let routedPool: ReadonlyArray<EligibleTierOption> = [];
     let eligibleOptions: ReadonlyArray<EligibleCapacityOption> = [];
     if (input.modelSelection !== undefined) {
       const pinnedProvider = liveProviders.find(
@@ -1610,21 +1311,15 @@ const make = Effect.gen(function* () {
             : undefined,
         },
       ];
-    } else if (role !== undefined) {
-      const pool = resolveRolePool({
-        config,
-        role: role.name,
+    } else if (input.tier !== undefined) {
+      const pool = resolveTierPool({
+        tiers: pipelines.tiers,
+        tier: input.tier,
         ...(yield* limitedFor(
           existingMembers.map((m) => m.threadId),
           liveProviders,
         )),
         escalate: input.escalate,
-        ...(yield* reviewerAvoidance({
-          roleName: role.name,
-          members: existingMembers,
-          providers: liveProviders,
-          fallbackThreadId: callerThreadId,
-        })),
       });
       if (pool.ok) {
         routedPool = pool.options;
@@ -1655,8 +1350,7 @@ const make = Effect.gen(function* () {
       tasks: input.tasks,
       requestedCopies: input.n,
       independent: input.independent,
-      roleName: input.role,
-      roleAccess: role?.access,
+      readOnly: profile.readonly,
       requestedWorkspace: input.workspace,
       canUseWorktree: true,
       runtimeMode: callContext.runtimeMode,
@@ -1671,7 +1365,7 @@ const make = Effect.gen(function* () {
         input.modelSelection === undefined && slice.optionIndex !== null
           ? routedPool[slice.optionIndex]
           : undefined;
-      const selection =
+      return (
         input.modelSelection ??
         (pickedOption !== undefined
           ? decodeModelSelection({
@@ -1681,78 +1375,9 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { options: pickedOption.selection.options }),
             })
-          : callerShell.modelSelection);
-      return { pickedOption, selection };
+          : callerShell.modelSelection)
+      );
     };
-
-    // `add` names the caller's live same-role, same-model writer instead of duplicating its chat;
-    // `post_message` delivers the brief. Reviewers, `fork`, pipelines, fan-out, worktrees and
-    // `fresh` start a new worker (a single-slice `tasks` still matches).
-    if (
-      input.fresh !== true &&
-      input.fork === undefined &&
-      role !== undefined &&
-      role.access === "write" &&
-      !ISOLATED_REVIEW_ROLES.has(role.name) &&
-      !role.name.startsWith("security-") &&
-      !inPipeline &&
-      slices.length === 1 &&
-      sizing.workspaceMode === "inherit"
-    ) {
-      const wanted = modelFor(slices[0]!).selection;
-      const found = yield* Effect.forEach(
-        existingMembers.filter(
-          (member) =>
-            member.state !== "killed" &&
-            member.state !== "stopped" &&
-            member.name !== memberName &&
-            member.addedBy === memberName &&
-            member.role === role.name &&
-            member.workspaceMode === "inherit",
-        ),
-        (member) =>
-          shellOf(member.threadId).pipe(
-            Effect.orElseSucceed(() => null),
-            Effect.map((shell) => ({ member, shell })),
-          ),
-        { concurrency: "unbounded" },
-      );
-      const live = found.filter(
-        ({ shell }) =>
-          shell !== null &&
-          shell.archivedAt === null &&
-          shell.deletedAt === null &&
-          shell.worktreePath === null &&
-          shell.handoff === undefined &&
-          shell.projectId === callerShell.projectId &&
-          !STOPPED_STATUSES.has(shell.status) &&
-          shell.modelSelection.instanceId === wanted.instanceId &&
-          shell.modelSelection.model === wanted.model &&
-          shell.runtimeMode === callContext.runtimeMode &&
-          shell.interactionMode === callContext.interactionMode,
-      );
-      const stateOf = (shell: OrchestrationV2ThreadShell) =>
-        shell.pendingRuntimeRequest !== null
-          ? "waiting on approval"
-          : RUNNING_STATUSES.has(shell.status) ||
-              shell.activeRunId !== null ||
-              shell.activityRunStatus === "waiting"
-            ? "busy"
-            : "idle";
-      const match = live.find(({ shell }) => stateOf(shell!) === "idle") ?? live[0];
-      if (match !== undefined) {
-        const { member } = match;
-        const team = existingMembers
-          .filter(
-            (m) =>
-              m.state !== "killed" && m.name !== member.name && matchesMember(m.name, member.name),
-          )
-          .map((m) => `@${m.name}`);
-        return {
-          result: `Not started: @${member.name} (${role.name}, same model, ${stateOf(match.shell!)} on #${member.waitSinceSeq}) already owns this kind of work. Send this brief with post_message @${member.name} so it continues in its existing chat, or add with \`fresh: true\` for a new chat.${team.length > 0 ? ` Note: @${member.name} also reaches ${team.join(", ")}.` : ""}`,
-        };
-      }
-    }
 
     for (const slice of slices) {
       if (!WORKER_NAME_RE.test(slice.workerName)) {
@@ -1764,40 +1389,6 @@ const make = Effect.gen(function* () {
         return yield* conflict(`Swarm member @${slice.workerName} already exists.`);
       }
     }
-
-    const preambleCache = new Map<string, string>();
-    const rolePreambleFor = Effect.fn("SwarmService.rolePreambleFor")(function* (
-      effectiveModel: ModelSelection,
-      resolvedTier?: Tier,
-    ) {
-      if (role !== undefined) {
-        const modelFamily =
-          detectModelFamily(effectiveModel.model) ??
-          detectModelFamily(
-            liveProviders.find((p) => p.instanceId === effectiveModel.instanceId)?.driver ??
-              effectiveModel.instanceId,
-          );
-        const tier = resolvedTier ?? selectedTier(config, liveProviders, effectiveModel, role.tier);
-        const cacheKey = `${role.name}:${tier}:${modelFamily ?? "none"}`;
-        const cached = preambleCache.get(cacheKey);
-        if (cached !== undefined) return cached;
-        const harness = yield* pipelines.resolveHarness(role, root, {
-          skillCatalog: config.skills,
-          modelFamily,
-        });
-        const rendered = renderRoleBrief(
-          role,
-          tier,
-          harness,
-          inPipeline,
-          config.sources.get(`role:${role.name}`) === "built-in",
-        );
-        preambleCache.set(cacheKey, rendered);
-        return rendered;
-      }
-      const tier = selectedTier(config, liveProviders, effectiveModel, "mid");
-      return workerGuidance(tier, inPipeline, { bugRepro: !inPipeline });
-    });
 
     const memberChannels =
       input.channels && input.channels.length > 0
@@ -1869,8 +1460,7 @@ const make = Effect.gen(function* () {
       const id = yield* newId;
       const workerThreadId = ThreadId.make(`swarm-worker-${id}`);
       const at = yield* nowIso;
-      const { pickedOption, selection: sliceModelSelection } = modelFor(slice);
-      const rolePreamble = yield* rolePreambleFor(sliceModelSelection, pickedOption?.tier);
+      const sliceModelSelection = modelFor(slice);
       const post = yield* store.appendPost({
         swarmId: swarm.swarmId,
         channel: primaryChannel,
@@ -1884,7 +1474,7 @@ const make = Effect.gen(function* () {
         swarmId: swarm.swarmId,
         name: slice.workerName,
         threadId: workerThreadId,
-        role: input.role ?? null,
+        role: encodeProfile(profile),
         workspaceMode,
         channels: memberChannels,
         primaryChannel,
@@ -1917,11 +1507,12 @@ const make = Effect.gen(function* () {
             messageId: MessageId.make(`message:swarm-brief:${id}`),
             senderThreadId: ThreadId.make(callerThreadId),
             text: renderSwarmWorkerEnvelope({
+              pstackRoot: pstack.root(),
               swarmTitle: swarm.title,
               memberName: slice.workerName,
               coordinatorThreadId: swarm.coordinatorThreadId,
               primaryChannel,
-              rolePreamble,
+              profile,
               brief: `${forkContextBlock}${slice.sliceBrief}`,
             }),
             attachments: [],
@@ -2023,29 +1614,11 @@ const make = Effect.gen(function* () {
     );
     const channels = yield* store.listChannels(ctx.swarm.swarmId);
     const { posts, hasOlderPosts } = yield* readPosts(ctx.swarm.swarmId);
-    const boundName = extractBoundPipeline(channels);
-    let pipeline: SwarmBoardSnapshot["pipeline"] = null;
-    if (boundName !== null) {
-      const { config } = yield* pipelines.configFor(ctx.swarm.projectId);
-      const bound = config.pipelines.get(boundName);
-      pipeline =
-        bound === undefined
-          ? null
-          : {
-              name: bound.name,
-              stages: bound.stages.map((stage) => ({
-                id: stage.id,
-                role: stage.role ?? "gatekeeper",
-                goal: stage.goal,
-              })),
-            };
-    }
     return {
       swarm: ctx.swarm,
       members,
       channels,
       posts,
-      pipeline,
       viewerRole: ctx.member === null ? "coordinator" : "member",
       viewerName: ctx.memberName,
       hasOlderPosts,
@@ -2185,9 +1758,8 @@ const make = Effect.gen(function* () {
     const members = yield* store.listMembers(swarm.swarmId);
     const current = `${shell.modelSelection.instanceId}/${shell.modelSelection.model}`;
     const next = yield* pickModelFor({
-      swarm,
       member,
-      currentInstanceId: shell.modelSelection.instanceId,
+      current: shell.modelSelection,
       threadIds: members.map((m) => m.threadId),
       stopped: shell,
     }).pipe(Effect.result);
@@ -2199,12 +1771,12 @@ const make = Effect.gen(function* () {
       const reset = shell.usageLimitResetAt ? ` It resets at ${shell.usageLimitResetAt}.` : "";
       yield* notifyCoordinator(
         swarm,
-        `[stopped] @${member.name} hit its usage limit on ${current} and no other model can take its role right now.${reset}`,
+        `[stopped] @${member.name} hit its usage limit on ${current} and no other model in its tier can take over right now.${reset}`,
       );
       return;
     }
     const target = next.success.selection;
-    const guidance = yield* switchGuidance(swarm, member, target, next.success.tier);
+    const guidance = switchGuidance(member);
     const latestProgress = progress ?? (yield* captureFallbackProgress(swarm, member));
     const resumeBlock = renderBoundedResumeContext(latestProgress, "failover");
     yield* setMemberModel(member, target);
@@ -2282,9 +1854,7 @@ const make = Effect.gen(function* () {
           nowMs,
         )
       ) {
-        const guidance = yield* switchGuidance(swarm, member, shell.modelSelection).pipe(
-          Effect.orElseSucceed(() => ""),
-        );
+        const guidance = switchGuidance(member);
         const resumeBlock = renderBoundedResumeContext(progress, "context_reset");
         yield* update("working");
         yield* store

@@ -5313,7 +5313,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   {composerAttachButton}
                   <ComposerModeMenu
                     environmentId={environmentId}
-                    projectId={activeProjectId ?? null}
                     isNewThread={routeKind === "draft" || typeof composerDraftTarget === "string"}
                     prompt={prompt}
                     disabled={isSendBusy}

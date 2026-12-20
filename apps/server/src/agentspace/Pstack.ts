@@ -1,0 +1,161 @@
+// agentspace: pstack (https://github.com/backnotprop/pstack, MIT) runs Agent Space's coordinator
+// loop and worker rules. The pinned copy ships inside the server and is written under the state
+// dir at startup, so every provider reads the same files by absolute path.
+import { BUILTIN_TIERS, type Candidate } from "@t3tools/pipelines";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+
+import { ServerConfig } from "../config.ts";
+import { PSTACK_COMMIT, PSTACK_FILES, PSTACK_VERSION } from "./pstack.generated.ts";
+
+const HARNESS_DOC = "docs/harness/agent-space.md";
+const COMPLETE_MARKER = ".complete";
+
+// A synchronous mirror read on every turn and worker launch; the layer sets it at startup.
+const state: { root: string } = { root: "<pstack>" };
+
+export const pstack = {
+  root: (): string => state.root,
+  /** The absolute path of a file in the pstack folder, such as `skills/poteto-mode/SKILL.md`. */
+  file: (relative: string): string => `${state.root}/${relative}`,
+  setRoot: (root: string) => {
+    state.root = root;
+  },
+};
+
+export const POTETO_MODE_SKILL = "skills/poteto-mode/SKILL.md";
+export const AGENT_SPACE_HARNESS = HARNESS_DOC;
+
+const describeTier = (candidates: ReadonlyArray<Candidate>) =>
+  candidates
+    .map((candidate) =>
+      [candidate.provider, candidate.model, candidate.effort].filter(Boolean).join(" "),
+    )
+    .join(", ");
+
+/** pstack's harness mapping for Agent Space, in the format of its `docs/harness/*.md` files. */
+const renderAgentSpaceHarness = (root: string): string =>
+  [
+    "# pstack in Agent Space",
+    "",
+    `pstack skills use Cursor names. In Agent Space you work inside T3 Code as a Swarm coordinator or a Swarm worker, on whichever provider runs your thread. Read this file once per session, then map each Cursor name in a skill with the tables below. \`<pstack>\` means \`${root}\`. Where this file and another harness file disagree, this file wins. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.`,
+    "",
+    "## Tools",
+    "",
+    "| Cursor | Agent Space |",
+    "| --- | --- |",
+    '| `Task` | `swarm` action `"add"` with a `name` and a `brief`, plus the fields below. For N workers on one brief pass `n`. For one worker per slice pass `tasks`. Never use your provider\'s own subagent tool: Swarm workers show on the board, run on any vendor, and move to another account when one hits its usage limit. |',
+    "| Wait for a background subagent | `swarm_wait`, then end your turn. Worker posts, stops and idle notices wake you. |",
+    "| A subagent's result | Its `@coordinator [done]` or `[blocked]` post. Use `read_board` for the full text. |",
+    '| Stop a subagent | `swarm` action `"kill"` with its `name`. |',
+    "| `AskQuestion` | Your provider's question tool. Without one, ask in chat with numbered options. |",
+    "| Open a todolist, or copy steps into the todolist tool | Your provider's todo tool. Without one, keep the list in your reply and update it at each phase. |",
+    '| Run another pstack skill (`/name` or "the **name** skill") | Read `<pstack>/skills/<name>/SKILL.md` and follow it. |',
+    "",
+    "## Subagent fields",
+    "",
+    "| Cursor | Agent Space |",
+    "| --- | --- |",
+    "| `subagent_type: generalPurpose` | Omit `agent`. |",
+    '| `subagent_type: "poteto-agent"` | `agent: "poteto-agent"`. Agent Space puts the agent file and this skill\'s path in the kickoff. |',
+    "| `comment-sicko` | Omit `agent` and start the brief with `Read <pstack>/agents/comment-sicko.md in full before any work.` |",
+    "| `readonly: true` | `readonly: true`. The worker shares your checkout and its kickoff says not to edit files. Check `git status` afterward. |",
+    "| `readonly: false` | Omit. |",
+    '| `environment: "cloud"` | `workspace: "worktree"`. Name the branch or commit the worker checks out. |',
+    '| `environment: "local"` | Omit. The worker shares your checkout, so give parallel writers their own worktrees. |',
+    '| `cloud_base_branch: <b>` | `workspace: "worktree"`, and tell the worker to check out `<b>` first. |',
+    "| `run_in_background: true` | Omit. Swarm workers always run in the background. |",
+    "| `resume` | `post_message @name` with the follow-up, only in the cases poteto-mode's Subagents section allows. Otherwise add a fresh worker and paste the earlier report into its brief. |",
+    "| `file_attachments` | List the paths in the brief. |",
+    "",
+    "Agent Space starts every worker's kickoff with `Read <pstack>/skills/poteto-mode/worker.md before anything else.` and adds the board rules, so leave both out of the brief.",
+    "",
+    "## Models",
+    "",
+    "Agent Space routes each worker by tier across every signed-in account and skips accounts at their usage limit. Pass `tier`, not a Cursor slug. Each tier lists one model per vendor, and the worker runs on whichever has the most usage left.",
+    "",
+    "| Cursor | Agent Space |",
+    "| --- | --- |",
+    `| \`swarm workers\`, trivial mechanical edits, verification, light research | \`tier: "small"\` (${describeTier(BUILTIN_TIERS.small)}) |`,
+    `| Code, prose and judgment: \`feature, refactoring\`, \`bug-fix\`, \`perf-issue\`, \`hillclimb\`, \`judgment and prose\` | \`tier: "mid"\` (${describeTier(BUILTIN_TIERS.mid)}) |`,
+    `| A role raised for the hardest or subtlest work, and Fable's two-failed-runs exception | \`tier: "frontier"\` (${describeTier(BUILTIN_TIERS.frontier)}) |`,
+    '| A diverse review or design panel | One seat per vendor. Call `swarm` action `"models"`, then pass `modelSelection` (`instanceId`, `model`) on each seat: Claude (Fable when installed, else Opus), GPT (Astra) and Gemini (Neon). Use `tier: "frontier"` for a seat whose model is not installed. |',
+    "| A second opinion | The same brief with `modelSelection` on another vendor's model. |",
+    "| `auto`, `inherit-parent` | Omit `tier` and `modelSelection`. The worker runs on your model. |",
+    "| The pstack settings file, `/setup-pstack` model lines | Not used. These tiers replace them. |",
+    '| Raise a running worker one level | `swarm` action `"model"` with its `name` and `escalate: 1`. |',
+    "",
+    "## Board",
+    "",
+    "- Send a follow-up to a known worker with `post_message @name` and `#seq` references. Avoid broadcasts.",
+    "- Workers keep your thread's permissions and plan mode.",
+    '- Before you report, run checks with `swarm` action `"gates"` and `commands`, or `pm_verify_app` for an app. Then call `swarm` action `"done"`.',
+    "",
+    "## Paths",
+    "",
+    "| Cursor | Agent Space |",
+    "| --- | --- |",
+    "| `.cursor/skills/`, `~/.cursor/skills/` | Your provider's skill folders, as poteto-mode's Harness section lists them. |",
+    "| `.cursor/rules/*.mdc`, always-applied rules | The project's `AGENTS.md` or `CLAUDE.md`. |",
+    "| `https://github.com/cursor/plugins/blob/main/pstack/<path>` | `<pstack>/<path>` when that file exists. Read the local copy and never fetch it. Give the user the URL when they need a link. |",
+    "",
+    "## Cursor-only features",
+    "",
+    "Agent Space has no Cursor Automations, Bugbot setup, or Cursor cloud agents. When a step needs one, put one line in your reply, `Skipped in Agent Space: <step>. <reason>.`, then go on to the next step. Do not stop, ask, or retry. When a later step needs what the skipped step made, such as a URL or a key, leave a placeholder and name it in the line.",
+    "",
+    "| Cursor | Agent Space |",
+    "| --- | --- |",
+    "| Cursor Automations: routines, `update_state` routine calls, `api2.cursor.sh/automations` webhooks, routine wakes, and `SendToUser` secret requests | Skip with the line. |",
+    "| Bugbot | Bugbot comments on a GitHub PR are ordinary review threads, so triage them with the forge command that the step gives. Skip a step that starts, waits for, or configures Bugbot when the PR has no Bugbot check or comment. |",
+    '| Cursor cloud agents | `environment: "cloud"` maps to a worktree, as in Subagent fields. Skip a step that needs the cloud agent itself. |',
+    "| A built-in PR tool | T3 Code's pull request tools when your thread lists them, else the forge command that the step gives. That is not a skip, so write no line. |",
+    "",
+  ].join("\n");
+
+/**
+ * Writes the bundled pstack to `<stateDir>/pstack/<commit>/` once per pinned commit, refreshes
+ * the Agent Space harness doc, and prunes older copies. Returns the folder.
+ */
+export const materializePstack = Effect.fn("Pstack.materialize")(function* (stateDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const base = path.join(stateDir, "pstack");
+  const name = PSTACK_COMMIT.slice(0, 12);
+  const root = path.join(base, name);
+  yield* fs.makeDirectory(base, { recursive: true });
+  if (!(yield* fs.exists(path.join(root, COMPLETE_MARKER)))) {
+    const staging = yield* fs.makeTempDirectory({ directory: base, prefix: ".staging-" });
+    for (const [file, text, executable] of PSTACK_FILES) {
+      const target = path.join(staging, file);
+      yield* fs.makeDirectory(path.dirname(target), { recursive: true });
+      yield* fs.writeFileString(target, text);
+      if (executable) yield* fs.chmod(target, 0o755);
+    }
+    yield* fs.writeFileString(path.join(staging, COMPLETE_MARKER), `${PSTACK_VERSION}\n`);
+    yield* fs.remove(root, { recursive: true, force: true });
+    yield* fs.rename(staging, root);
+  }
+  // The harness doc comes from this server, not the pin, so it is rewritten on every start.
+  const harness = path.join(root, HARNESS_DOC);
+  const next = `${harness}.next`;
+  yield* fs.makeDirectory(path.dirname(harness), { recursive: true });
+  yield* fs.writeFileString(next, renderAgentSpaceHarness(root));
+  yield* fs.rename(next, harness);
+  for (const entry of yield* fs.readDirectory(base)) {
+    if (entry !== name) yield* fs.remove(path.join(base, entry), { recursive: true, force: true });
+  }
+  return root;
+});
+
+/** Writes pstack under the server's state dir and points the prompt mirror at it. */
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig;
+    yield* materializePstack(config.stateDir).pipe(
+      Effect.tap((root) => Effect.sync(() => pstack.setRoot(root))),
+      Effect.catch((error) => Effect.logWarning("Could not write pstack", error)),
+    );
+  }),
+);

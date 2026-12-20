@@ -5,6 +5,8 @@
 // small prompt templates. Every command works on every provider because it becomes plain text.
 import type { AgentSpaceDefaultMode } from "@t3tools/contracts";
 
+import { AGENT_SPACE_HARNESS, POTETO_MODE_SKILL, pstack } from "./Pstack.ts";
+
 // A synchronous mirror of the setting, read on every turn. AgentSpaceSettings loads it at startup
 // (where a missing value means Swarm) and keeps it current; a server without the layer stays single.
 const state: { defaultMode: AgentSpaceDefaultMode } = { defaultMode: "single" };
@@ -21,7 +23,6 @@ const SOLO_COMMAND = /^\s*\/solo(?:\s+([\s\S]*))?$/iu;
 const BOOST_COMMAND = /^\s*\/boost(?:\s+([\s\S]*))?$/iu;
 const GRILL_ME_COMMAND = /^\s*\/grill-me(?:\s+([\s\S]*))?$/iu;
 const LEARN_COMMAND = /^\s*\/learn(?:\s+([\s\S]*))?$/iu;
-const PIPELINE_FLAG = /^--pipeline(?:=|\s+)([a-z0-9][a-z0-9_-]*)(?:\s+([\s\S]*))?$/iu;
 // A first word with a second slash is a path, not a command.
 const ANY_SLASH_COMMAND = /^\s*\/[^\s/]+(?:\s|$)/u;
 
@@ -37,42 +38,20 @@ const AGENT_SPACE_COMMANDS = [
 export const isAgentSpaceCommand = (text: string): boolean =>
   AGENT_SPACE_COMMANDS.some((pattern) => pattern.test(text.trim()));
 
-/** The coordinator brief. Short on purpose: the `swarm` tool description carries the details. */
-function renderCoordinatorBrief(input: {
-  readonly goal: string;
-  readonly pipeline?: string | undefined;
-}): string {
-  const pipelineLine =
-    input.pipeline === undefined
-      ? ["- Use a pipeline only when the user or project requests one."]
-      : [
-          `- Run this with the "${input.pipeline}" pipeline: first call \`swarm\` with action "pipeline", pipeline "${input.pipeline}"${input.goal.length > 0 ? " and a concise goal for the shared board" : ""}, then follow its plan. Preserve required artifacts, checks, reviews and approvals.`,
-        ];
+/**
+ * The coordinator brief: pstack's poteto-mode runs the loop, and Agent Space's harness file maps
+ * its Cursor tool names to `swarm`. Short on purpose: both files carry the details.
+ */
+function renderCoordinatorBrief(goal: string): string {
   return [
-    "[Agent Space: you are this thread's Swarm coordinator]",
-    ...pipelineLine,
-    "- Swarm keeps the thread's permissions and plan mode. Coordinate within those limits. Never code, edit files or review work yourself.",
-    "- Give one worker end-to-end ownership of a change and its tests. Split only genuinely independent tasks. Available subscriptions never determine team size.",
-    '- Use `swarm` action "add" with a name, role and brief. Delegate all coding and file edits to a builder (`role: "builder"` or "ui-builder"). Give parallel writers separate worktrees (`workspace: "worktree"`).',
-    "- Send follow-ups to a known worker with `post_message @name`. Use `add` only for a new worker: outside pipelines, if one of your own live writers in the shared root has the same role and model, `add` starts nothing and names it; pass `fresh: true` for parallel work. Reviewers always start fresh.",
-    '- Delegate each code or plan review and verification to a fresh worker (`role: "reviewer"`, "plan-reviewer", "security-reviewer" or "verifier") without `fork`. Let role routing choose the provider.',
-    "- Give each worker only its goal, constraints, relevant artifacts and acceptance criteria. Let it choose the approach. Leave out chat logs and unrelated history. Do not fork conversations into briefs. Use `post_message` with specific @names and #seq references. Avoid broadcasts.",
-    "- Call `swarm_wait` and end your turn while waiting. Worker reports, stops and idle notices wake you. Agent Space attempts account failover when quota runs out.",
-    '- Before reporting, run checks and inspect results via `swarm` action "gates" or `pm_verify_app` when permitted. Report any checks you could not verify. Then call `swarm` action "done".',
-    "- If your tools are deferred, search for `swarm` first.",
+    "[Agent Space: you are this thread's coordinator. Run pstack's poteto-mode.]",
+    `Read ${pstack.file(POTETO_MODE_SKILL)} in full, including its Principles section, then ${pstack.file(AGENT_SPACE_HARNESS)}, and follow them. Start workers with \`swarm\` action "add"; if your tools are deferred, search for \`swarm\` first.`,
+    "Workers keep this thread's permissions and plan mode.",
     "",
     "User request:",
-    input.goal.length > 0 ? input.goal : "Ask the user what they want this swarm to do.",
+    goal.length > 0 ? goal : "Ask the user what they want this run to do.",
   ].join("\n");
 }
-
-const expandSwarm = (rawArgs: string): string => {
-  const args = rawArgs.trim();
-  const flagged = PIPELINE_FLAG.exec(args);
-  return flagged
-    ? renderCoordinatorBrief({ pipeline: flagged[1]!, goal: (flagged[2] ?? "").trim() })
-    : renderCoordinatorBrief({ goal: args });
-};
 
 const template =
   (heading: string, instructions: string, label: string, fallback: string) => (rest: string) =>
@@ -108,7 +87,7 @@ export function expandAgentSpacePrompt(input: {
 }): string | null {
   const text = input.text.trim();
   const swarm = SWARM_COMMAND.exec(text);
-  if (swarm) return expandSwarm(swarm[1] ?? "");
+  if (swarm) return renderCoordinatorBrief((swarm[1] ?? "").trim());
   const solo = SOLO_COMMAND.exec(text);
   if (solo) return (solo[1] ?? "").trim() || null;
   const boosted = BOOST_COMMAND.exec(text);
@@ -119,7 +98,7 @@ export function expandAgentSpacePrompt(input: {
   if (learned) return learn(learned[1] ?? "");
   // A provider's own command (`/compact`, `/model`, ...) is never wrapped.
   if (input.startsSwarm && text.length > 0 && !ANY_SLASH_COMMAND.test(text)) {
-    return renderCoordinatorBrief({ goal: text });
+    return renderCoordinatorBrief(text);
   }
   return null;
 }

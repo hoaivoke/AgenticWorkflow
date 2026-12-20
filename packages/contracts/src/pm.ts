@@ -1,4 +1,4 @@
-// agentspace: Swarm, Pipelines, and Agent Space settings wire contracts.
+// agentspace: Swarm and Agent Space settings wire contracts.
 import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
@@ -104,22 +104,8 @@ export const PmSwarmPost = Schema.Struct({
 });
 export type PmSwarmPost = typeof PmSwarmPost.Type;
 
-/** A pipeline bound to a swarm: its stages, in order, so the board can lay workers out by stage. */
-export const PmSwarmPipeline = Schema.Struct({
-  name: Schema.String,
-  stages: Schema.Array(
-    Schema.Struct({
-      id: Schema.String,
-      role: Schema.String,
-      goal: Schema.String,
-    }),
-  ),
-});
-export type PmSwarmPipeline = typeof PmSwarmPipeline.Type;
-
 export const PmSwarmBoard = Schema.Struct({
   swarm: PmSwarm,
-  pipeline: Schema.optional(Schema.NullOr(PmSwarmPipeline)),
   members: Schema.Array(PmSwarmMember),
   channels: Schema.Array(PmSwarmChannel),
   posts: Schema.Array(PmSwarmPost),
@@ -139,166 +125,6 @@ export const PmSwarmBoardEvent = Schema.Struct({
   postsAfter: Schema.optional(Schema.Number),
 });
 export type PmSwarmBoardEvent = typeof PmSwarmBoardEvent.Type;
-
-// pipelines: visual agent framework builder & unified cross-model thread harness.
-export const PmPipelineTier = Schema.Literals(["small", "mid", "frontier"]);
-export type PmPipelineTier = typeof PmPipelineTier.Type;
-
-export const PmPipelineAccess = Schema.Literals(["read-only", "write"]);
-export type PmPipelineAccess = typeof PmPipelineAccess.Type;
-
-export const PmPipelineWorkspaceMode = Schema.Literals(["shared", "worktree"]);
-export type PmPipelineWorkspaceMode = typeof PmPipelineWorkspaceMode.Type;
-
-export const PmPipelineEffort = Schema.Literals(["low", "medium", "high", "xhigh", "max"]);
-export type PmPipelineEffort = typeof PmPipelineEffort.Type;
-
-export const PmPipelineCandidate = Schema.Struct({
-  provider: TrimmedNonEmptyString,
-  model: TrimmedNonEmptyString,
-  effort: Schema.optional(PmPipelineEffort),
-  /** Raw provider options, passed through as given. */
-  options: Schema.optional(
-    Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean])),
-  ),
-});
-export type PmPipelineCandidate = typeof PmPipelineCandidate.Type;
-
-export const PmPipelineRole = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  description: TrimmedNonEmptyString,
-  tier: PmPipelineTier,
-  maxTier: Schema.optional(PmPipelineTier),
-  access: PmPipelineAccess,
-  multimodal: Schema.optional(Schema.Boolean),
-  effort: Schema.optional(PmPipelineEffort),
-  candidates: Schema.optional(Schema.Array(PmPipelineCandidate)),
-  skills: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  contextFiles: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  toolkits: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  outputContract: Schema.optional(Schema.String),
-  instructions: Schema.optional(Schema.String),
-  runInstructions: Schema.optional(Schema.String),
-});
-export type PmPipelineRole = typeof PmPipelineRole.Type;
-
-export const PmPipelineResolvedModel = Schema.Struct({
-  provider: Schema.String,
-  model: Schema.String,
-  effort: Schema.NullOr(Schema.String),
-});
-export type PmPipelineResolvedModel = typeof PmPipelineResolvedModel.Type;
-
-export const PmPipelineRoleEntry = Schema.Struct({
-  role: PmPipelineRole,
-  source: Schema.String,
-  isBuiltIn: Schema.Boolean,
-  isOverridden: Schema.Boolean,
-  resolvedModel: Schema.NullOr(PmPipelineResolvedModel),
-  resolvedNote: Schema.NullOr(Schema.String),
-});
-export type PmPipelineRoleEntry = typeof PmPipelineRoleEntry.Type;
-
-export const PmPipelineStage = Schema.Struct({
-  id: TrimmedNonEmptyString,
-  role: Schema.optional(TrimmedNonEmptyString),
-  goal: TrimmedNonEmptyString,
-  reads: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  produces: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-  workspace: Schema.optional(PmPipelineWorkspaceMode),
-  parallel: Schema.optional(Schema.Number),
-  foreach: Schema.optional(Schema.Literal("each-task")),
-  differentProviderFrom: Schema.optional(TrimmedNonEmptyString),
-  approval: Schema.optional(Schema.Boolean),
-  skipWhen: Schema.optional(TrimmedNonEmptyString),
-  onFail: Schema.optional(TrimmedNonEmptyString),
-  run: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
-});
-export type PmPipelineStage = typeof PmPipelineStage.Type;
-
-export const PmPipelineDefinition = Schema.Struct({
-  name: TrimmedNonEmptyString,
-  description: TrimmedNonEmptyString,
-  when: Schema.optional(TrimmedNonEmptyString),
-  escalateAfter: Schema.optional(Schema.Number),
-  replanAfter: Schema.optional(Schema.Number),
-  stages: Schema.Array(PmPipelineStage),
-});
-export type PmPipelineDefinition = typeof PmPipelineDefinition.Type;
-
-export const PmPipelineEntry = Schema.Struct({
-  pipeline: PmPipelineDefinition,
-  source: Schema.String,
-  isBuiltIn: Schema.Boolean,
-  isOverridden: Schema.Boolean,
-});
-export type PmPipelineEntry = typeof PmPipelineEntry.Type;
-
-export const PmPipelineProviderModel = Schema.Struct({
-  slug: Schema.String,
-  name: Schema.String,
-  reasoningChoices: Schema.Array(Schema.String),
-});
-export type PmPipelineProviderModel = typeof PmPipelineProviderModel.Type;
-
-export const PmPipelineProvider = Schema.Struct({
-  instanceId: Schema.String,
-  driver: Schema.String,
-  displayName: Schema.NullOr(Schema.String),
-  enabled: Schema.Boolean,
-  models: Schema.Array(PmPipelineProviderModel),
-});
-export type PmPipelineProvider = typeof PmPipelineProvider.Type;
-
-export const PmDiscoveredSkill = Schema.Struct({
-  name: Schema.String,
-  path: Schema.String,
-  scope: Schema.Literals(["project", "user", "plugin"]),
-});
-export type PmDiscoveredSkill = typeof PmDiscoveredSkill.Type;
-
-export const PmModelFamily = Schema.Literals(["claude", "codex", "gemini"]);
-export type PmModelFamily = typeof PmModelFamily.Type;
-
-export const PmSkillCatalogEntry = Schema.Struct({
-  name: Schema.String,
-  title: Schema.String,
-  description: Schema.String,
-  category: Schema.Literals([
-    "frontend",
-    "backend",
-    "architecture",
-    "testing",
-    "security",
-    "review",
-    "docs",
-    "workflow",
-  ]),
-  roles: Schema.Array(Schema.String),
-  families: Schema.Array(PmModelFamily),
-  familyGuidance: Schema.optional(
-    Schema.Struct({
-      claude: Schema.optional(Schema.String),
-      codex: Schema.optional(Schema.String),
-      gemini: Schema.optional(Schema.String),
-    }),
-  ),
-  source: Schema.String,
-  hasDiskSkill: Schema.Boolean,
-});
-export type PmSkillCatalogEntry = typeof PmSkillCatalogEntry.Type;
-
-export const PmWorkspacePipelinesSnapshot = Schema.Struct({
-  projectId: ProjectId,
-  workspaceRoot: Schema.NullOr(Schema.String),
-  roles: Schema.Array(PmPipelineRoleEntry),
-  pipelines: Schema.Array(PmPipelineEntry),
-  providers: Schema.Array(PmPipelineProvider),
-  discoveredSkills: Schema.Array(PmDiscoveredSkill),
-  skillCatalog: Schema.optional(Schema.Array(PmSkillCatalogEntry)),
-  problems: Schema.Array(Schema.String),
-});
-export type PmWorkspacePipelinesSnapshot = typeof PmWorkspacePipelinesSnapshot.Type;
 
 // pipelines: zero-token app verification (`pm_verify_app`).
 export const PmAppVerifyTargetKind = Schema.Literals([
@@ -370,11 +196,6 @@ export const PM_WS_METHODS = {
   swarmGet: "pm.swarm.get",
   swarmSubscribe: "pm.swarm.subscribe",
   swarmPost: "pm.swarm.post",
-  pipelinesGet: "pm.pipelines.get",
-  roleSave: "pm.pipelines.roleSave",
-  roleDelete: "pm.pipelines.roleDelete",
-  pipelineSave: "pm.pipelines.pipelineSave",
-  pipelineDelete: "pm.pipelines.pipelineDelete",
 } as const;
 
 /** The streaming `pm.*` methods, for the client runtime's subscription factory. */
@@ -426,55 +247,12 @@ export const PmRpcGroup = RpcGroup.make(
     success: PmSwarmPost,
     error: PmRpcError,
   }),
-  Rpc.make(PM_WS_METHODS.pipelinesGet, {
-    payload: Schema.Struct({ projectId: ProjectId }),
-    success: PmWorkspacePipelinesSnapshot,
-    error: PmRpcError,
-  }),
-  Rpc.make(PM_WS_METHODS.roleSave, {
-    payload: Schema.Struct({
-      projectId: ProjectId,
-      role: PmPipelineRole,
-      previousName: Schema.optional(TrimmedNonEmptyString),
-    }),
-    success: PmWorkspacePipelinesSnapshot,
-    error: PmRpcError,
-  }),
-  Rpc.make(PM_WS_METHODS.roleDelete, {
-    payload: Schema.Struct({
-      projectId: ProjectId,
-      name: TrimmedNonEmptyString,
-    }),
-    success: PmWorkspacePipelinesSnapshot,
-    error: PmRpcError,
-  }),
-  Rpc.make(PM_WS_METHODS.pipelineSave, {
-    payload: Schema.Struct({
-      projectId: ProjectId,
-      pipeline: PmPipelineDefinition,
-      previousName: Schema.optional(TrimmedNonEmptyString),
-    }),
-    success: PmWorkspacePipelinesSnapshot,
-    error: PmRpcError,
-  }),
-  Rpc.make(PM_WS_METHODS.pipelineDelete, {
-    payload: Schema.Struct({
-      projectId: ProjectId,
-      name: TrimmedNonEmptyString,
-    }),
-    success: PmWorkspacePipelinesSnapshot,
-    error: PmRpcError,
-  }),
 );
 
 /** What a client needs before it offers an Agent Space action; the server checks `PM_RPC_SCOPES`. */
 export const PM_CLIENT_GUARDED_RPC_SCOPES = {
   [PM_WS_METHODS.settingsSet]: AuthSettingsWriteScope,
   [PM_WS_METHODS.swarmPost]: AuthOrchestrationOperateScope,
-  [PM_WS_METHODS.roleSave]: AuthOrchestrationOperateScope,
-  [PM_WS_METHODS.roleDelete]: AuthOrchestrationOperateScope,
-  [PM_WS_METHODS.pipelineSave]: AuthOrchestrationOperateScope,
-  [PM_WS_METHODS.pipelineDelete]: AuthOrchestrationOperateScope,
 } as const;
 
 /** Read methods; with the guarded ones above, every `pm.*` method has exactly one scope. */
@@ -483,5 +261,4 @@ export const PM_READ_RPC_SCOPES = {
   [PM_WS_METHODS.settingsGet]: AuthOrchestrationReadScope,
   [PM_WS_METHODS.swarmGet]: AuthOrchestrationReadScope,
   [PM_WS_METHODS.swarmSubscribe]: AuthOrchestrationReadScope,
-  [PM_WS_METHODS.pipelinesGet]: AuthOrchestrationReadScope,
 } as const;

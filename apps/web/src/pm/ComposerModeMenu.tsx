@@ -1,29 +1,22 @@
-import type { AgentSpaceDefaultMode, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { AgentSpaceDefaultMode, EnvironmentId } from "@t3tools/contracts";
 import { T, useGT, Var } from "gt-react";
-import { CheckIcon, UserIcon, UsersIcon, WorkflowIcon } from "lucide-react";
+import { CheckIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../components/ui/popover";
 import { useEnvironmentQuery } from "../state/query";
-import { pmSettingsQuery, usePipelinesSnapshot } from "./state";
+import { pmSettingsQuery } from "./state";
 
-/** `/swarm`, `/swarm --pipeline <name>` or `/solo` at the start of the prompt, and the rest. */
-const MODE_PREFIX =
-  /^\s*\/(swarm|solo)(?:\s+--pipeline(?:=|\s+)([a-z0-9][a-z0-9_-]*))?(?:\s+|$)([\s\S]*)$/iu;
+/** `/swarm` or `/solo` at the start of the prompt, and the rest. */
+const MODE_PREFIX = /^\s*\/(swarm|solo)(?:\s+|$)([\s\S]*)$/iu;
 
-type Choice =
-  | { readonly kind: "swarm"; readonly pipeline: string | null }
-  | { readonly kind: "single" };
+type Choice = "swarm" | "single";
 
 function parsePrefix(prompt: string): { readonly choice: Choice | null; readonly rest: string } {
   const match = MODE_PREFIX.exec(prompt);
   if (!match) return { choice: null, rest: prompt.trimStart() };
-  const kind = match[1]!.toLowerCase();
-  return {
-    choice: kind === "solo" ? { kind: "single" } : { kind: "swarm", pipeline: match[2] ?? null },
-    rest: match[3] ?? "",
-  };
+  return { choice: match[1]!.toLowerCase() === "solo" ? "single" : "swarm", rest: match[2] ?? "" };
 }
 
 /** The prompt with `choice` written as a prefix, or with no prefix when the default already gives it. */
@@ -34,10 +27,7 @@ function applyChoice(
   defaultMode: AgentSpaceDefaultMode,
 ): string {
   const { rest } = parsePrefix(prompt);
-  if (choice.kind === "swarm" && choice.pipeline !== null) {
-    return `/swarm --pipeline ${choice.pipeline} ${rest}`;
-  }
-  if (choice.kind === "swarm") {
+  if (choice === "swarm") {
     return isNewThread && defaultMode === "swarm" ? rest : `/swarm ${rest}`;
   }
   // Single agent: only a new thread under a Swarm default needs saying so.
@@ -46,13 +36,12 @@ function applyChoice(
 
 /**
  * The mode picker beside the attach button: Swarm (a coordinator that starts workers when the
- * work splits), Single agent, or Swarm with a pipeline. It writes `/swarm`, `/solo` or
- * `/swarm --pipeline <name>` at the start of the prompt, so the choice is visible and editable,
- * and works the same when typed. The server applies the default to a thread's first message.
+ * work splits) or Single agent. It writes `/swarm` or `/solo` at the start of the prompt, so the
+ * choice is visible and editable, and works the same when typed. The server applies the default
+ * to a thread's first message.
  */
 export function ComposerModeMenu(props: {
   readonly environmentId: EnvironmentId;
-  readonly projectId: ProjectId | null;
   readonly isNewThread: boolean;
   readonly prompt: string;
   readonly disabled?: boolean;
@@ -63,7 +52,6 @@ export function ComposerModeMenu(props: {
   const settings = useEnvironmentQuery(
     pmSettingsQuery({ environmentId: props.environmentId, input: {} }),
   ).data;
-  const snapshot = usePipelinesSnapshot(props.environmentId, props.projectId, open).data;
 
   // A server without Agent Space would send these commands to the agent as plain text.
   if (settings === undefined || settings === null) return null;
@@ -71,39 +59,16 @@ export function ComposerModeMenu(props: {
 
   const { choice } = parsePrefix(props.prompt);
   const effective: Choice | null =
-    choice ??
-    (props.isNewThread
-      ? defaultMode === "swarm"
-        ? { kind: "swarm", pipeline: null }
-        : { kind: "single" }
-      : null);
-  const isSelected = (candidate: Choice) =>
-    effective !== null &&
-    effective.kind === candidate.kind &&
-    (candidate.kind === "single" ||
-      (effective.kind === "swarm" && effective.pipeline === candidate.pipeline));
+    choice ?? (props.isNewThread ? (defaultMode === "swarm" ? "swarm" : "single") : null);
 
-  const label =
-    effective === null
-      ? gt`Mode`
-      : effective.kind === "single"
-        ? gt`Single`
-        : effective.pipeline === null
-          ? gt`Swarm`
-          : effective.pipeline;
-  const TriggerIcon =
-    effective?.kind === "single"
-      ? UserIcon
-      : effective?.kind === "swarm" && effective.pipeline !== null
-        ? WorkflowIcon
-        : UsersIcon;
+  const label = effective === null ? gt`Mode` : effective === "single" ? gt`Single` : gt`Swarm`;
+  const TriggerIcon = effective === "single" ? UserIcon : UsersIcon;
 
   const choose = (next: Choice) => {
     props.onPromptEdit((current) => applyChoice(current, next, props.isNewThread, defaultMode));
     setOpen(false);
   };
 
-  const pipelines = (snapshot?.pipelines ?? []).map((entry) => entry.pipeline);
   const row = (input: {
     readonly key: string;
     readonly choice: Choice;
@@ -124,7 +89,7 @@ export function ComposerModeMenu(props: {
           <div className="font-medium text-foreground">{input.title}</div>
           <p className="line-clamp-2 text-2xs text-muted-foreground">{input.description}</p>
         </div>
-        {isSelected(input.choice) ? (
+        {effective === input.choice ? (
           <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
         ) : null}
       </button>
@@ -154,37 +119,19 @@ export function ComposerModeMenu(props: {
           <div className="space-y-0.5">
             {row({
               key: "swarm",
-              choice: { kind: "swarm", pipeline: null },
+              choice: "swarm",
               icon: UsersIcon,
               title: gt`Swarm`,
               description: gt`A coordinator does small work itself and starts worker agents when the task splits.`,
             })}
             {row({
               key: "single",
-              choice: { kind: "single" },
+              choice: "single",
               icon: UserIcon,
               title: gt`Single agent`,
               description: gt`One agent does the work, with no workers.`,
             })}
           </div>
-          {pipelines.length > 0 ? (
-            <div className="border-t border-border pt-2">
-              <p className="px-2 pb-1 text-3xs font-semibold tracking-wider text-muted-foreground uppercase">
-                <T>Swarm with a pipeline</T>
-              </p>
-              <div className="max-h-56 space-y-0.5 overflow-y-auto">
-                {pipelines.map((pipeline) =>
-                  row({
-                    key: `pipeline:${pipeline.name}`,
-                    choice: { kind: "swarm", pipeline: pipeline.name },
-                    icon: WorkflowIcon,
-                    title: pipeline.name,
-                    description: pipeline.description,
-                  }),
-                )}
-              </div>
-            </div>
-          ) : null}
           <p className="border-t border-border px-2 pt-2 text-2xs text-muted-foreground">
             {props.isNewThread ? (
               defaultMode === "swarm" ? (

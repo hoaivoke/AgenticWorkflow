@@ -1,13 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
-import { BUG_REPRO_GUIDANCE, type ProviderSnapshot } from "@t3tools/pipelines";
+import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -17,6 +10,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { pstack } from "../agentspace/Pstack.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
@@ -80,17 +74,11 @@ const harness = (
   pipelineOptions?: {
     readonly providers?: ReadonlyArray<ProviderSnapshot>;
     readonly limitedProviders?: ReadonlyMap<string, string>;
-    readonly diskSkills?: ReadonlyArray<string>;
-    readonly root?: string;
-    readonly files?: ReadonlyArray<{ readonly path: string; readonly text: string }>;
   },
 ) => {
   const swarmLayer = SwarmService.layer.pipe(Layer.provideMerge(SwarmStore.layer));
   const pipelineLayer = PipelineService.layerTest({
     providers: pipelineOptions?.providers ?? PROVIDERS,
-    ...(pipelineOptions?.diskSkills ? { diskSkills: pipelineOptions.diskSkills } : {}),
-    ...(pipelineOptions?.root ? { root: pipelineOptions.root } : {}),
-    ...(pipelineOptions?.files ? { files: pipelineOptions.files } : {}),
     ...(pipelineOptions?.limitedProviders
       ? { limitedProviders: pipelineOptions.limitedProviders }
       : {}),
@@ -202,9 +190,10 @@ describe("Swarm mode MCP toolkit & service", () => {
         const addWriter = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "writer",
-          role: "builder",
+          tier: "mid",
+          agent: "poteto-agent",
           workspace: "worktree",
-          brief: "Implement token validation",
+          brief: `Read ${pstack.file("skills/poteto-mode/worker.md")} before anything else.\nImplement token validation`,
         });
         expect(addWriter.result).toContain("@writer");
         expect(addWriter.result).toContain("workspace=worktree");
@@ -214,19 +203,30 @@ describe("Swarm mode MCP toolkit & service", () => {
           type: "worktree",
           baseRef: "main",
         });
-        expect(writerLaunch.initialMessage?.text).toContain(BUG_REPRO_GUIDANCE);
+        // pstack's kickoff: worker.md first, exactly once, then the agent file for a poteto-agent.
+        const writerKickoff = writerLaunch.initialMessage?.text.split("\n") ?? [];
+        const rulesLine = `Read ${pstack.file("skills/poteto-mode/worker.md")} before anything else.`;
+        expect(writerKickoff[0]).toBe(rulesLine);
+        expect(writerKickoff.filter((line) => line === rulesLine)).toHaveLength(1);
+        expect(writerKickoff[1]).toContain(pstack.file("agents/poteto-agent.md"));
+        expect(writerLaunch.modelSelection?.model).toBe("claude-opus-5-5");
 
         const addScanners = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "scan",
-          role: "verifier",
+          tier: "small",
+          readonly: true,
           workspace: "inherit",
           tasks: ["packages/auth", "apps/server"],
           brief: "Audit module:",
         });
         expect(addScanners.result).toContain("@scan-1");
         expect(addScanners.result).toContain("@scan-2");
-        expect(world.launches.at(-1)?.initialMessage?.text).not.toContain(BUG_REPRO_GUIDANCE);
+        const scanKickoff = world.launches.at(-1)?.initialMessage?.text ?? "";
+        expect(scanKickoff.split("\n")[0]).toBe(rulesLine);
+        expect(scanKickoff).toContain("Read-only");
+        expect(scanKickoff).not.toContain("poteto-agent");
+        expect(world.launches.at(-1)?.modelSelection?.model).toBe("claude-sonnet-5-5");
 
         const boardAfterAdd = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
         expect(boardAfterAdd?.members.map((m) => m.name).toSorted()).toEqual([
@@ -291,60 +291,7 @@ describe("Swarm mode MCP toolkit & service", () => {
   );
 
   it.effect(
-    "binds a customizable pipeline, posts its blueprint to #main, and shows it in status",
-    () => {
-      const world = makeWorld();
-      const coordId = ThreadId.make("thread:coord-pipe");
-      world.shells.set(
-        coordId,
-        shellFor(coordId, {
-          projectId: ProjectId.make(PROJECT),
-          title: "",
-          status: "running",
-          activeRunId: RunId.make("run:coord-pipe"),
-        }),
-      );
-
-      return Effect.gen(function* () {
-        const bound = yield* callAs(world, coordId, "swarm", {
-          action: "pipeline",
-          pipeline: "feature",
-          goal: "Ship OAuth login",
-        });
-        expect(bound.result).toContain('Bound pipeline "feature"');
-        // The blueprint speaks to a swarm coordinator, not a PM.
-        expect(bound.result).toContain('`swarm` action "add"');
-        expect(bound.result).not.toContain("pm_worker_start");
-        expect(bound.result).not.toContain("do yourself");
-        expect(bound.result).toContain("without `fork`");
-
-        const snapshot = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
-        expect(snapshot?.pipeline?.name).toBe("feature");
-        expect(snapshot?.pipeline?.stages.length).toBeGreaterThan(0);
-
-        const status = yield* callAs(world, coordId, "swarm", { action: "status" });
-        expect(status.result).toContain("Pipeline: feature");
-        expect(status.result).toContain("feature: Ship OAuth login");
-
-        const board = yield* callAs(world, coordId, "read_board", { since: 0, channel: "main" });
-        expect(board.result).toContain("Pipeline feature:");
-        expect(board.result).toContain("Goal: Ship OAuth login");
-        yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "owner",
-          role: "builder",
-          brief: "Implement the login.",
-          modelSelection: { instanceId: "claudeAgent", model: "claude-opus-5-5" },
-        });
-        expect(world.launches.at(-1)?.initialMessage?.text).toContain("builder (frontier tier)");
-        expect(world.launches.at(-1)?.initialMessage?.text).toContain("progress.md");
-        expect(world.launches.at(-1)?.initialMessage?.text).not.toContain(BUG_REPRO_GUIDANCE);
-      }).pipe(Effect.provide(harness(world)));
-    },
-  );
-
-  it.effect(
-    "hot-switches a worker model with automatic usage-limit failover and discovers catalog skills without injecting them",
+    "hot-switches a worker model with automatic usage-limit failover within its tier",
     () => {
       const world = makeWorld();
       const coordId = ThreadId.make("thread:coord-model");
@@ -361,18 +308,18 @@ describe("Swarm mode MCP toolkit & service", () => {
       const limited = new Map<string, string>([["claudeAgent", "2026-12-01T00:00:00Z"]]);
 
       return Effect.gen(function* () {
-        // claudeAgent is at its usage limit -> ui-builder routes to antigravity/gemini and gets gemini skills
+        // claudeAgent is at its usage limit and no mid-tier Gemini is installed, so the worker climbs
+        // to the frontier tier's Gemini.
         const added = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "designer",
-          role: "ui-builder",
-          brief: "Polish the studio skills matrix",
+          tier: "mid",
+          brief: "Polish the settings layout",
         });
         expect(added.result).toContain("@designer");
 
         const launch = world.launches.at(-1)!;
-        expect(launch.initialMessage?.text).toContain("gemini-frontend-design");
-        expect(launch.initialMessage?.text).not.toContain("typographic hierarchy");
+        expect(launch.modelSelection?.model).toBe("gemini-4-neon");
         world.shells.set(launch.threadId!, {
           ...world.shells.get(launch.threadId!)!,
           activeRunId: RunId.make("run:designer"),
@@ -384,16 +331,6 @@ describe("Swarm mode MCP toolkit & service", () => {
         expect(resources.result).toContain("73% remaining");
         expect(resources.result).toContain("12s elapsed");
         expect(resources.result).not.toContain("tokens");
-        const lookup = yield* callAs(world, launch.threadId!, "swarm", {
-          action: "skill",
-          name: "gemini-frontend-design",
-        });
-        expect(lookup.result).toContain("typographic hierarchy");
-        const refused = yield* callAs(world, launch.threadId!, "swarm", {
-          action: "skill",
-          name: "../other.md",
-        });
-        expect(refused.code).toBe("invalid_request");
 
         // Now mark antigravity limited and un-limit claudeAgent via explicit failover test:
         // first verify explicit modelSelection hot-switch dispatches thread.model-selection.set
@@ -430,6 +367,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         const board = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
         const designerThreadId = board!.members.find((m) => m.name === "designer")!.threadId;
         expect(messagesTo(world, designerThreadId).at(-1)?.text).toContain("model switched to");
+        expect(messagesTo(world, designerThreadId).at(-1)?.text).toContain("worker.md");
       }).pipe(
         Effect.provide(
           harness(world, {
@@ -451,93 +389,6 @@ describe("Swarm mode MCP toolkit & service", () => {
   );
 
   it.effect(
-    "looks a skill up project-first: a disk SKILL.md wins, then the catalog with family notes",
-    () => {
-      const world = makeWorld();
-      const coordId = ThreadId.make("thread:coord-skill-lookup");
-      world.shells.set(
-        coordId,
-        shellFor(coordId, {
-          projectId: ProjectId.make(PROJECT),
-          title: "Skill lookup",
-          status: "running",
-          activeRunId: RunId.make("run:coord-skill-lookup"),
-        }),
-      );
-      return Effect.gen(function* () {
-        const disk = yield* callAs(world, coordId, "swarm", {
-          action: "skill",
-          name: "house-style",
-        });
-        // Project references resolve against the project root, since the caller may be in a worktree.
-        expect(disk.result).toBe("Read /repo/.agents/skills/house-style/SKILL.md.");
-        // A disk skill shadows the catalog entry of the same name, so no stale body is served.
-        const shadowed = yield* callAs(world, coordId, "swarm", {
-          action: "skill",
-          name: "tdd-verification",
-        });
-        expect(shadowed.result).toContain("Read /repo/.agents/skills/tdd-verification/SKILL.md.");
-        expect(shadowed.result).not.toContain("Write focused tests");
-        const catalog = yield* callAs(world, coordId, "swarm", {
-          action: "skill",
-          name: "diff-discipline",
-        });
-        expect(catalog.result).toContain("Touch only the files required");
-        const missing = yield* callAs(world, coordId, "swarm", {
-          action: "skill",
-          name: "nothing-here",
-        });
-        expect(missing.code).toBe("invalid_request");
-        // Only the exact name is served, never another skill the lookup role happens to match.
-        const omitted = yield* callAs(world, coordId, "swarm", { action: "skill" });
-        expect(omitted.code).toBe("invalid_request");
-      }).pipe(
-        Effect.provide(
-          harness(world, {
-            diskSkills: ["house-style", "tdd-verification", "collision"],
-            root: "/repo",
-            // A catalog entry that names the lookup's own synthetic role must never answer for another name.
-            files: [
-              {
-                path: "skills.yaml",
-                text: "- { name: collision, title: C, description: C, category: docs, roles: [skill-lookup], families: [claude, codex, gemini], instructions: Collide. }\n",
-              },
-            ],
-          }),
-        ),
-      );
-    },
-  );
-
-  it.effect("binds the scorched-earth pipeline and shows it in status", () => {
-    const world = makeWorld();
-    const coordId = ThreadId.make("thread:coord-scorched");
-    world.shells.set(
-      coordId,
-      shellFor(coordId, {
-        projectId: ProjectId.make(PROJECT),
-        title: "",
-        status: "running",
-        activeRunId: RunId.make("run:coord-scorched"),
-      }),
-    );
-    return Effect.gen(function* () {
-      const bound = yield* callAs(world, coordId, "swarm", {
-        action: "pipeline",
-        pipeline: "scorched-earth",
-        goal: "verify worker counts",
-      });
-      expect(bound.result).toContain('Bound pipeline "scorched-earth"');
-      expect(bound.result).toContain("scenario-generator");
-      expect(bound.result).toContain("playtester");
-      expect(bound.result).toContain("troubleshooter");
-
-      const status = yield* callAs(world, coordId, "swarm", { action: "status" });
-      expect(status.result).toContain("Pipeline: scorched-earth");
-    }).pipe(Effect.provide(harness(world)));
-  });
-
-  it.effect(
     "forks warm context from an existing member and nudges stalled workers via checkStalls",
     () => {
       const world = makeWorld();
@@ -555,7 +406,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "scout",
-          role: "researcher",
+          tier: "small",
           brief: "Inspect the auth flow",
         });
         const boardBefore = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
@@ -569,7 +420,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         const forked = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "fixer",
-          role: "builder",
+          tier: "mid",
           fork: "scout",
           brief: "Fix the token refresh race",
         });
@@ -596,151 +447,6 @@ describe("Swarm mode MCP toolkit & service", () => {
       }).pipe(Effect.provide(harness(world)));
     },
   );
-
-  it.effect(
-    "blocks fork on review roles and routes reviewers onto a different provider from the builder",
-    () => {
-      const world = makeWorld();
-      const coordId = ThreadId.make("thread:coord-goldfish");
-      world.shells.set(
-        coordId,
-        shellFor(coordId, {
-          projectId: ProjectId.make(PROJECT),
-          title: "Goldfish separation",
-          status: "running",
-          activeRunId: RunId.make("run:coord-goldfish"),
-        }),
-      );
-      return Effect.gen(function* () {
-        const addedBuilder = yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "coder",
-          role: "builder",
-          brief: "Implement feature",
-        });
-        expect(addedBuilder.result).toContain("@coder");
-        const builderLaunch = world.launches.at(-1)!;
-        const builderInstanceId =
-          builderLaunch.modelSelection && "instanceId" in builderLaunch.modelSelection
-            ? builderLaunch.modelSelection.instanceId
-            : undefined;
-        expect(builderInstanceId).toBeDefined();
-        const builderThreadId = builderLaunch.threadId!;
-        const builderShell = world.shells.get(builderThreadId)!;
-        world.shells.set(builderThreadId, {
-          ...builderShell,
-          providerInstanceId: builderInstanceId!,
-        });
-
-        // Passing fork to a reviewer is rejected so it stays cold (Goldfish).
-        const forkedReview = yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "badrev",
-          role: "reviewer",
-          fork: "coder",
-          brief: "Review the diff",
-        });
-        expect(forkedReview.code).toBe("invalid_request");
-        expect(forkedReview.message).toContain("without `fork`");
-
-        // Fresh reviewer is automatically routed away from the builder's provider.
-        const addedReviewer = yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "rev",
-          role: "reviewer",
-          brief: "Review the diff cold",
-        });
-        expect(addedReviewer.result).toContain("@rev");
-        const reviewerLaunch = world.launches.at(-1)!;
-        const reviewerInstanceId =
-          reviewerLaunch.modelSelection && "instanceId" in reviewerLaunch.modelSelection
-            ? reviewerLaunch.modelSelection.instanceId
-            : undefined;
-        expect(reviewerInstanceId).toBeDefined();
-        expect(reviewerInstanceId).not.toBe(builderInstanceId);
-      }).pipe(Effect.provide(harness(world)));
-    },
-  );
-
-  it.effect("points `add` at a matching worker instead of starting a duplicate chat", () => {
-    const world = makeWorld();
-    const coordId = ThreadId.make("thread:coord-reuse");
-    world.shells.set(
-      coordId,
-      shellFor(coordId, {
-        projectId: ProjectId.make(PROJECT),
-        title: "Reuse",
-        status: "running",
-        activeRunId: RunId.make("run:coord-reuse"),
-      }),
-    );
-    const patch = (threadId: string, shell: Partial<OrchestrationV2ThreadShell>) =>
-      world.shells.set(threadId, { ...world.shells.get(threadId)!, ...shell });
-    return Effect.gen(function* () {
-      // New workers are bound to a worktree so only `coder` can match later adds.
-      const park = () => patch(world.launches.at(-1)!.threadId!, { worktreePath: "/tmp/w" });
-      const add = (name: string, role: string, extra = {}) =>
-        callAs(world, coordId, "swarm", { action: "add", name, role, brief: "Do it", ...extra });
-      yield* add("coder", "builder");
-      const coder = world.launches.at(-1)!.threadId!;
-      const sent = () => messagesTo(world, coder).length;
-
-      // Idle and busy matches both start nothing and deliver nothing; the result names them.
-      patch(coder, { status: "idle" });
-      const before = sent();
-      const idle = yield* add("coder-2", "builder");
-      expect(idle.result).toContain("Not started: @coder");
-      expect(idle.result).toContain("idle");
-      expect(idle.result).not.toContain("also reaches");
-      patch(coder, { status: "running" });
-      const busy = yield* add("coder-3", "builder", { tasks: ["only one"] });
-      expect(busy.result).toContain("Not started: @coder");
-      expect(busy.result).toContain("busy");
-      expect(world.launches).toHaveLength(1);
-      expect(sent()).toBe(before);
-
-      // An approval-blocked run is not idle.
-      patch(coder, { status: "idle", pendingRuntimeRequest: {} as never });
-      const approval = yield* add("coder-4", "builder");
-      expect(approval.result).toContain("waiting on approval");
-      patch(coder, { status: "idle", pendingRuntimeRequest: null });
-
-      // Reviewers (even a second on the same model), `fresh` and a worktree-bound worker start fresh.
-      yield* add("rev", "reviewer");
-      patch(world.launches.at(-1)!.threadId!, { status: "idle" });
-      yield* add("rev-2", "reviewer");
-      expect(world.launches).toHaveLength(3);
-      patch(coder, { worktreePath: "/tmp/worktree" });
-      yield* add("coder-w", "builder");
-      park();
-      expect(world.launches).toHaveLength(4);
-      patch(coder, { worktreePath: null });
-      // A handed-off worker or one moved to another project cannot take a follow-up.
-      patch(coder, { handoff: { state: "pending" } as never });
-      yield* add("coder-h", "builder");
-      park();
-      expect(world.launches).toHaveLength(5);
-      patch(coder, { handoff: undefined, projectId: ProjectId.make("project:other") });
-      yield* add("coder-p", "builder");
-      park();
-      expect(world.launches).toHaveLength(6);
-      patch(coder, { projectId: ProjectId.make(PROJECT) });
-      yield* add("coder-1", "builder", { fresh: true });
-      park();
-      const teamNote = yield* add("coder-n", "builder");
-      expect(teamNote.result).toContain("Note: @coder also reaches @coder-1.");
-      expect(world.launches).toHaveLength(7);
-      const fresh = yield* add("coder-b", "builder", { fresh: true });
-      expect(fresh.result).toContain("Added @coder-b");
-      expect(world.launches).toHaveLength(8);
-
-      // A killed worker is never matched.
-      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder" });
-      yield* callAs(world, coordId, "swarm", { action: "kill", name: "coder-b" });
-      yield* add("coder-c", "builder");
-      expect(world.launches).toHaveLength(9);
-    }).pipe(Effect.provide(harness(world)));
-  });
 
   it.effect("streams the board once, then only the posts after the last one sent", () => {
     const world = makeWorld();
@@ -869,62 +575,6 @@ describe("Swarm mode MCP toolkit & service", () => {
     }).pipe(Effect.scoped, Effect.provide(harness(world)));
   });
 
-  it.effect("routes a reviewer to another model family, not Claude through Antigravity", () => {
-    const world = makeWorld();
-    const coordId = ThreadId.make("thread:coord-family");
-    world.shells.set(
-      coordId,
-      shellFor(coordId, {
-        projectId: ProjectId.make(PROJECT),
-        title: "Family separation",
-        status: "running",
-        activeRunId: RunId.make("run:coord-family"),
-      }),
-    );
-    const providers: ReadonlyArray<ProviderSnapshot> = [
-      PROVIDERS[1]!,
-      {
-        ...PROVIDERS[0]!,
-        models: [
-          { slug: "claude-sonnet-5-5-high", name: "Claude Sonnet 5.5 (High)" },
-          ...PROVIDERS[0]!.models,
-        ],
-      },
-    ];
-    return Effect.gen(function* () {
-      yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "coder",
-        role: "builder",
-        brief: "Implement feature",
-      });
-      const builder = world.launches.at(-1)!;
-      expect(builder.modelSelection?.model).toBe("claude-sonnet-5-5");
-      world.shells.set(builder.threadId!, {
-        ...world.shells.get(builder.threadId!)!,
-        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-      });
-      yield* callAs(world, coordId, "swarm", {
-        action: "add",
-        name: "rev",
-        role: "reviewer",
-        brief: "Review the diff cold",
-      });
-      const reviewer = world.launches.at(-1)!;
-      expect(reviewer.modelSelection?.model).toBe("gemini-4-neon");
-
-      // Moving the reviewer off its account must not land it on the builder's family.
-      world.shells.set(reviewer.threadId!, {
-        ...world.shells.get(reviewer.threadId!)!,
-        providerInstanceId: ProviderInstanceId.make("antigravity"),
-        modelSelection: reviewer.modelSelection!,
-      });
-      yield* callAs(world, coordId, "swarm", { action: "model", name: "rev" });
-      const switched = world.commands.filter((cmd) => cmd.type === "thread.model-selection.set");
-      expect(switched.at(-1)?.modelSelection.model).toMatch(/^gemini-/);
-    }).pipe(Effect.provide(harness(world, { providers })));
-  });
-
   it.effect(
     "subscribeSidebarSummaries attaches before the first read so worker additions before the update stream runs are not lost",
     () => {
@@ -966,7 +616,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "worker-a",
-          role: "builder",
+          tier: "mid",
           brief: "Ship change",
         });
         yield* firstReadHeld.open;

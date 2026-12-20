@@ -100,8 +100,7 @@ import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
-import { BUG_REPRO_GUIDANCE } from "@t3tools/pipelines";
-import { resolveRuntimeMode, taskPrompt } from "./delegatedTaskModes.ts";
+import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
@@ -2966,25 +2965,37 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     const peer = ProviderInstanceId.make("codex-work");
     const driver = ProviderDriverKind.make("codex");
     const parent = { instanceId: codexInstanceId, model: "gpt-6-sol" };
-    const gemini = {
+    const gemini = (model: string, effort: string) => ({
       instanceId: antigravityInstanceId,
-      model: "gemini-4-neon",
-      options: [{ id: "thought_level", value: "high" }],
-    };
+      model,
+      options: [{ id: "thought_level", value: effort }],
+    });
     const options = [{ id: "reasoningEffort", value: "high" }];
     it.effect.each([
+      { name: "routes normal work to the mid tier", expected: gemini("gemini-helium", "high") },
       {
-        name: "picks the most remaining usage in the requested tier",
+        name: "routes light research to the small-tier account with the most usage left",
+        request: { role: "research" },
         expected: { ...parent, instanceId: peer },
       },
-      { name: "skips an exhausted account", peerUsed: 100, expected: gemini },
+      {
+        name: "climbs a tier when every small-tier account is spent",
+        request: { role: "research" },
+        peerUsed: 100,
+        parentUsed: 100,
+        expected: gemini("gemini-helium", "high"),
+      },
+      {
+        name: "routes design to the frontier tier",
+        request: { role: "design" },
+        expected: gemini("gemini-4-neon", "medium"),
+      },
       {
         name: "keeps Gemini available when Antigravity third-party usage is exhausted",
         geminiUsed: 3,
         checkBuckets: true,
-        expected: gemini,
+        expected: gemini("gemini-helium", "high"),
       },
-      { name: "prefers another family for review", request: { role: "review" }, expected: gemini },
       {
         name: "honors an explicit model even with lower usage",
         request: { target: { model: parent.model } },
@@ -3006,7 +3017,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         antigravityModes: ["approval-required", "auto-accept-edits"],
         expected: { ...parent, instanceId: peer },
       },
-      { name: "falls back to the parent on a routing error", configError: true, expected: parent },
+      {
+        name: "stays on the parent's model when no tier can run",
+        request: { role: "research" },
+        peerUsed: 100,
+        parentUsed: 100,
+        geminiUsed: 100,
+        expected: parent,
+      },
     ] as const)("$name", (scenario) =>
       Effect.gen(function* () {
         const checkedAt = "2026-09-13T00:00:00.000Z";
@@ -3021,7 +3039,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           },
         });
         const providers: ServerProvider[] = [
-          codex(codexInstanceId, 80),
+          codex(codexInstanceId, "parentUsed" in scenario ? scenario.parentUsed : 80),
           codex(peer, "peerUsed" in scenario ? scenario.peerUsed : 10),
           {
             ...providerSnapshot({
@@ -3031,7 +3049,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ...("antigravityModes" in scenario
               ? { supportedRuntimeModes: scenario.antigravityModes }
               : {}),
-            models: ["claude-sonnet-5", "gemini-4-neon", "gemini-4-hydrogen"].map((slug) => ({
+            models: ["claude-sonnet-5", "gemini-4-neon", "gemini-helium"].map((slug) => ({
               slug,
               name: slug,
               isCustom: false,
@@ -3087,18 +3105,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           childThreadId,
           status: "running",
         });
-        const pipelines =
-          "configError" in scenario
-            ? Layer.effect(
-                PipelineService.PipelineService,
-                Effect.map(PipelineService.PipelineService, (real) =>
-                  PipelineService.PipelineService.of({
-                    ...real,
-                    configFor: () => Effect.die("config unavailable"),
-                  }),
-                ),
-              ).pipe(Layer.provide(PipelineService.layer))
-            : PipelineService.layer;
         const layer = layerOrchestratorMcp({
           settings: {
             providerInstances: {
@@ -3130,7 +3136,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             }),
           wrapProjects: (real) =>
             ProjectService.ProjectService.of({ ...real, getById: () => Effect.succeedNone }),
-        }).pipe(Layer.provideMerge(pipelines));
+        }).pipe(Layer.provideMerge(PipelineService.layer));
         yield* Effect.gen(function* () {
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           yield* service.delegateTask(scope, {
@@ -3150,7 +3156,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                 {
                   window: "Gemini · 5-hour",
                   remainingPercent: 97,
-                  models: ["gemini-4-neon", "gemini-4-hydrogen"],
+                  models: ["gemini-4-neon", "gemini-helium"],
                 },
                 {
                   window: "Claude and GPT models · Weekly",
@@ -4736,19 +4742,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         assert.equal(yield* resolveRuntimeMode("auto", undefined, muse), "approval-required");
       }),
     );
-
-    it("adds bug-repro guidance only to implementation delegate_task prompts", () => {
-      assert.equal(
-        taskPrompt({ task: "Fix crash.", role: "implementation" }),
-        `Act as the implementation sub-agent for this task.\n${BUG_REPRO_GUIDANCE}\n\nFix crash.`,
-      );
-      assert.equal(
-        taskPrompt({ task: "Review diff.", role: "review" }),
-        "Act as the review sub-agent for this task.\n\nReview diff.",
-      );
-      assert.equal(taskPrompt({ task: "Summarize.", role: "general" }), "Summarize.");
-      assert.equal(taskPrompt({ task: "Summarize." }), "Summarize.");
-    });
   });
 });
 

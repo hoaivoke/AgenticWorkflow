@@ -3,28 +3,22 @@ import type {
   OrchestratorMcpTaskRole,
   ServerProvider,
 } from "@t3tools/contracts";
-import { usageWindowScope, type PipelineConfig } from "@t3tools/pipelines";
+import { usageWindowScope, type Tier } from "@t3tools/pipelines";
 
 import { toUsageWindows } from "../pipelines/PipelineService.ts";
 
-const PIPELINE_ROLE: Record<OrchestratorMcpTaskRole, string> = {
-  implementation: "builder",
-  research: "researcher",
-  review: "reviewer",
-  design: "architect",
-  // Not `qa`: that role is multimodal, which pins it to one model whatever its usage.
-  test: "builder",
-  general: "builder",
+const TASK_TIER: Record<OrchestratorMcpTaskRole, Tier> = {
+  research: "small",
+  implementation: "mid",
+  review: "mid",
+  test: "mid",
+  general: "mid",
+  design: "frontier",
 };
 
-export const pipelineRoleFor = (
-  config: Pick<PipelineConfig, "roles">,
-  role: OrchestratorMcpTaskRole | undefined,
-): string | undefined => {
-  const wanted = PIPELINE_ROLE[role ?? "general"];
-  if (config.roles.has(wanted)) return wanted;
-  return config.roles.has("builder") ? "builder" : [...config.roles.keys()][0];
-};
+/** The Agent Space tier an untargeted delegate runs on. */
+export const tierForTaskRole = (role: OrchestratorMcpTaskRole | undefined): Tier =>
+  TASK_TIER[role ?? "general"];
 
 /** Report the tightest active window once for each group of listed models. */
 export function capabilityUsage(
