@@ -1,9 +1,19 @@
 import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
+import { formatTokens } from "@t3tools/shared/usageFormat";
 import { useNavigate } from "@tanstack/react-router";
-import { part, plural, T, useGT, useMessages } from "gt-react";
-import { BotIcon, FolderGit2Icon, GitBranchIcon, UsersRoundIcon } from "lucide-react";
-import { memo } from "react";
+import { part, plural, T, useGT, useLocale, useMessages } from "gt-react";
+import {
+  AlertTriangleIcon,
+  ArrowUpIcon,
+  BotIcon,
+  ClockIcon,
+  FolderGit2Icon,
+  GitBranchIcon,
+  LayersIcon,
+  UsersRoundIcon,
+} from "lucide-react";
+import { memo, useState } from "react";
 
 import { isElectron } from "~/env";
 import { Badge } from "../components/ui/badge";
@@ -19,19 +29,28 @@ import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { useQuietThreadProjection } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { providersByEnvironmentIgnoringCheckedAtAtom } from "../state/server";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { AgentMascot } from "./AgentMascot";
 import {
+  countSwarmActiveMembers,
+  deriveAgentLiveSummary,
+  formatAgentElapsed,
   formatWorktreeFolderName,
+  isAgentMoodActive,
+  selectLiveProjectionKeys,
   toAgentGroups,
   type AgentCard,
   type AgentGroup,
   type AgentMood,
+  type AgentStep,
+  type AgentTokenStats,
   type ProviderSkin,
 } from "./agentsDashboard.logic";
 import { usePmIndex } from "./state";
@@ -62,6 +81,125 @@ function moodLabel(mood: AgentMood, gt: ReturnType<typeof useGT>): string {
   }
 }
 
+function SpeechBubble({ step }: { readonly step: AgentStep }) {
+  const isAlert = step.kind === "alert";
+  const isFailed = step.kind === "failed";
+  const isCommand = step.kind === "command";
+  const isMuted = step.kind === "thinking" || step.kind === "waiting";
+
+  return (
+    <div
+      data-mascot-part="bubble"
+      className={cn(
+        "relative flex min-h-12 min-w-0 flex-1 items-center rounded-lg border px-2.5 py-2 text-xs leading-snug shadow-xs",
+        isAlert
+          ? "border-warning/60 bg-warning/10 text-warning-foreground"
+          : isFailed
+            ? "border-destructive/50 bg-destructive/10 text-destructive-foreground"
+            : "border-border/80 bg-background/90 text-foreground",
+      )}
+    >
+      {/* Left-pointing comic tail on wider cards, aiming at the bot in the room */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute top-4 -left-1.5 hidden size-2.5 rotate-45 border-b border-l @[21rem]:block",
+          isAlert
+            ? "border-warning/60 bg-warning/10"
+            : isFailed
+              ? "border-destructive/50 bg-destructive/10"
+              : "border-border/80 bg-background",
+        )}
+      />
+      {/* Down-pointing comic tail on narrow cards where the bubble stacks over the room */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "pointer-events-none absolute -bottom-1.5 left-10 block size-2.5 rotate-45 border-r border-b @[21rem]:hidden",
+          isAlert
+            ? "border-warning/60 bg-warning/10"
+            : isFailed
+              ? "border-destructive/50 bg-destructive/10"
+              : "border-border/80 bg-background",
+        )}
+      />
+      <div className="relative flex min-w-0 flex-1 items-start gap-1.5">
+        {isAlert ? (
+          <AlertTriangleIcon
+            aria-hidden="true"
+            className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+          />
+        ) : null}
+        <p
+          className={cn(
+            "min-w-0 flex-1 break-words line-clamp-3",
+            isCommand && "font-mono text-2xs",
+            isMuted && "italic text-muted-foreground",
+          )}
+        >
+          {step.text}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function AgentStatsRow({
+  tokens,
+  elapsed,
+  stepCount,
+}: {
+  readonly tokens: AgentTokenStats | null;
+  readonly elapsed: string | null;
+  readonly stepCount: number;
+}) {
+  const gt = useGT();
+  const locale = useLocale();
+  const hasContext = tokens !== null;
+  const hasOutput = tokens !== null && tokens.outputTokens !== null;
+  const hasElapsed = elapsed !== null;
+  const hasSteps = stepCount > 0;
+
+  if (!hasContext && !hasOutput && !hasElapsed && !hasSteps) return null;
+
+  const contextLabel =
+    tokens === null
+      ? null
+      : tokens.maxTokens !== null && tokens.usedPercentage !== null
+        ? `${formatTokens(tokens.usedTokens, locale)} / ${formatTokens(tokens.maxTokens, locale)} (${tokens.usedPercentage}%)`
+        : formatTokens(tokens.usedTokens, locale);
+
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/50 pt-2 text-2xs text-muted-foreground tabular-nums">
+      {contextLabel ? <span className="truncate font-mono">{contextLabel}</span> : null}
+      {tokens?.outputTokens != null ? (
+        <span className="inline-flex items-center gap-0.5 font-mono">
+          <ArrowUpIcon aria-hidden="true" className="size-3 shrink-0" />
+          {formatTokens(tokens.outputTokens, locale)}
+        </span>
+      ) : null}
+      {elapsed ? (
+        <span className="inline-flex items-center gap-1">
+          <ClockIcon aria-hidden="true" className="size-3 shrink-0" />
+          {elapsed}
+        </span>
+      ) : null}
+      {hasSteps ? (
+        <span className="inline-flex items-center gap-1">
+          <LayersIcon aria-hidden="true" className="size-3 shrink-0" />
+          {gt`${plural(
+            { count: stepCount },
+            {
+              one: part`${{ count: stepCount }} step`,
+              other: part`${{ count: stepCount }} steps`,
+            },
+          )}`}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 interface AgentCardTileProps {
   readonly threadKey: string;
   readonly title: string;
@@ -74,6 +212,10 @@ interface AgentCardTileProps {
   readonly worktreePath: string | null;
   readonly doing: string;
   readonly activityTick: number;
+  readonly activityStartedAt: string | null;
+  readonly waitingForWorkers: ReadonlyArray<string> | undefined;
+  readonly subscribeLive: boolean;
+  readonly nowMs: number;
   readonly role: "coordinator" | "worker" | "solo";
   readonly onOpen: (threadKey: string) => void;
 }
@@ -90,13 +232,51 @@ const AgentCardTile = memo(function AgentCardTile({
   worktreePath,
   doing,
   activityTick,
+  activityStartedAt,
+  waitingForWorkers,
+  subscribeLive,
+  nowMs,
   role,
   onOpen,
 }: AgentCardTileProps) {
   const gt = useGT();
+  const m = useMessages();
+  const threadRef = subscribeLive ? parseScopedThreadKey(threadKey) : null;
+  const liveThread = useQuietThreadProjection(threadRef);
+  const live = deriveAgentLiveSummary(
+    {
+      mood,
+      doing,
+      ...(waitingForWorkers !== undefined ? { waitingForWorkers } : {}),
+    },
+    liveThread?.projection,
+    m,
+  );
+
+  const activityKey = `${activityTick}:${live.step?.key ?? ""}`;
+  const [burstState, setBurstState] = useState<{
+    readonly seen: string;
+    readonly phase: 0 | 1 | 2;
+  }>({ seen: activityKey, phase: 0 });
+
+  if (burstState.seen !== activityKey) {
+    setBurstState({
+      seen: activityKey,
+      phase: burstState.phase === 1 ? 2 : 1,
+    });
+  }
+
+  const burstClass =
+    burstState.phase === 1
+      ? "pm-mascot-burst-a"
+      : burstState.phase === 2
+        ? "pm-mascot-burst-b"
+        : undefined;
+
   const displayName = memberName ? `@${memberName}` : title;
   const worktreeName = formatWorktreeFolderName(worktreePath);
   const locationBranch = branch ?? worktreeName;
+  const elapsed = isAgentMoodActive(mood) ? formatAgentElapsed(activityStartedAt, nowMs) : null;
 
   return (
     <button
@@ -105,14 +285,15 @@ const AgentCardTile = memo(function AgentCardTile({
       data-agent-card={threadKey}
       data-agent-mood={mood}
       className={cn(
-        "group flex w-full min-w-0 items-start gap-3 rounded-lg border bg-card/80 p-3 text-left transition-colors outline-none hover:border-foreground/20 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "@container group flex w-full min-w-0 flex-col gap-2.5 rounded-lg border bg-card/80 p-3 text-left transition-colors outline-none hover:border-foreground/20 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         mood === "needsInput" && "border-warning/50",
         mood === "failed" && "border-destructive/40",
         mood === "done" && "opacity-80",
+        burstClass,
       )}
     >
-      <AgentMascot skin={skin} mood={mood} activityTick={activityTick} className="mt-0.5 size-10" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* Header: identity, role/mood badges, model & workspace location */}
+      <div className="flex min-w-0 flex-col gap-1">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <span className="min-w-0 truncate text-sm font-medium text-foreground">
             {displayName}
@@ -145,9 +326,16 @@ const AgentCardTile = memo(function AgentCardTile({
             </span>
           ) : null}
         </div>
-
-        <p className="min-w-0 truncate text-xs text-muted-foreground">{doing}</p>
       </div>
+
+      {/* Stage: pixel-art room + comic speech bubble */}
+      <div className="flex min-w-0 flex-col-reverse gap-2.5 @[21rem]:flex-row @[21rem]:items-center">
+        <AgentMascot skin={skin} mood={mood} className="w-32 @[21rem]:w-36" />
+        {live.step ? <SpeechBubble step={live.step} /> : null}
+      </div>
+
+      {/* Compact stats row */}
+      <AgentStatsRow tokens={live.tokens} elapsed={elapsed} stepCount={live.stepCount} />
     </button>
   );
 });
@@ -155,6 +343,8 @@ const AgentCardTile = memo(function AgentCardTile({
 function renderAgentCard(
   card: AgentCard,
   role: "coordinator" | "worker" | "solo",
+  liveKeys: ReadonlySet<string>,
+  nowMs: number,
   onOpen: (threadKey: string) => void,
 ) {
   return (
@@ -171,6 +361,10 @@ function renderAgentCard(
       worktreePath={card.worktreePath}
       doing={card.doing}
       activityTick={card.activityTick}
+      activityStartedAt={card.activityStartedAt}
+      waitingForWorkers={card.waitingForWorkers}
+      subscribeLive={liveKeys.has(card.threadKey)}
+      nowMs={nowMs}
       role={role}
       onOpen={onOpen}
     />
@@ -179,13 +373,17 @@ function renderAgentCard(
 
 function SwarmSection({
   group,
+  liveKeys,
+  nowMs,
   onOpen,
 }: {
   readonly group: Extract<AgentGroup, { kind: "swarm" }>;
+  readonly liveKeys: ReadonlySet<string>;
+  readonly nowMs: number;
   readonly onOpen: (threadKey: string) => void;
 }) {
   const gt = useGT();
-  const activeWorkers = group.workers.filter((worker) => worker.mood !== "done").length;
+  const counts = countSwarmActiveMembers(group);
 
   return (
     <section
@@ -199,21 +397,15 @@ function SwarmSection({
             {group.coordinator.title}
           </h2>
         </div>
-        <span className="shrink-0 text-2xs text-muted-foreground">
-          {gt`${plural(
-            { count: group.workers.length },
-            {
-              one: part`${{ active: activeWorkers }}/${{ count: group.workers.length }} worker active`,
-              other: part`${{ active: activeWorkers }}/${{ count: group.workers.length }} workers active`,
-            },
-          )}`}
+        <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+          {gt`${{ active: counts.active }}/${{ total: counts.total }} active`}
         </span>
       </div>
 
-      {renderAgentCard(group.coordinator, "coordinator", onOpen)}
+      {renderAgentCard(group.coordinator, "coordinator", liveKeys, nowMs, onOpen)}
 
-      <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-        {group.workers.map((worker) => renderAgentCard(worker, "worker", onOpen))}
+      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {group.workers.map((worker) => renderAgentCard(worker, "worker", liveKeys, nowMs, onOpen))}
       </div>
     </section>
   );
@@ -227,11 +419,14 @@ export function AgentsDashboard() {
   const projects = useAtomValue(environmentProjects.projectsAtom);
   const pmIndex = usePmIndex();
   const providersByEnvironment = useAtomValue(providersByEnvironmentIgnoringCheckedAtAtom);
+  const nowMinute = useNowMinute();
+  const nowMs = Date.parse(`${nowMinute}:00.000Z`);
 
   const groups = toAgentGroups(shells, projects, pmIndex, {
     providersByEnvironment,
     resolve: m,
   });
+  const liveKeys = selectLiveProjectionKeys(groups);
 
   const openThread = useStableCallback((threadKey: string) => {
     const ref = parseScopedThreadKey(threadKey);
@@ -324,6 +519,8 @@ export function AgentsDashboard() {
                       <SwarmSection
                         key={group.coordinator.threadKey}
                         group={group}
+                        liveKeys={liveKeys}
+                        nowMs={nowMs}
                         onOpen={openThread}
                       />
                     ))}
@@ -337,8 +534,10 @@ export function AgentsDashboard() {
                         <T>Solo agents</T>
                       </h2>
                     ) : null}
-                    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                      {soloGroups.map((group) => renderAgentCard(group.agent, "solo", openThread))}
+                    <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+                      {soloGroups.map((group) =>
+                        renderAgentCard(group.agent, "solo", liveKeys, nowMs, openThread),
+                      )}
                     </div>
                   </section>
                 ) : null}
