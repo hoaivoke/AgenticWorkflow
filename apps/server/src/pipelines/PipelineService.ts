@@ -5,6 +5,8 @@ import {
   type PmAppVerifyTargetKind,
   ProjectId,
   type ServerProvider,
+  type UsageBucket,
+  UsageDay,
 } from "@t3tools/contracts";
 import {
   BUILTIN_TIERS,
@@ -25,11 +27,21 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as UsageService from "../usage/UsageService.ts";
 import { runAppVerifyGate } from "./AppVerifyGate.ts";
 import { runDeterministicGates, type RunGatesResult } from "./PipelineGateRunner.ts";
+import {
+  driverToUsageProvider,
+  estimateRemainingUsd,
+  sumWindowSpentUsd,
+  windowStartMs,
+} from "./UsageDollars.ts";
 
 /** Effort controls go by different ids per provider. */
 const REASONING_IDS = new Set(["effort", "reasoningEffort", "thinkingLevel", "thought_level"]);
+const HOURLY_SLICE_MS = 24 * 60 * 60 * 1000;
+const MAX_DOLLAR_LOOKBACK_MS = 31 * HOURLY_SLICE_MS;
+const USAGE_CACHE_STALE_MS = 60_000;
 
 /** A provider the router may send work to: on, installed, healthy and signed in. */
 const isUsableProvider = (provider: ServerProvider) =>
@@ -54,21 +66,33 @@ const activeUsageWindows = (provider: ServerProvider, nowMs: number) => {
   });
 };
 
-export const toUsageWindows = (provider: ServerProvider, nowMs: number) => {
+export const toUsageWindows = (
+  provider: ServerProvider,
+  nowMs: number,
+  remainingUsdByWindowId?: ReadonlyMap<string, number>,
+) => {
   const active = activeUsageWindows(provider, nowMs);
   if (active.length === 0) return undefined;
-  return active.map((window) => ({
-    id: window.id,
-    label: window.label,
-    remainingPercent: Math.max(0, Math.min(100, 100 - window.usedPercent)),
-    ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
-    ...(window.modelIds !== undefined ? { modelIds: window.modelIds } : {}),
-    ...(window.providerIds !== undefined ? { providerIds: window.providerIds } : {}),
-  }));
+  return active.map((window) => {
+    const remainingUsd = remainingUsdByWindowId?.get(window.id);
+    return {
+      id: window.id,
+      label: window.label,
+      remainingPercent: Math.max(0, Math.min(100, 100 - window.usedPercent)),
+      ...(remainingUsd !== undefined ? { remainingUsd } : {}),
+      ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
+      ...(window.modelIds !== undefined ? { modelIds: window.modelIds } : {}),
+      ...(window.providerIds !== undefined ? { providerIds: window.providerIds } : {}),
+    };
+  });
 };
 
-export const toProviderSnapshot = (provider: ServerProvider, nowMs: number): ProviderSnapshot => {
-  const usageWindows = toUsageWindows(provider, nowMs);
+export const toProviderSnapshot = (
+  provider: ServerProvider,
+  nowMs: number,
+  remainingUsdByWindowId?: ReadonlyMap<string, number>,
+): ProviderSnapshot => {
+  const usageWindows = toUsageWindows(provider, nowMs, remainingUsdByWindowId);
   return {
     instanceId: provider.instanceId,
     driver: provider.driver,
@@ -163,6 +187,7 @@ const make = Effect.gen(function* () {
   const registry = Option.getOrUndefined(
     yield* Effect.serviceOption(ProviderRegistry.ProviderRegistry),
   );
+  const usage = Option.getOrUndefined(yield* Effect.serviceOption(UsageService.UsageService));
   const runner = Option.getOrUndefined(yield* Effect.serviceOption(ProcessRunner.ProcessRunner));
   const platform = Option.getOrElse(yield* Effect.serviceOption(HostProcess.Platform), () =>
     HostProcess.Platform.defaultValue(),
@@ -186,13 +211,105 @@ const make = Effect.gen(function* () {
     return Option.match(project, { onNone: () => null, onSome: (value) => value.workspaceRoot });
   });
 
+  const estimateProviderDollars = Effect.fn("PipelineService.estimateProviderDollars")(function* (
+    list: ReadonlyArray<ServerProvider>,
+    nowMs: number,
+  ) {
+    const result = new Map<string, Map<string, number>>();
+    if (usage === undefined) return result;
+    // Usage buckets carry no account id, so only estimate when one enabled instance of a driver exists.
+    const enabledCountByDriver = new Map<string, number>();
+    for (const provider of list) {
+      if (!isUsableProvider(provider)) continue;
+      enabledCountByDriver.set(
+        provider.driver,
+        (enabledCountByDriver.get(provider.driver) ?? 0) + 1,
+      );
+    }
+
+    const eligible: Array<{
+      readonly provider: ServerProvider;
+      readonly window: ReturnType<typeof activeUsageWindows>[number];
+      readonly usageKind: NonNullable<ReturnType<typeof driverToUsageProvider>>;
+      readonly startMs: number;
+    }> = [];
+    for (const provider of list) {
+      if (!isUsableProvider(provider)) continue;
+      if (enabledCountByDriver.get(provider.driver) !== 1) continue;
+      const usageKind = driverToUsageProvider(provider.driver);
+      if (usageKind === undefined) continue;
+      for (const window of activeUsageWindows(provider, nowMs)) {
+        if (window.usedPercent < 5 || window.usedPercent >= 100) continue;
+        const startMs = windowStartMs(window);
+        if (startMs === undefined || startMs >= nowMs || nowMs - startMs > MAX_DOLLAR_LOOKBACK_MS) {
+          continue;
+        }
+        eligible.push({ provider, window, usageKind, startMs });
+      }
+    }
+    if (eligible.length === 0) return result;
+
+    const earliestStartMs = eligible.reduce((min, item) => Math.min(min, item.startMs), nowMs);
+    const slices: Array<{ readonly startMs: number; readonly endMs: number }> = [];
+    for (let cursor = earliestStartMs; cursor < nowMs; cursor += HOURLY_SLICE_MS) {
+      slices.push({ startMs: cursor, endMs: Math.min(cursor + HOURLY_SLICE_MS, nowMs) });
+    }
+    const summaries = yield* Effect.forEach(
+      slices,
+      ({ startMs, endMs }) => {
+        const sinceDate = DateTime.makeUnsafe(startMs);
+        const untilDate = DateTime.makeUnsafe(endMs);
+        return usage
+          .readSummary({
+            sinceDay: UsageDay.make(DateTime.formatIsoDateUtc(sinceDate)),
+            untilDay: UsageDay.make(DateTime.formatIsoDateUtc(untilDate)),
+            timeZone: "UTC",
+            resolution: "hour",
+            sinceTime: DateTime.formatIso(sinceDate),
+            untilTime: DateTime.formatIso(untilDate),
+            maxStaleMs: USAGE_CACHE_STALE_MS,
+          })
+          .pipe(Effect.orElseSucceed(() => null));
+      },
+      { concurrency: 4 },
+    );
+    const buckets: Array<UsageBucket> = [];
+    for (const summary of summaries) {
+      if (summary !== null) buckets.push(...summary.buckets);
+    }
+    if (buckets.length === 0) return result;
+
+    for (const item of eligible) {
+      const spentUsd = sumWindowSpentUsd(buckets, {
+        provider: item.usageKind,
+        sinceMs: item.startMs,
+        scope: usageWindowScope(item.window),
+      });
+      const remainingUsd = estimateRemainingUsd({
+        usedPercent: item.window.usedPercent,
+        spentUsd,
+      });
+      if (remainingUsd === undefined) continue;
+      let perWindow = result.get(item.provider.instanceId);
+      if (perWindow === undefined) {
+        perWindow = new Map<string, number>();
+        result.set(item.provider.instanceId, perWindow);
+      }
+      perWindow.set(item.window.id, remainingUsd);
+    }
+    return result;
+  });
+
   const providers =
     registry === undefined
       ? Effect.succeed([] as ReadonlyArray<ProviderSnapshot>)
       : Effect.gen(function* () {
           const [list, now] = yield* Effect.all([registry.getProviders, DateTime.now]);
           const nowMs = DateTime.toEpochMillis(now);
-          return list.map((provider) => toProviderSnapshot(provider, nowMs));
+          const dollarsByInstance = yield* estimateProviderDollars(list, nowMs);
+          return list.map((provider) =>
+            toProviderSnapshot(provider, nowMs, dollarsByInstance.get(provider.instanceId)),
+          );
         });
 
   const limitedProviders: PipelineServiceShape["limitedProviders"] =
