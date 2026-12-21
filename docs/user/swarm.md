@@ -2,7 +2,9 @@
 
 A Swarm coordinator runs [pstack](https://github.com/backnotprop/pstack)'s poteto-mode: it restates
 your goal, picks one of pstack's playbooks (bug fix, feature, refactoring, investigation and the
-rest), keeps a todo list, starts a fresh worker for each task, reviews each worker's diff itself and
+rest), keeps a todo list, sends follow-ups, fix rounds and re-checks back to the worker that already
+holds the context (starting a fresh worker only for a new task, when a worker is near its context
+limit, when independence is needed, or when it is stuck), reviews each worker's diff itself and
 verifies the result before it reports. Agent Space ships a pinned copy of pstack and writes it under
 the server's state folder (`~/.t3-pm/userdata/pstack/<commit>/`) on start, so every provider reads the
 same files.
@@ -46,8 +48,15 @@ Parallel writers get their own worktrees, or serialize on one worker with `works
 
 ## How a model is picked
 
-`add` with a `tier` routes the worker to the account with the most usage left in that tier. Without
-`tier` or `modelSelection`, the worker runs on the coordinator's model.
+Each swarm picks a primary provider when it starts work: the signed-in account with the most
+estimated dollars of usage left (falling back to remaining percent when dollar estimates are not
+available for every account). If that primary becomes disabled, limited, or exhausted, the swarm
+picks a new primary and persists it.
+
+`add` with a `tier` routes the worker to the swarm's primary provider (falling back to the full pool
+if the primary has no eligible model). Pass `crossCheck: true` to route to a different model family
+than the primary provider, for reviews, second opinions, and judges. Without `tier` or
+`modelSelection`, the worker runs on the coordinator's model.
 
 | Tier       | Used for                                     | Models tried                                                  |
 | ---------- | -------------------------------------------- | ------------------------------------------------------------- |
@@ -62,7 +71,8 @@ Parallel writers get their own worktrees, or serialize on one worker with `works
 - When a worker hits a usage limit, it moves to another model in its tier and resumes from its saved
   progress. A limit on one model group, such as Claude models on Antigravity, leaves the account's
   other models available. If nothing can take over, the coordinator gets a stop notice.
-- Review panels and second opinions pin one model per seat with `modelSelection`, one vendor each.
+- Reviews, second opinions, and judges use `crossCheck: true` (or pin one model per seat with
+  `modelSelection` for a multi-vendor panel).
 
 `delegate_task` subagents use the same tiers when no target is given: research runs on `small`,
 design on `frontier`, and everything else on `mid`. A review prefers another model family.
