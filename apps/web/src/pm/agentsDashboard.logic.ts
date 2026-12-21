@@ -1,16 +1,36 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import {
+  deriveLatestContextWindowSnapshot,
+  keptProviderTurns,
+  latestProviderTurnTokenUsage,
+} from "@t3tools/client-runtime/state/context-window";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
+  ThreadStructure,
+  ThreadStructureTurnItem,
 } from "@t3tools/client-runtime/state/models";
+import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
+import {
+  toolItemForDisplay,
+  workEntryFileLabel,
+  type WorkLogPresentationEntry,
+  type WorkLogToolLifecycleStatus,
+} from "@t3tools/client-runtime/work-log/presentation";
+import { workEntryRowLabel } from "@t3tools/client-runtime/work-log/thread-feed";
+import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import type {
   EnvironmentId,
   OrchestrationV2PendingRuntimeRequestSummary,
+  OrchestrationV2TurnItem,
+  OrchestrationV2TurnItemStatus,
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { PmIndex } from "@t3tools/pm/client";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { collectToolFilePaths } from "@t3tools/shared/toolActivity";
+import { dynamicToolTitle, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
@@ -30,6 +50,9 @@ export interface AgentCard {
   worktreePath: string | null;
   doing: string;
   activityTick: number;
+  updatedAt: string;
+  activityStartedAt: string | null;
+  waitingForWorkers?: ReadonlyArray<string>;
 }
 
 export type AgentGroup =
@@ -41,10 +64,33 @@ export interface ProviderDriverRef {
   readonly driver: ProviderDriverKind;
 }
 
-export interface AgentGroupsOptions {
+interface AgentGroupsOptions {
   readonly providersByEnvironment?: ReadonlyMap<EnvironmentId, ReadonlyArray<ProviderDriverRef>>;
   readonly resolve?: MessageResolver;
 }
+
+type AgentStepKind = "command" | "alert" | "thinking" | "waiting" | "tool" | "failed";
+
+export interface AgentStep {
+  readonly text: string;
+  readonly kind: AgentStepKind;
+  readonly key: string;
+}
+
+export interface AgentTokenStats {
+  readonly usedTokens: number;
+  readonly maxTokens: number | null;
+  readonly usedPercentage: number | null;
+  readonly outputTokens: number | null;
+}
+
+interface AgentLiveSummary {
+  readonly step: AgentStep | null;
+  readonly tokens: AgentTokenStats | null;
+  readonly stepCount: number;
+}
+
+const MAX_LIVE_AGENT_PROJECTIONS = 12;
 
 const SWARM_WORKER_TITLE_RE = /^Swarm:\s*@([a-z0-9][a-z0-9_-]*)$/i;
 const MAX_DOING_CHARS = 240;
@@ -65,11 +111,16 @@ const LABEL_WAITING_FOR_INPUT = msg("Waiting for input");
 const LABEL_PREPARING = msg("Preparing workspace");
 const LABEL_STARTING = msg("Starting run");
 const LABEL_WORKING = msg("Working");
+const LABEL_THINKING = msg("Thinking…");
 const LABEL_QUEUED = msg("Queued");
 const LABEL_WAITING = msg("Waiting");
 const LABEL_WAITING_ON_WORKERS = msg("Waiting for swarm workers");
 const LABEL_FAILED = msg("Run failed");
 const LABEL_DONE = msg("Done");
+const LABEL_RUNNING_SUBAGENT = msg("Running subagent");
+const LABEL_CREATED_THREAD = msg("Created thread");
+
+const waitingForWorkersMsg = (workers: string) => msg`Waiting for ${{ workers }}`;
 
 function collapseToSingleLine(text: string): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
@@ -103,6 +154,43 @@ function isActiveStatus(status: string): boolean {
     status === "queued" ||
     status === "waiting"
   );
+}
+
+export function isAgentMoodActive(mood: AgentMood): boolean {
+  return mood === "working" || mood === "waiting" || mood === "needsInput";
+}
+
+export function countSwarmActiveMembers(group: Extract<AgentGroup, { kind: "swarm" }>): {
+  readonly active: number;
+  readonly total: number;
+} {
+  let active = isAgentMoodActive(group.coordinator.mood) ? 1 : 0;
+  for (const worker of group.workers) {
+    if (isAgentMoodActive(worker.mood)) active += 1;
+  }
+  return { active, total: 1 + group.workers.length };
+}
+
+export function selectLiveProjectionKeys(
+  groups: ReadonlyArray<AgentGroup>,
+  limit = MAX_LIVE_AGENT_PROJECTIONS,
+): ReadonlySet<string> {
+  const activeCards: Array<AgentCard> = [];
+  for (const group of groups) {
+    if (group.kind === "swarm") {
+      if (isAgentMoodActive(group.coordinator.mood)) activeCards.push(group.coordinator);
+      for (const worker of group.workers) {
+        if (isAgentMoodActive(worker.mood)) activeCards.push(worker);
+      }
+    } else if (isAgentMoodActive(group.agent.mood)) {
+      activeCards.push(group.agent);
+    }
+  }
+  activeCards.sort((left, right) => {
+    if (left.updatedAt === right.updatedAt) return left.threadKey.localeCompare(right.threadKey);
+    return right.updatedAt.localeCompare(left.updatedAt);
+  });
+  return new Set(activeCards.slice(0, Math.max(0, limit)).map((card) => card.threadKey));
 }
 
 function isAgentShellActive(shell: EnvironmentThreadShell): boolean {
@@ -163,8 +251,23 @@ export function formatWorktreeFolderName(worktreePath: string | null): string | 
   return leaf && leaf.length > 0 ? leaf : null;
 }
 
-function resolveText(resolve: MessageResolver, message: string): string {
-  return resolve(message) ?? message;
+export function formatAgentElapsed(startedAt: string | null, nowMs: number): string | null {
+  if (!startedAt) return null;
+  const startedMs = Date.parse(startedAt);
+  if (!Number.isFinite(startedMs) || !Number.isFinite(nowMs)) return null;
+  const elapsedMs = Math.max(0, nowMs - startedMs);
+  const totalMinutes = Math.floor(elapsedMs / 60_000);
+  if (totalMinutes < 1) return "<1m";
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+function resolveText(resolve: MessageResolver, message: Parameters<MessageResolver>[0]): string {
+  const resolved = resolve(message);
+  if (typeof resolved === "string") return resolved;
+  return typeof message === "string" ? message : "";
 }
 
 function resolveDoing(
@@ -238,7 +341,11 @@ function toAgentCard(
   projectLookup: ReadonlyMap<string, EnvironmentProject>,
   driverLookup: ReadonlyMap<string, ProviderDriverKind>,
   resolve: MessageResolver,
-  options: { readonly isSwarmWorker: boolean; readonly waitingOnWorkers: boolean },
+  options: {
+    readonly isSwarmWorker: boolean;
+    readonly waitingOnWorkers: boolean;
+    readonly waitingForWorkers?: ReadonlyArray<string>;
+  },
 ): AgentCard {
   const threadKey = scopedThreadKey({ environmentId: shell.environmentId, threadId: shell.id });
   const driver =
@@ -248,6 +355,10 @@ function toAgentCard(
   const mood = deriveAgentMood(shell, { waitingOnWorkers: options.waitingOnWorkers });
   const project = projectLookup.get(`${shell.environmentId}:${shell.projectId}`);
   const memberName = options.isSwarmWorker ? extractSwarmMemberName(shell.title) : undefined;
+  const waitingForWorkers =
+    options.waitingForWorkers && options.waitingForWorkers.length > 0
+      ? options.waitingForWorkers
+      : undefined;
   return {
     threadKey,
     title: shell.title,
@@ -260,6 +371,9 @@ function toAgentCard(
     worktreePath: shell.worktreePath,
     doing: resolveDoing(shell, mood, resolve, options.waitingOnWorkers),
     activityTick: shell.itemCount,
+    updatedAt: shell.updatedAt,
+    activityStartedAt: shell.runtime?.activityStartedAt ?? null,
+    ...(waitingForWorkers !== undefined ? { waitingForWorkers } : {}),
   };
 }
 
@@ -325,17 +439,22 @@ export function toAgentGroups(
       );
     }
 
-    const waitingOnWorkers = !coordinatorActive && anyWorkerActive;
-    const coordinatorCard = toAgentCard(coordinatorShell, projectLookup, driverLookup, resolve, {
-      isSwarmWorker: false,
-      waitingOnWorkers,
-    });
     const workerCards = workerShells.map((workerShell) =>
       toAgentCard(workerShell, projectLookup, driverLookup, resolve, {
         isSwarmWorker: true,
         waitingOnWorkers: false,
       }),
     );
+    const activeWorkerLabels = workerCards
+      .filter((worker) => isAgentMoodActive(worker.mood))
+      .map((worker) => (worker.memberName ? `@${worker.memberName}` : worker.title));
+
+    const waitingOnWorkers = !coordinatorActive && anyWorkerActive;
+    const coordinatorCard = toAgentCard(coordinatorShell, projectLookup, driverLookup, resolve, {
+      isSwarmWorker: false,
+      waitingOnWorkers,
+      ...(activeWorkerLabels.length > 0 ? { waitingForWorkers: activeWorkerLabels } : {}),
+    });
 
     swarmEntries.push({
       coordinatorShell,
@@ -372,4 +491,342 @@ export function toAgentGroups(
   });
 
   return [...swarmEntries.map((entry) => entry.group), ...soloGroups];
+}
+
+type ToolTurnItem = Extract<
+  ThreadStructureTurnItem,
+  {
+    readonly type:
+      | "command_execution"
+      | "file_change"
+      | "file_search"
+      | "web_search"
+      | "dynamic_tool"
+      | "subagent"
+      | "thread_created";
+  }
+>;
+
+function isToolTurnItem(item: ThreadStructureTurnItem): item is ToolTurnItem {
+  switch (item.type) {
+    case "command_execution":
+    case "file_change":
+    case "file_search":
+    case "web_search":
+    case "dynamic_tool":
+    case "subagent":
+    case "thread_created":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function isTurnItemInProgress(status: OrchestrationV2TurnItemStatus): boolean {
+  return status === "running" || status === "pending" || status === "waiting";
+}
+
+function toToolLifecycleStatus(status: OrchestrationV2TurnItemStatus): WorkLogToolLifecycleStatus {
+  switch (status) {
+    case "pending":
+    case "running":
+    case "waiting":
+      return "inProgress";
+    case "completed":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "cancelled":
+    case "interrupted":
+      return "stopped";
+    case "idle":
+      return "idle";
+  }
+}
+
+function shortFileLabel(filePath: string): string {
+  const trimmed = filePath.replace(/[\\/]+$/, "").trim();
+  if (!trimmed) return filePath;
+  const segments = trimmed.split(/[\\/]/).filter(Boolean);
+  if (segments.length <= 2) return trimmed;
+  return segments.slice(-2).join("/");
+}
+
+function activeRunTurnItems(
+  structure: ThreadStructure | null | undefined,
+): ReadonlyArray<ThreadStructureTurnItem> {
+  if (!structure || structure.turnItems.length === 0) return [];
+  const activeRun =
+    structure.runs.findLast((run) => isActiveStatus(run.status)) ?? structure.runs.at(-1);
+  if (!activeRun) return [];
+  return structure.turnItems.filter((item) => item.runId === activeRun.id);
+}
+
+function toLightweightWorkEntry(
+  item: ToolTurnItem,
+  resolve: MessageResolver,
+): WorkLogPresentationEntry {
+  const lifecycle = toToolLifecycleStatus(item.status);
+  const displayItem = toolItemForDisplay(item as OrchestrationV2TurnItem);
+  const presentation = extractToolActivityPresentation(item);
+  const base = {
+    id: item.id,
+    createdAt: "",
+    tone: lifecycle === "failed" ? ("error" as const) : ("tool" as const),
+    itemType: item.type,
+    toolLifecycleStatus: lifecycle,
+    structuredPayload: displayItem,
+    ...(presentation.viewedImagePath ? { viewedImagePath: presentation.viewedImagePath } : {}),
+    ...(presentation.toolSurface ? { toolSurface: presentation.toolSurface } : {}),
+    ...(presentation.toolIcon ? { toolIcon: presentation.toolIcon } : {}),
+    ...(presentation.toolSource ? { toolSource: presentation.toolSource } : {}),
+  };
+
+  switch (item.type) {
+    case "command_execution":
+      return {
+        ...base,
+        label: item.title ?? "",
+        command: item.input,
+        rawCommand: item.input,
+        ...(item.title ? { toolTitle: item.title } : {}),
+      };
+    case "file_change": {
+      const files =
+        item.changes && item.changes.length > 0
+          ? item.changes.map((change) => shortFileLabel(change.path))
+          : [shortFileLabel(item.fileName)];
+      return {
+        ...base,
+        label: item.title ?? files[0] ?? item.fileName,
+        changedFiles: files,
+        ...(item.title ? { toolTitle: item.title } : {}),
+      };
+    }
+    case "file_search": {
+      const searchLabel =
+        item.title?.trim() ||
+        formatSearchToolLabel(item.pattern ? { globPattern: item.pattern } : undefined, resolve) ||
+        resolveText(resolve, LABEL_WORKING);
+      return {
+        ...base,
+        label: searchLabel,
+        toolData: item.pattern ? { pattern: item.pattern } : undefined,
+        ...(item.title ? { toolTitle: item.title } : {}),
+      };
+    }
+    case "web_search": {
+      const query = item.patterns?.[0];
+      const searchLabel =
+        item.title?.trim() ||
+        formatSearchToolLabel(query ? { query } : undefined, resolve) ||
+        resolveText(resolve, LABEL_WORKING);
+      return {
+        ...base,
+        label: searchLabel,
+        toolData: query ? { query } : undefined,
+        ...(item.title ? { toolTitle: item.title } : {}),
+      };
+    }
+    case "dynamic_tool": {
+      const toolData = {
+        ...(item.toolName ? { toolName: item.toolName } : {}),
+        input: item.input,
+        ...(item.output !== undefined ? { output: item.output } : {}),
+      };
+      const changedFiles = collectToolFilePaths(item.input);
+      const label =
+        dynamicToolTitle(item.toolName, item.input, item.title, resolve) ??
+        item.title?.trim() ??
+        item.toolName ??
+        resolveText(resolve, LABEL_WORKING);
+      return {
+        ...base,
+        label,
+        toolData,
+        ...(item.title ? { toolTitle: item.title } : {}),
+        ...(changedFiles.length > 0 ? { changedFiles: changedFiles.map(shortFileLabel) } : {}),
+      };
+    }
+    case "subagent":
+      return {
+        ...base,
+        label: item.title?.trim() || resolveText(resolve, LABEL_RUNNING_SUBAGENT),
+      };
+    case "thread_created":
+      return {
+        ...base,
+        label: item.title?.trim() || resolveText(resolve, LABEL_CREATED_THREAD),
+      };
+  }
+}
+
+function formatToolStep(item: ToolTurnItem, resolve: MessageResolver): AgentStep {
+  if (item.type === "command_execution") {
+    const command = collapseToSingleLine(commandDisplayText(item.input));
+    if (command.length > 0) {
+      return {
+        text: `$ ${command}`,
+        kind: "command",
+        key: `${item.id}:${item.status}:${command}`,
+      };
+    }
+  }
+
+  const entry = toLightweightWorkEntry(item, resolve);
+  if (item.type === "file_change") {
+    const label =
+      workEntryFileLabel(entry, resolve, shortFileLabel(item.fileName)) ??
+      workEntryRowLabel(entry, false, resolve);
+    const cleaned = collapseToSingleLine(label);
+    return {
+      text: cleaned || resolveText(resolve, LABEL_WORKING),
+      kind: "tool",
+      key: `${item.id}:${item.status}:${cleaned}`,
+    };
+  }
+
+  const label = collapseToSingleLine(workEntryRowLabel(entry, false, resolve));
+  return {
+    text: label || resolveText(resolve, LABEL_WORKING),
+    kind: "tool",
+    key: `${item.id}:${item.status}:${label}`,
+  };
+}
+
+function pendingRequestPromptFromStructure(
+  structure: ThreadStructure | null | undefined,
+): string | null {
+  if (!structure) return null;
+  const pending = structure.runtimeRequests.findLast((request) => request.status === "pending");
+  if (!pending) return null;
+  for (let index = structure.turnItems.length - 1; index >= 0; index -= 1) {
+    const item = structure.turnItems[index]!;
+    if (item.type === "approval_request" && item.requestId === pending.id) {
+      const prompt = item.prompt?.trim() || item.reason?.trim() || item.title?.trim();
+      if (prompt) return collapseToSingleLine(prompt);
+    }
+    if (item.type === "user_input_request" && item.requestId === pending.id) {
+      const firstQuestion = item.questions[0];
+      const prompt = firstQuestion?.question?.trim() || firstQuestion?.header?.trim();
+      if (prompt) return collapseToSingleLine(prompt);
+    }
+  }
+  return null;
+}
+
+function deriveAgentStep(
+  card: Pick<AgentCard, "mood" | "doing" | "waitingForWorkers">,
+  structure: ThreadStructure | null | undefined,
+  resolve: MessageResolver = mSource,
+): AgentStep | null {
+  const hasLivePendingRequest =
+    structure?.runtimeRequests.some((request) => request.status === "pending") === true;
+  if (card.mood === "needsInput" || hasLivePendingRequest) {
+    const detail = pendingRequestPromptFromStructure(structure) ?? card.doing;
+    const text = detail || resolveText(resolve, LABEL_WAITING_FOR_INPUT);
+    return { text, kind: "alert", key: `alert:${text}` };
+  }
+
+  if (card.mood === "done") return null;
+
+  if (card.mood === "failed") {
+    const text = card.doing || resolveText(resolve, LABEL_FAILED);
+    return { text, kind: "failed", key: `failed:${text}` };
+  }
+
+  if (card.mood === "waiting" && card.waitingForWorkers && card.waitingForWorkers.length > 0) {
+    const workers = card.waitingForWorkers.join(", ");
+    const text = resolveText(resolve, waitingForWorkersMsg(workers));
+    return { text, kind: "waiting", key: `waiting-workers:${workers}` };
+  }
+
+  const runItems = activeRunTurnItems(structure);
+  let latestInProgressTool: ToolTurnItem | null = null;
+  let latestTool: ToolTurnItem | null = null;
+  for (let index = runItems.length - 1; index >= 0; index -= 1) {
+    const item = runItems[index]!;
+    if (!isToolTurnItem(item)) continue;
+    latestTool ??= item;
+    if (isTurnItemInProgress(item.status)) {
+      latestInProgressTool = item;
+      break;
+    }
+  }
+
+  if (latestInProgressTool) {
+    return formatToolStep(latestInProgressTool, resolve);
+  }
+
+  const latestNonUserItem = runItems.findLast((item) => item.type !== "user_message");
+  if (latestNonUserItem?.type === "reasoning" && latestNonUserItem.streaming) {
+    return {
+      text: resolveText(resolve, LABEL_THINKING),
+      kind: "thinking",
+      key: `thinking:${latestNonUserItem.id}`,
+    };
+  }
+
+  if (latestTool) {
+    return formatToolStep(latestTool, resolve);
+  }
+
+  if (card.mood === "waiting") {
+    const text = card.doing || resolveText(resolve, LABEL_WAITING);
+    return { text, kind: "waiting", key: `waiting:${text}` };
+  }
+
+  return {
+    text: resolveText(resolve, LABEL_THINKING),
+    kind: "thinking",
+    key: "thinking",
+  };
+}
+
+function deriveAgentRunStepCount(structure: ThreadStructure | null | undefined): number {
+  const runItems = activeRunTurnItems(structure);
+  let count = 0;
+  for (const item of runItems) {
+    if (isToolTurnItem(item)) count += 1;
+  }
+  return count;
+}
+
+function deriveAgentTokenStats(
+  structure: ThreadStructure | null | undefined,
+): AgentTokenStats | null {
+  if (!structure) return null;
+  const activeProviderThread = structure.providerThreads.find(
+    (thread) => thread.id === structure.thread.activeProviderThreadId,
+  );
+  const liveUsage = latestProviderTurnTokenUsage(
+    keptProviderTurns(structure),
+    structure,
+    activeProviderThread,
+  );
+  const snapshot = deriveLatestContextWindowSnapshot(
+    structure.visibleTurnItems,
+    liveUsage,
+    activeProviderThread,
+  );
+  if (!snapshot) return null;
+  const outputTokens = snapshot.outputTokens ?? snapshot.lastOutputTokens ?? null;
+  return {
+    usedTokens: snapshot.usedTokens,
+    maxTokens: snapshot.maxTokens ?? null,
+    usedPercentage: snapshot.usedPercentage === null ? null : Math.round(snapshot.usedPercentage),
+    outputTokens: outputTokens !== null && outputTokens > 0 ? outputTokens : null,
+  };
+}
+
+export function deriveAgentLiveSummary(
+  card: Pick<AgentCard, "mood" | "doing" | "waitingForWorkers">,
+  structure: ThreadStructure | null | undefined,
+  resolve: MessageResolver = mSource,
+): AgentLiveSummary {
+  return {
+    step: deriveAgentStep(card, structure, resolve),
+    tokens: deriveAgentTokenStats(structure),
+    stepCount: deriveAgentRunStepCount(structure),
+  };
 }

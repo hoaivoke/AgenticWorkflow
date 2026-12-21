@@ -3,24 +3,34 @@ import {
   presentThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
+  type ThreadStructure,
+  type ThreadStructureTurnItem,
 } from "@t3tools/client-runtime/state/models";
 import {
   EnvironmentId,
   MessageId,
+  NodeId,
   type OrchestrationV2ThreadShell,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
+  ProviderTurnId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { EMPTY_PM_INDEX, type PmIndex } from "@t3tools/pm/client";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  countSwarmActiveMembers,
+  deriveAgentLiveSummary,
+  formatAgentElapsed,
   formatWorktreeFolderName,
+  selectLiveProjectionKeys,
   toAgentGroups,
   type ProviderDriverRef,
 } from "./agentsDashboard.logic";
@@ -428,5 +438,244 @@ describe("toAgentGroups", () => {
       expect(solo.agent.title).toBe("Solo refactor");
       expect(solo.agent.mood).toBe("working");
     }
+  });
+
+  it("counts the coordinator alongside workers in the swarm header", () => {
+    const coord = makeShell({
+      id: "coord-working",
+      title: "Release coordinator",
+      status: "running",
+    });
+    const doneWorker1 = makeShell({
+      id: "w-done-1",
+      title: "Swarm: @alpha",
+      status: "completed",
+    });
+    const doneWorker2 = makeShell({
+      id: "w-done-2",
+      title: "Swarm: @beta",
+      status: "completed",
+    });
+
+    const coordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coord.id });
+    const pmIndex: PmIndex = {
+      swarmWorkersByCoordinator: new Map([[coordKey, [doneWorker1.id, doneWorker2.id]]]),
+      swarmWorkerKeys: [doneWorker1, doneWorker2].map((shell) =>
+        scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id }),
+      ),
+    };
+
+    const groups = toAgentGroups([coord, doneWorker1, doneWorker2], PROJECTS, pmIndex);
+    expect(groups).toHaveLength(1);
+    const swarm = groups[0]!;
+    expect(swarm.kind).toBe("swarm");
+    if (swarm.kind !== "swarm") return;
+
+    expect(countSwarmActiveMembers(swarm)).toEqual({ active: 1, total: 3 });
+  });
+
+  it("caps live projections to newest active cards and excludes done or failed", () => {
+    const activeShells = Array.from({ length: 14 }, (_, index) =>
+      makeShell({
+        id: `live-${String(index).padStart(2, "0")}`,
+        status: "running",
+        createdAtIso: `2026-04-01T12:${String(index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const groups = toAgentGroups(activeShells, PROJECTS, EMPTY_PM_INDEX);
+    const liveKeys = selectLiveProjectionKeys(groups, 12);
+
+    expect(liveKeys.size).toBe(12);
+    expect(
+      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-13") })),
+    ).toBe(true);
+    expect(
+      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-00") })),
+    ).toBe(false);
+  });
+});
+
+function makeStructure(input: {
+  readonly runId?: string;
+  readonly turnItems?: ReadonlyArray<ThreadStructureTurnItem>;
+  readonly runtimeRequests?: ThreadStructure["runtimeRequests"];
+  readonly providerTurns?: ThreadStructure["providerTurns"];
+}): ThreadStructure {
+  const runId = RunId.make(input.runId ?? "run-live");
+  const providerThreadId = ProviderThreadId.make("pt-1");
+  return {
+    thread: {
+      id: ThreadId.make("t-1"),
+      projectId: PROJECT_ID,
+      title: "Agent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: "main",
+      worktreePath: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("t-1"),
+      },
+      forkedFrom: null,
+      activeProviderThreadId: providerThreadId,
+      createdAt: NOW,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+      createdBy: "user",
+      creationSource: "web",
+    },
+    runs: [
+      {
+        id: runId,
+        status: "running",
+        requestedAt: NOW,
+        startedAt: NOW,
+        completedAt: null,
+      },
+    ],
+    attempts: [],
+    providerThreads: [
+      {
+        id: providerThreadId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        contextUsage: null,
+        updatedAt: NOW,
+      },
+    ],
+    providerTurns: input.providerTurns ?? [],
+    turnItems: input.turnItems ?? [],
+    visibleTurnItems: (input.turnItems ?? []).map((item) => ({
+      item,
+      visibility: "visible" as const,
+      sourceThreadId: ThreadId.make("t-1"),
+    })),
+    runtimeRequests: input.runtimeRequests ?? [],
+    contextTransfers: [],
+  } as unknown as ThreadStructure;
+}
+
+describe("deriveAgentLiveSummary", () => {
+  it("formats command items in monospace, pending requests as alerts, and provider turn token stats", () => {
+    const runId = RunId.make("run-live");
+    const commandItem: ThreadStructureTurnItem = {
+      id: TurnItemId.make("item-cmd"),
+      runId,
+      runAttemptId: null,
+      providerThreadId: ProviderThreadId.make("pt-1"),
+      providerTurnId: ProviderTurnId.make("turn-1"),
+      ordinal: 1,
+      type: "command_execution",
+      status: "running",
+      title: "Run command",
+      input: '/bin/zsh -lc "vp run check:changed -- origin/pm"',
+      startedAt: NOW,
+      completedAt: null,
+      updatedAt: NOW,
+    } as unknown as ThreadStructureTurnItem;
+
+    const structure = makeStructure({
+      runId: "run-live",
+      turnItems: [commandItem],
+      providerTurns: [
+        {
+          id: ProviderTurnId.make("turn-1"),
+          providerThreadId: ProviderThreadId.make("pt-1"),
+          runAttemptId: null,
+          status: "running",
+          tokenUsage: {
+            usedTokens: 45_200,
+            maxTokens: 200_000,
+            outputTokens: 3_400,
+            updatedAt: "2026-04-01T12:04:00.000Z",
+          },
+        } as unknown as ThreadStructure["providerTurns"][number],
+      ],
+    });
+
+    const runningSummary = deriveAgentLiveSummary({ mood: "working", doing: "Working" }, structure);
+    expect(runningSummary.step).toMatchObject({
+      kind: "command",
+      text: "$ vp run check:changed -- origin/pm",
+    });
+    expect(runningSummary.stepCount).toBe(1);
+    expect(runningSummary.tokens).toEqual({
+      usedTokens: 45_200,
+      maxTokens: 200_000,
+      usedPercentage: 23,
+      outputTokens: 3_400,
+    });
+
+    const pendingReqId = RuntimeRequestId.make("req-approval");
+    const alertSummary = deriveAgentLiveSummary(
+      { mood: "needsInput", doing: "Needs approval to run a command" },
+      makeStructure({
+        runId: "run-live",
+        turnItems: [
+          commandItem,
+          {
+            id: TurnItemId.make("item-req"),
+            runId,
+            runAttemptId: null,
+            providerThreadId: ProviderThreadId.make("pt-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            ordinal: 2,
+            type: "approval_request",
+            status: "waiting",
+            requestId: pendingReqId,
+            requestKind: "command",
+            prompt: "Approve running rm -rf dist?",
+            startedAt: NOW,
+            completedAt: null,
+            updatedAt: NOW,
+          } as unknown as ThreadStructureTurnItem,
+        ],
+        runtimeRequests: [
+          {
+            id: pendingReqId,
+            nodeId: NodeId.make("node-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: NOW,
+            resolvedAt: null,
+          },
+        ],
+      }),
+    );
+    expect(alertSummary.step).toMatchObject({
+      kind: "alert",
+      text: "Approve running rm -rf dist?",
+    });
+
+    const waitingCoordSummary = deriveAgentLiveSummary(
+      {
+        mood: "waiting",
+        doing: "Waiting for swarm workers",
+        waitingForWorkers: ["@dashboard", "@tests"],
+      },
+      null,
+    );
+    expect(waitingCoordSummary.step).toMatchObject({
+      kind: "waiting",
+      text: "Waiting for @dashboard, @tests",
+    });
+
+    expect(
+      formatAgentElapsed("2026-04-01T12:00:00.000Z", Date.parse("2026-04-01T12:04:00.000Z")),
+    ).toBe("4m");
+    expect(
+      formatAgentElapsed("2026-04-01T12:00:00.000Z", Date.parse("2026-04-01T12:00:20.000Z")),
+    ).toBe("<1m");
   });
 });
