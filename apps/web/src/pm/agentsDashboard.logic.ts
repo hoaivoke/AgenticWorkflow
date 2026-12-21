@@ -38,7 +38,7 @@ import type { MessageResolver } from "../i18n/messages";
 export type AgentMood = "working" | "waiting" | "needsInput" | "done" | "failed";
 export type ProviderSkin = "claude" | "codex" | "antigravity" | "other";
 
-export interface AgentCard {
+interface AgentCard {
   threadKey: string;
   title: string;
   memberName?: string;
@@ -59,7 +59,7 @@ export type AgentGroup =
   | { kind: "swarm"; coordinator: AgentCard; workers: AgentCard[] }
   | { kind: "solo"; agent: AgentCard };
 
-export interface ProviderDriverRef {
+interface ProviderDriverRef {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
 }
@@ -92,6 +92,36 @@ interface AgentLiveSummary {
   readonly stepCount: number;
 }
 
+type AgentPresence = "entering" | "seated" | "leaving" | "away";
+type LeavingStage = "finishing" | "walking";
+
+export interface RoomOccupant {
+  readonly card: AgentCard;
+  readonly role: "coordinator" | "worker" | "solo";
+  /** -1 for the coordinator table; 0+ for a desk seat in the grid. */
+  readonly seatIndex: number;
+  readonly presence: AgentPresence;
+  readonly leavingStage?: LeavingStage;
+  readonly staggerIndex: number;
+}
+
+export interface OfficeRoomState {
+  readonly roomId: string;
+  readonly kind: "swarm" | "solo";
+  readonly title: string;
+  readonly coordinator: RoomOccupant | null;
+  readonly seats: ReadonlyArray<RoomOccupant | null>;
+  readonly finished: ReadonlyArray<AgentCard>;
+  readonly vanishing: boolean;
+}
+
+export interface OfficeRoomsState {
+  readonly pageOpenedAtMs: number;
+  readonly rooms: ReadonlyArray<OfficeRoomState>;
+}
+
+export const SOLO_ROOM_ID = "solo";
+export const MIN_ROOM_SEATS = 4;
 const MAX_LIVE_AGENT_PROJECTIONS = 12;
 
 const SWARM_WORKER_TITLE_RE = /^Swarm:\s*@([a-z0-9][a-z0-9_-]*)$/i;
@@ -162,30 +192,45 @@ export function isAgentMoodActive(mood: AgentMood): boolean {
   return mood === "working" || mood === "waiting" || mood === "needsInput";
 }
 
-export function countSwarmActiveMembers(group: Extract<AgentGroup, { kind: "swarm" }>): {
+function isOccupantSubscribable(occupant: RoomOccupant): boolean {
+  return occupant.presence !== "leaving" && isAgentMoodActive(occupant.card.mood);
+}
+
+export function countRoomActiveOccupants(room: OfficeRoomState): {
   readonly active: number;
   readonly total: number;
 } {
-  let active = isAgentMoodActive(group.coordinator.mood) ? 1 : 0;
-  for (const worker of group.workers) {
-    if (isAgentMoodActive(worker.mood)) active += 1;
+  let active = 0;
+  let total = room.finished.length;
+  if (room.coordinator !== null) {
+    total += 1;
+    if (room.coordinator.presence !== "leaving" && isAgentMoodActive(room.coordinator.card.mood)) {
+      active += 1;
+    }
   }
-  return { active, total: 1 + group.workers.length };
+  for (const seat of room.seats) {
+    if (seat === null) continue;
+    total += 1;
+    if (seat.presence !== "leaving" && isAgentMoodActive(seat.card.mood)) {
+      active += 1;
+    }
+  }
+  return { active, total };
 }
 
-export function selectLiveProjectionKeys(
-  groups: ReadonlyArray<AgentGroup>,
+export function selectLiveProjectionKeysFromRooms(
+  rooms: ReadonlyArray<OfficeRoomState>,
   limit = MAX_LIVE_AGENT_PROJECTIONS,
 ): ReadonlySet<string> {
   const activeCards: Array<AgentCard> = [];
-  for (const group of groups) {
-    if (group.kind === "swarm") {
-      if (isAgentMoodActive(group.coordinator.mood)) activeCards.push(group.coordinator);
-      for (const worker of group.workers) {
-        if (isAgentMoodActive(worker.mood)) activeCards.push(worker);
+  for (const room of rooms) {
+    if (room.coordinator !== null && isOccupantSubscribable(room.coordinator)) {
+      activeCards.push(room.coordinator.card);
+    }
+    for (const seat of room.seats) {
+      if (seat !== null && isOccupantSubscribable(seat)) {
+        activeCards.push(seat.card);
       }
-    } else if (isAgentMoodActive(group.agent.mood)) {
-      activeCards.push(group.agent);
     }
   }
   activeCards.sort((left, right) => {
@@ -193,6 +238,393 @@ export function selectLiveProjectionKeys(
     return right.updatedAt.localeCompare(left.updatedAt);
   });
   return new Set(activeCards.slice(0, Math.max(0, limit)).map((card) => card.threadKey));
+}
+
+function startedAfterPageOpen(
+  card: Pick<AgentCard, "activityStartedAt" | "updatedAt">,
+  pageOpenedAtMs: number,
+): boolean {
+  const activityMs = card.activityStartedAt ? Date.parse(card.activityStartedAt) : Number.NaN;
+  if (Number.isFinite(activityMs)) return activityMs > pageOpenedAtMs;
+  const updatedMs = Date.parse(card.updatedAt);
+  return Number.isFinite(updatedMs) && updatedMs > pageOpenedAtMs;
+}
+
+function normalizeSeats(
+  seats: Array<RoomOccupant | null>,
+  minSeats = MIN_ROOM_SEATS,
+): Array<RoomOccupant | null> {
+  let end = seats.length;
+  while (end > minSeats && seats[end - 1] === null) {
+    end -= 1;
+  }
+  const trimmed = seats.slice(0, end);
+  while (trimmed.length < minSeats) {
+    trimmed.push(null);
+  }
+  return trimmed;
+}
+
+function roomHasAnyOccupants(room: OfficeRoomState): boolean {
+  return room.coordinator !== null || room.seats.some((seat) => seat !== null);
+}
+
+function transitionToLeaving(occupant: RoomOccupant, doneCard?: AgentCard): RoomOccupant {
+  if (occupant.presence === "leaving") {
+    return doneCard ? { ...occupant, card: doneCard } : occupant;
+  }
+  return {
+    ...occupant,
+    card: doneCard ?? { ...occupant.card, mood: "done" },
+    presence: "leaving",
+    leavingStage: "finishing",
+    staggerIndex: 0,
+  };
+}
+
+function resumeOccupantWithCard(occupant: RoomOccupant, card: AgentCard): RoomOccupant {
+  if (occupant.presence === "leaving") {
+    // Still at desk during the 1.5s green check -> sit right back down;
+    // already walking toward the door -> turn back to the same seat.
+    const nextPresence: AgentPresence = occupant.leavingStage === "walking" ? "entering" : "seated";
+    return {
+      card,
+      role: occupant.role,
+      seatIndex: occupant.seatIndex,
+      presence: nextPresence,
+      staggerIndex: 0,
+    };
+  }
+  return {
+    ...occupant,
+    card,
+  };
+}
+
+export function createInitialOfficeRoomsState(pageOpenedAtMs: number): OfficeRoomsState {
+  return {
+    pageOpenedAtMs,
+    rooms: [],
+  };
+}
+
+export function reconcileOfficeRooms(
+  prev: OfficeRoomsState,
+  groups: ReadonlyArray<AgentGroup>,
+  options: { readonly reducedMotion: boolean; readonly soloTitle: string },
+): OfficeRoomsState {
+  const prevById = new Map<string, OfficeRoomState>(prev.rooms.map((room) => [room.roomId, room]));
+  const activeRoomIds = new Set<string>();
+  const nextRooms: Array<OfficeRoomState> = [];
+  const soloCards: Array<AgentCard> = [];
+
+  for (const group of groups) {
+    if (group.kind === "solo") {
+      soloCards.push(group.agent);
+      continue;
+    }
+
+    const roomId = group.coordinator.threadKey;
+    activeRoomIds.add(roomId);
+    const prevRoom = prevById.get(roomId) ?? null;
+    let enterStagger = 0;
+
+    // Reconcile coordinator at its executive table (seatIndex = -1).
+    let nextCoordinator: RoomOccupant | null;
+    const prevCoord = prevRoom?.coordinator ?? null;
+    if (group.coordinator.mood === "done") {
+      if (options.reducedMotion || prevCoord === null) {
+        nextCoordinator = null;
+      } else {
+        nextCoordinator = transitionToLeaving(prevCoord, group.coordinator);
+      }
+    } else if (prevCoord !== null) {
+      nextCoordinator = options.reducedMotion
+        ? { ...prevCoord, card: group.coordinator, presence: "seated", staggerIndex: 0 }
+        : resumeOccupantWithCard(prevCoord, group.coordinator);
+    } else {
+      const shouldWalkIn =
+        !options.reducedMotion && startedAfterPageOpen(group.coordinator, prev.pageOpenedAtMs);
+      nextCoordinator = {
+        card: group.coordinator,
+        role: "coordinator",
+        seatIndex: -1,
+        presence: shouldWalkIn ? "entering" : "seated",
+        staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+      };
+    }
+
+    // Separate workers: active + failed stay seated; done workers either exit or sit in Finished.
+    const seatWorthyByKey = new Map<string, AgentCard>();
+    const doneByKey = new Map<string, AgentCard>();
+    for (const worker of group.workers) {
+      if (worker.mood === "done") doneByKey.set(worker.threadKey, worker);
+      else seatWorthyByKey.set(worker.threadKey, worker);
+    }
+
+    const prevFinishedKeys = new Set((prevRoom?.finished ?? []).map((card) => card.threadKey));
+    const placedKeys = new Set<string>();
+    const seats: Array<RoomOccupant | null> = [...(prevRoom?.seats ?? [])];
+
+    for (let index = 0; index < seats.length; index += 1) {
+      const occupant = seats[index];
+      if (!occupant) continue;
+      const key = occupant.card.threadKey;
+      const activeCard = seatWorthyByKey.get(key);
+      if (activeCard) {
+        placedKeys.add(key);
+        seats[index] = options.reducedMotion
+          ? {
+              card: activeCard,
+              role: "worker",
+              seatIndex: index,
+              presence: "seated",
+              staggerIndex: 0,
+            }
+          : resumeOccupantWithCard(occupant, activeCard);
+        continue;
+      }
+      if (options.reducedMotion) {
+        seats[index] = null;
+      } else {
+        seats[index] = transitionToLeaving(occupant, doneByKey.get(key));
+      }
+    }
+
+    for (const worker of group.workers) {
+      if (worker.mood === "done" || placedKeys.has(worker.threadKey)) continue;
+      let freeIndex = seats.indexOf(null);
+      if (freeIndex === -1) {
+        freeIndex = seats.length;
+        seats.push(null);
+      }
+      const wasFinished = prevFinishedKeys.has(worker.threadKey);
+      const shouldWalkIn =
+        !options.reducedMotion &&
+        (wasFinished || startedAfterPageOpen(worker, prev.pageOpenedAtMs));
+      seats[freeIndex] = {
+        card: worker,
+        role: "worker",
+        seatIndex: freeIndex,
+        presence: shouldWalkIn ? "entering" : "seated",
+        staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+      };
+    }
+
+    const normalizedSeats = normalizeSeats(seats);
+    const seatedKeys = new Set<string>();
+    for (const seat of normalizedSeats) {
+      if (seat !== null) seatedKeys.add(seat.card.threadKey);
+    }
+    const finished = group.workers.filter(
+      (worker) => worker.mood === "done" && !seatedKeys.has(worker.threadKey),
+    );
+
+    nextRooms.push({
+      roomId,
+      kind: "swarm",
+      title: group.coordinator.title,
+      coordinator: nextCoordinator,
+      seats: normalizedSeats,
+      finished,
+      vanishing: false,
+    });
+  }
+
+  // Reconcile the shared Solo agents room (no coordinator table).
+  const prevSolo = prevById.get(SOLO_ROOM_ID) ?? null;
+  if (soloCards.length > 0) {
+    activeRoomIds.add(SOLO_ROOM_ID);
+    const soloByKey = new Map(soloCards.map((card) => [card.threadKey, card]));
+    const placedKeys = new Set<string>();
+    const seats: Array<RoomOccupant | null> = [...(prevSolo?.seats ?? [])];
+    let enterStagger = 0;
+
+    for (let index = 0; index < seats.length; index += 1) {
+      const occupant = seats[index];
+      if (!occupant) continue;
+      const key = occupant.card.threadKey;
+      const liveCard = soloByKey.get(key);
+      if (liveCard && liveCard.mood !== "done") {
+        placedKeys.add(key);
+        seats[index] = options.reducedMotion
+          ? {
+              card: liveCard,
+              role: "solo",
+              seatIndex: index,
+              presence: "seated",
+              staggerIndex: 0,
+            }
+          : resumeOccupantWithCard(occupant, liveCard);
+      } else if (options.reducedMotion) {
+        seats[index] = null;
+      } else {
+        seats[index] = transitionToLeaving(occupant, liveCard);
+      }
+    }
+
+    for (const card of soloCards) {
+      if (card.mood === "done" || placedKeys.has(card.threadKey)) continue;
+      let freeIndex = seats.indexOf(null);
+      if (freeIndex === -1) {
+        freeIndex = seats.length;
+        seats.push(null);
+      }
+      const shouldWalkIn =
+        !options.reducedMotion && startedAfterPageOpen(card, prev.pageOpenedAtMs);
+      seats[freeIndex] = {
+        card,
+        role: "solo",
+        seatIndex: freeIndex,
+        presence: shouldWalkIn ? "entering" : "seated",
+        staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+      };
+    }
+
+    nextRooms.push({
+      roomId: SOLO_ROOM_ID,
+      kind: "solo",
+      title: options.soloTitle,
+      coordinator: null,
+      seats: normalizeSeats(seats),
+      finished: [],
+      vanishing: false,
+    });
+  }
+
+  // Retain vanished rooms until every remaining occupant finishes walking out the door.
+  if (!options.reducedMotion) {
+    for (const prevRoom of prev.rooms) {
+      if (activeRoomIds.has(prevRoom.roomId)) continue;
+      const nextCoordinator =
+        prevRoom.coordinator !== null ? transitionToLeaving(prevRoom.coordinator) : null;
+      const nextSeats = normalizeSeats(
+        prevRoom.seats.map((seat) => (seat !== null ? transitionToLeaving(seat) : null)),
+      );
+      const vanished: OfficeRoomState = {
+        ...prevRoom,
+        coordinator: nextCoordinator,
+        seats: nextSeats,
+        vanishing: true,
+      };
+      if (roomHasAnyOccupants(vanished)) {
+        nextRooms.push(vanished);
+      }
+    }
+  }
+
+  return {
+    pageOpenedAtMs: prev.pageOpenedAtMs,
+    rooms: nextRooms,
+  };
+}
+
+export function completeAgentEnter(
+  state: OfficeRoomsState,
+  roomId: string,
+  threadKey: string,
+): OfficeRoomsState {
+  let changed = false;
+  const rooms = state.rooms.map((room) => {
+    if (room.roomId !== roomId) return room;
+    let coordinator = room.coordinator;
+    if (coordinator?.card.threadKey === threadKey && coordinator.presence === "entering") {
+      changed = true;
+      coordinator = { ...coordinator, presence: "seated", staggerIndex: 0 };
+    }
+    const seats = room.seats.map((seat) => {
+      if (seat?.card.threadKey === threadKey && seat.presence === "entering") {
+        changed = true;
+        return { ...seat, presence: "seated" as const, staggerIndex: 0 };
+      }
+      return seat;
+    });
+    return changed ? { ...room, coordinator, seats } : room;
+  });
+  return changed ? { ...state, rooms } : state;
+}
+
+export function advanceAgentLeavingToWalking(
+  state: OfficeRoomsState,
+  roomId: string,
+  threadKey: string,
+): OfficeRoomsState {
+  let changed = false;
+  const rooms = state.rooms.map((room) => {
+    if (room.roomId !== roomId) return room;
+    let coordinator = room.coordinator;
+    if (
+      coordinator?.card.threadKey === threadKey &&
+      coordinator.presence === "leaving" &&
+      coordinator.leavingStage === "finishing"
+    ) {
+      changed = true;
+      coordinator = { ...coordinator, leavingStage: "walking" };
+    }
+    const seats = room.seats.map((seat) => {
+      if (
+        seat?.card.threadKey === threadKey &&
+        seat.presence === "leaving" &&
+        seat.leavingStage === "finishing"
+      ) {
+        changed = true;
+        return { ...seat, leavingStage: "walking" as const };
+      }
+      return seat;
+    });
+    return changed ? { ...room, coordinator, seats } : room;
+  });
+  return changed ? { ...state, rooms } : state;
+}
+
+export function completeAgentExit(
+  state: OfficeRoomsState,
+  roomId: string,
+  threadKey: string,
+): OfficeRoomsState {
+  let changed = false;
+  const rooms: Array<OfficeRoomState> = [];
+  for (const room of state.rooms) {
+    if (room.roomId !== roomId) {
+      rooms.push(room);
+      continue;
+    }
+    let coordinator = room.coordinator;
+    if (coordinator?.card.threadKey === threadKey && coordinator.presence === "leaving") {
+      changed = true;
+      coordinator = null;
+    }
+    let exitedWorker: AgentCard | null = null;
+    const rawSeats = room.seats.map((seat) => {
+      if (seat?.card.threadKey === threadKey && seat.presence === "leaving") {
+        changed = true;
+        if (seat.role === "worker") {
+          exitedWorker = { ...seat.card, mood: "done" };
+        }
+        return null;
+      }
+      return seat;
+    });
+    const seats = normalizeSeats(rawSeats);
+    const finished =
+      exitedWorker !== null &&
+      !room.vanishing &&
+      !room.finished.some((card) => card.threadKey === exitedWorker!.threadKey)
+        ? [...room.finished, exitedWorker]
+        : room.finished;
+    const nextRoom: OfficeRoomState = {
+      ...room,
+      coordinator,
+      seats,
+      finished,
+    };
+    if (!nextRoom.vanishing || roomHasAnyOccupants(nextRoom)) {
+      rooms.push(nextRoom);
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? { ...state, rooms } : state;
 }
 
 function isAgentShellActive(shell: EnvironmentThreadShell): boolean {
