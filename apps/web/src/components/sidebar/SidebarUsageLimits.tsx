@@ -1,7 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import type { EnvironmentId, ServerProvider, ServerProviderUsageWindow } from "@t3tools/contracts";
-import { providersWithLimits, usageLimitDisplayPercent } from "@t3tools/shared/usageLimits";
+import {
+  type LimitPresentations,
+  limitAccountKeys,
+  providersWithLimits,
+  usageLimitDisplayPercent,
+} from "@t3tools/shared/usageLimits";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";
@@ -66,11 +71,12 @@ function isAntigravityGeminiWindow(
 }
 
 function extractSidebarLimitRows(
-  presentations: ReadonlyMap<unknown, PresentationLike>,
+  presentations: LimitPresentations,
   now: number,
   showUsed: boolean,
 ): ReadonlyArray<ProviderLimitRow> {
   const byKey = new Map<string, ProviderLimitRow>();
+  const accountKeyOf = limitAccountKeys(presentations);
   for (const presentation of presentations.values()) {
     const providers = providersWithLimits(presentation.serverConfig?.providers ?? []);
     for (const provider of providers) {
@@ -96,7 +102,8 @@ function extractSidebarLimitRows(
         }
       }
       const remaining = 100 - tightestUsed;
-      const key = `${provider.driver}:${provider.instanceId}`;
+      // Two instances or machines signed in to one account share its limits: show it once.
+      const key = accountKeyOf(provider) ?? `${provider.driver}:${provider.instanceId}`;
       const existing = byKey.get(key);
       if (existing === undefined || remaining < existing.remainingPercent) {
         byKey.set(key, {

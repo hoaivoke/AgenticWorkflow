@@ -339,6 +339,12 @@ function limitAccountKeyResolver(presentations: LimitPresentations) {
   );
 }
 
+/** Keys a native provider by its login, so one account counts once across instances and machines. */
+export function limitAccountKeys(presentations: LimitPresentations) {
+  const resolveKey = limitAccountKeyResolver(presentations);
+  return (provider: ServerProvider) => resolveKey(nativeReport(provider));
+}
+
 const nativeRowKey = (
   resolveKey: ReturnType<typeof accountKeyResolver>,
   environmentId: EnvironmentId,
