@@ -615,7 +615,7 @@ describe("deriveAgentLiveSummary", () => {
     });
 
     const pendingReqId = RuntimeRequestId.make("req-approval");
-    const alertSummary = deriveAgentLiveSummary(
+    const commandAlertSummary = deriveAgentLiveSummary(
       { mood: "needsInput", doing: "Needs approval to run a command" },
       makeStructure({
         runId: "run-live",
@@ -632,7 +632,7 @@ describe("deriveAgentLiveSummary", () => {
             status: "waiting",
             requestId: pendingReqId,
             requestKind: "command",
-            prompt: "Approve running rm -rf dist?",
+            prompt: '/bin/zsh -lc "rm -rf dist"',
             startedAt: NOW,
             completedAt: null,
             updatedAt: NOW,
@@ -653,10 +653,57 @@ describe("deriveAgentLiveSummary", () => {
         ],
       }),
     );
-    expect(alertSummary.step).toMatchObject({
+    expect(commandAlertSummary.step).toMatchObject({
       kind: "alert",
-      text: "Approve running rm -rf dist?",
+      text: "Needs approval to run a command",
+      detail: "rm -rf dist",
+      detailMono: true,
     });
+
+    const fileReqId = RuntimeRequestId.make("req-file-edit");
+    const fileAlertSummary = deriveAgentLiveSummary(
+      { mood: "needsInput", doing: "Needs approval to edit files" },
+      makeStructure({
+        runId: "run-live",
+        turnItems: [
+          {
+            id: TurnItemId.make("item-file-req"),
+            runId,
+            runAttemptId: null,
+            providerThreadId: ProviderThreadId.make("pt-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            ordinal: 1,
+            type: "approval_request",
+            status: "waiting",
+            requestId: fileReqId,
+            requestKind: "file-change",
+            prompt: "/Users/hoai/AgenticWorkflow/src/math.ts",
+            startedAt: NOW,
+            completedAt: null,
+            updatedAt: NOW,
+          } as unknown as ThreadStructureTurnItem,
+        ],
+        runtimeRequests: [
+          {
+            id: fileReqId,
+            nodeId: NodeId.make("node-2"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            nativeRequestRef: null,
+            kind: "file-change",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: NOW,
+            resolvedAt: null,
+          },
+        ],
+      }),
+    );
+    expect(fileAlertSummary.step).toMatchObject({
+      kind: "alert",
+      text: "Needs approval to edit files",
+      detail: "src/math.ts",
+    });
+    expect(fileAlertSummary.step?.detailMono).toBeUndefined();
 
     const waitingCoordSummary = deriveAgentLiveSummary(
       {

@@ -73,6 +73,8 @@ type AgentStepKind = "command" | "alert" | "thinking" | "waiting" | "tool" | "fa
 
 export interface AgentStep {
   readonly text: string;
+  readonly detail?: string;
+  readonly detailMono?: boolean;
   readonly kind: AgentStepKind;
   readonly key: string;
 }
@@ -694,25 +696,57 @@ function formatToolStep(item: ToolTurnItem, resolve: MessageResolver): AgentStep
   };
 }
 
-function pendingRequestPromptFromStructure(
+const POSIX_ABS_PATH_RE = /\/(?:[^\s/]+\/){2,}[^\s/]+/g;
+const WINDOWS_ABS_PATH_RE = /[A-Za-z]:\\(?:[^\s\\]+\\){2,}[^\s\\]+/g;
+
+function shortenAbsolutePaths(text: string): string {
+  const trimmed = text.trim();
+  // Whole-string absolute path (may contain spaces in directory names).
+  if (/^(?:\/|[A-Za-z]:\\)/.test(trimmed) && !/[?\n]/.test(trimmed)) {
+    const segments = trimmed
+      .replace(/[\\/]+$/, "")
+      .split(/[\\/]/)
+      .filter(Boolean);
+    if (segments.length > 2) return segments.slice(-2).join("/");
+  }
+  return trimmed
+    .replace(POSIX_ABS_PATH_RE, (match) => shortFileLabel(match))
+    .replace(WINDOWS_ABS_PATH_RE, (match) => shortFileLabel(match));
+}
+
+function pendingRequestDetailFromStructure(
   structure: ThreadStructure | null | undefined,
-): string | null {
-  if (!structure) return null;
+  resolve: MessageResolver,
+): {
+  readonly kindLabel: string | null;
+  readonly detail: string | null;
+  readonly detailMono: boolean;
+} {
+  if (!structure) return { kindLabel: null, detail: null, detailMono: false };
   const pending = structure.runtimeRequests.findLast((request) => request.status === "pending");
-  if (!pending) return null;
+  if (!pending) return { kindLabel: null, detail: null, detailMono: false };
+  const kindLabel = resolveText(resolve, REQUEST_KIND_LABELS[pending.kind]);
   for (let index = structure.turnItems.length - 1; index >= 0; index -= 1) {
     const item = structure.turnItems[index]!;
     if (item.type === "approval_request" && item.requestId === pending.id) {
-      const prompt = item.prompt?.trim() || item.reason?.trim() || item.title?.trim();
-      if (prompt) return collapseToSingleLine(prompt);
+      const raw = item.prompt?.trim() || item.reason?.trim() || item.title?.trim();
+      if (!raw) break;
+      if (item.requestKind === "command") {
+        const command = collapseToSingleLine(commandDisplayText(raw));
+        return { kindLabel, detail: command || null, detailMono: true };
+      }
+      const detail = collapseToSingleLine(shortenAbsolutePaths(raw));
+      return { kindLabel, detail: detail || null, detailMono: false };
     }
     if (item.type === "user_input_request" && item.requestId === pending.id) {
       const firstQuestion = item.questions[0];
-      const prompt = firstQuestion?.question?.trim() || firstQuestion?.header?.trim();
-      if (prompt) return collapseToSingleLine(prompt);
+      const raw = firstQuestion?.question?.trim() || firstQuestion?.header?.trim();
+      if (!raw) break;
+      const detail = collapseToSingleLine(shortenAbsolutePaths(raw));
+      return { kindLabel, detail: detail || null, detailMono: false };
     }
   }
-  return null;
+  return { kindLabel, detail: null, detailMono: false };
 }
 
 function deriveAgentStep(
@@ -723,9 +757,21 @@ function deriveAgentStep(
   const hasLivePendingRequest =
     structure?.runtimeRequests.some((request) => request.status === "pending") === true;
   if (card.mood === "needsInput" || hasLivePendingRequest) {
-    const detail = pendingRequestPromptFromStructure(structure) ?? card.doing;
-    const text = detail || resolveText(resolve, LABEL_WAITING_FOR_INPUT);
-    return { text, kind: "alert", key: `alert:${text}` };
+    const requestInfo = pendingRequestDetailFromStructure(structure, resolve);
+    const text =
+      (card.mood === "needsInput" ? card.doing : null) ||
+      requestInfo.kindLabel ||
+      card.doing ||
+      resolveText(resolve, LABEL_WAITING_FOR_INPUT);
+    const detail =
+      requestInfo.detail && requestInfo.detail !== text ? requestInfo.detail : undefined;
+    return {
+      text,
+      ...(detail !== undefined ? { detail } : {}),
+      ...(detail !== undefined && requestInfo.detailMono ? { detailMono: true } : {}),
+      kind: "alert",
+      key: `alert:${text}:${detail ?? ""}`,
+    };
   }
 
   if (card.mood === "done") return null;
