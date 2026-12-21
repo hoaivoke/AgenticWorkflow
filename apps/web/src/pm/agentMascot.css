@@ -1,0 +1,87 @@
+@reference "../index.css";
+
+[data-pm-mascot] {
+  --mascot-sleep: #64748b;
+  --mascot-alert: #d97706;
+
+  @variant dark {
+    --mascot-sleep: #94a3b8;
+    --mascot-alert: #fbbf24;
+  }
+}
+
+[data-pm-mascot][data-mascot-skin="claude"] {
+  --mascot-body: #d97757;
+  --mascot-shade: #c15f3c;
+  --mascot-highlight: #e99a7e;
+  --mascot-eye: #2b1810;
+  --mascot-prop: #5c463d;
+  --mascot-prop-light: #f3e6df;
+
+  @variant dark {
+    --mascot-body: #de8263;
+    --mascot-shade: #b95a38;
+    --mascot-highlight: #f0aa91;
+    --mascot-eye: #1f110b;
+    --mascot-prop: #4a3933;
+    --mascot-prop-light: #e7d8d0;
+  }
+}
+
+[data-pm-mascot][data-mascot-skin="antigravity"] {
+  --mascot-grad-from: #7c5cff;
+  --mascot-grad-to: #3b82f6;
+  --mascot-body: #6366f1;
+  --mascot-shade: #4c46c9;
+  --mascot-highlight: #a794ff;
+  --mascot-eye: #14122b;
+  --mascot-prop: #384166;
+  --mascot-prop-light: #e2e8ff;
+
+  @variant dark {
+    --mascot-grad-from: #8d72ff;
+    --mascot-grad-to: #60a5fa;
+    --mascot-body: #7c6bff;
+    --mascot-shade: #544dd4;
+    --mascot-highlight: #c0b3ff;
+    --mascot-eye: #121026;
+    --mascot-prop: #2f3759;
+    --mascot-prop-light: #dbe4ff;
+  }
+}
+
+[data-pm-mascot][data-mascot-skin="codex"] {
+  --mascot-body: #18181b;
+  --mascot-shade: #3f3f46;
+  --mascot-highlight: #52525b;
+  --mascot-eye: #fafafa;
+  --mascot-prop: #52525b;
+  --mascot-prop-light: #e4e4e7;
+
+  @variant dark {
+    --mascot-body: #f4f4f5;
+    --mascot-shade: #a1a1aa;
+    --mascot-highlight: #ffffff;
+    --mascot-eye: #18181b;
+    --mascot-prop: #71717a;
+    --mascot-prop-light: #27272a;
+  }
+}
+
+[data-pm-mascot][data-mascot-skin="other"] {
+  --mascot-body: #71717a;
+  --mascot-shade: #52525b;
+  --mascot-highlight: #a1a1aa;
+  --mascot-eye: #fafafa;
+  --mascot-prop: #3f3f46;
+  --mascot-prop-light: #e4e4e7;
+
+  @variant dark {
+    --mascot-body: #a1a1aa;
+    --mascot-shade: #71717a;
+    --mascot-highlight: #d4d4d8;
+    --mascot-eye: #18181b;
+    --mascot-prop: #52525b;
+    --mascot-prop-light: #e4e4e7;
+  }
+}

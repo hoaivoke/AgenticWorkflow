@@ -770,6 +770,139 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   margin-inline-start: var(--live-activity-focus-width);
 }
 
+/* t3code-pm: one-shot 600ms mascot activity burst keyed by alternating classes; never loops. */
+@keyframes pm-mascot-hop-a {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-2px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  78% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes pm-mascot-hop-b {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-2px);
+  }
+  55% {
+    transform: translateY(0);
+  }
+  78% {
+    transform: translateY(-1px);
+  }
+}
+
+@keyframes pm-mascot-tap-left-a {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  20%,
+  60% {
+    transform: translateY(1px);
+  }
+  40%,
+  80% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pm-mascot-tap-left-b {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  20%,
+  60% {
+    transform: translateY(1px);
+  }
+  40%,
+  80% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pm-mascot-tap-right-a {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  30%,
+  70% {
+    transform: translateY(1px);
+  }
+  50%,
+  90% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes pm-mascot-tap-right-b {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  30%,
+  70% {
+    transform: translateY(1px);
+  }
+  50%,
+  90% {
+    transform: translateY(0);
+  }
+}
+
+@utility pm-mascot-burst-a {
+  & [data-mascot-part="body"] {
+    animation: pm-mascot-hop-a 600ms steps(4, end) 1;
+  }
+  & [data-mascot-part="arm-left"] {
+    animation: pm-mascot-tap-left-a 600ms steps(2, end) 1;
+  }
+  & [data-mascot-part="arm-right"] {
+    animation: pm-mascot-tap-right-a 600ms steps(2, end) 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & [data-mascot-part="body"],
+    & [data-mascot-part="arm-left"],
+    & [data-mascot-part="arm-right"] {
+      animation: none;
+    }
+  }
+}
+
+@utility pm-mascot-burst-b {
+  & [data-mascot-part="body"] {
+    animation: pm-mascot-hop-b 600ms steps(4, end) 1;
+  }
+  & [data-mascot-part="arm-left"] {
+    animation: pm-mascot-tap-left-b 600ms steps(2, end) 1;
+  }
+  & [data-mascot-part="arm-right"] {
+    animation: pm-mascot-tap-right-b 600ms steps(2, end) 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    & [data-mascot-part="body"],
+    & [data-mascot-part="arm-left"],
+    & [data-mascot-part="arm-right"] {
+      animation: none;
+    }
+  }
+}
+
 @property --assistant-citation-highlight-opacity {
   syntax: "<number>";
   inherits: true;
