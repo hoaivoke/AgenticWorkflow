@@ -1,14 +1,15 @@
 {
-  "05dfcce50b0f73be": [
+  "4101f92b3ad7578c": [
     [
       "count",
       "plural",
       {
-        "one": [["active"], "/", ["count"], " 个工作节点活跃"],
-        "other": [["active"], "/", ["count"], " 个工作节点活跃"]
+        "one": [["count"], " 步"],
+        "other": [["count"], " 步"]
       }
     ]
   ],
+  "19148258c68b5c9c": [["active"], "/", ["total"], " 活跃"],
   "ee4d104c54e60bd3": "智能体",
   "c68de7c9dca2aec2": "智能体面包屑",
   "1a484f22e5429f26": [["count"], " 项需要输入"],
@@ -89,10 +90,14 @@
   "c625f80c556fe02c": "正在准备工作区",
   "9940b7e325a564eb": "正在启动运行",
   "f5655e9e3559a718": "运行中",
+  "c934da5324458f35": "思考中…",
   "5fd3e9d8430ef53c": "排队中",
   "522d9cf03359e241": "等待中",
   "f54237f87c6dc7b3": "正在等待 Swarm 工作节点",
   "72dba8a6224b38cf": "运行失败",
+  "c8eec414dcf599ec": "正在运行子智能体",
+  "47f95f4de9ad6ad4": "已创建线程",
+  "1969040d204945f1": ["正在等待 ", ["workers"]],
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "将应用更新检查重置为默认",
   "ff1943c849139c6b": "自动检查应用更新",
