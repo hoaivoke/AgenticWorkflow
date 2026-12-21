@@ -22,6 +22,8 @@ export interface ProviderUsageWindow {
   readonly id: string;
   readonly label: string;
   readonly remainingPercent: number;
+  /** Estimated API-priced dollars left in this window, when known. */
+  readonly remainingUsd?: number | undefined;
   readonly resetsAt?: string | undefined;
   readonly modelIds?: ReadonlyArray<string> | undefined;
   readonly providerIds?: ReadonlyArray<string> | undefined;
@@ -74,6 +76,7 @@ export interface EligibleTierOption {
   readonly candidate: Candidate;
   readonly selection: ResolvedSelection;
   readonly remainingPercent: number | undefined;
+  readonly remainingUsd: number | undefined;
 }
 
 export type TierPoolResolution =
@@ -260,11 +263,82 @@ export function usageWindowScope(
   return undefined;
 }
 
+const minRemainingUsd = (windows: ReadonlyArray<ProviderUsageWindow>): number | undefined => {
+  if (windows.length === 0) return undefined;
+  let min = Infinity;
+  for (const window of windows) {
+    if (window.remainingUsd === undefined || !Number.isFinite(window.remainingUsd)) {
+      return undefined;
+    }
+    if (window.remainingUsd < min) min = window.remainingUsd;
+  }
+  return min;
+};
+
+/** Tightest account-wide quota (windows where `usageWindowScope` is undefined). */
+export function accountWideQuota(provider: ProviderSnapshot): {
+  readonly remainingPercent: number | undefined;
+  readonly remainingUsd: number | undefined;
+  readonly exhausted: boolean;
+} {
+  const windows = (provider.usageWindows ?? []).filter(
+    (window) => usageWindowScope(window) === undefined,
+  );
+  if (windows.length > 0) {
+    let minRemaining = Infinity;
+    for (const window of windows) {
+      if (window.remainingPercent < minRemaining) minRemaining = window.remainingPercent;
+    }
+    return {
+      remainingPercent: minRemaining,
+      remainingUsd: minRemaining <= 0 ? undefined : minRemainingUsd(windows),
+      exhausted: minRemaining <= 0,
+    };
+  }
+  if (provider.usageRemainingPercent !== undefined) {
+    return {
+      remainingPercent: provider.usageRemainingPercent,
+      remainingUsd: undefined,
+      exhausted: provider.usageRemainingPercent <= 0,
+    };
+  }
+  return { remainingPercent: undefined, remainingUsd: undefined, exhausted: false };
+}
+
+/**
+ * Enabled accounts that are not limited or exhausted, best first. Ranks by account-wide
+ * `remainingUsd` when every eligible account has one, otherwise by `remainingPercent`.
+ */
+export function rankAccounts(
+  providers: ReadonlyArray<ProviderSnapshot>,
+  limited?: ReadonlyMap<string, string>,
+): ReadonlyArray<ProviderSnapshot> {
+  const eligible = providers
+    .filter((provider) => provider.enabled && !(limited?.has(provider.instanceId) ?? false))
+    .map((provider) => ({ provider, quota: accountWideQuota(provider) }))
+    .filter((entry) => !entry.quota.exhausted);
+  if (eligible.length <= 1) return eligible.map((entry) => entry.provider);
+  const allHaveUsd = eligible.every((entry) => entry.quota.remainingUsd !== undefined);
+  if (allHaveUsd) {
+    return eligible
+      .toSorted((a, b) => b.quota.remainingUsd! - a.quota.remainingUsd!)
+      .map((entry) => entry.provider);
+  }
+  const hasKnownUsage = eligible.some((entry) => entry.quota.remainingPercent !== undefined);
+  if (hasKnownUsage) {
+    return eligible
+      .toSorted((a, b) => (b.quota.remainingPercent ?? -1) - (a.quota.remainingPercent ?? -1))
+      .map((entry) => entry.provider);
+  }
+  return eligible.map((entry) => entry.provider);
+}
+
 export function remainingQuotaFor(
   provider: ProviderSnapshot,
   modelSlug: string,
 ): {
   readonly remainingPercent: number | undefined;
+  readonly remainingUsd: number | undefined;
   readonly exhaustedResetAt: string | undefined;
 } {
   if (provider.usageWindows !== undefined && provider.usageWindows.length > 0) {
@@ -286,6 +360,7 @@ export function remainingQuotaFor(
       }
       return {
         remainingPercent: minRemaining,
+        remainingUsd: minRemaining <= 0 ? undefined : minRemainingUsd(applicable),
         exhaustedResetAt: minRemaining <= 0 ? (latestReset ?? "usage limit resets") : undefined,
       };
     }
@@ -293,10 +368,11 @@ export function remainingQuotaFor(
   if (provider.usageRemainingPercent !== undefined) {
     return {
       remainingPercent: provider.usageRemainingPercent,
+      remainingUsd: undefined,
       exhaustedResetAt: provider.usageRemainingPercent <= 0 ? "usage limit resets" : undefined,
     };
   }
-  return { remainingPercent: undefined, exhaustedResetAt: undefined };
+  return { remainingPercent: undefined, remainingUsd: undefined, exhaustedResetAt: undefined };
 }
 
 /** Pins can name an older installed version or a model outside the requested tier. */
@@ -360,6 +436,7 @@ export function resolveTierPool(input: ResolveInput): TierPoolResolution {
     provider: ProviderSnapshot;
     model: ProviderModelInfo;
     remainingPercent: number | undefined;
+    remainingUsd: number | undefined;
   };
   const options: Array<Option> = [];
   const walk = tierWalk(input.tier, escalate);
@@ -399,6 +476,7 @@ export function resolveTierPool(input: ResolveInput): TierPoolResolution {
           provider,
           model,
           remainingPercent: quota.remainingPercent,
+          remainingUsd: quota.remainingUsd,
         });
       }
     }
@@ -425,10 +503,13 @@ export function resolveTierPool(input: ResolveInput): TierPoolResolution {
   );
   const pool = nonAvoided.length > 0 ? nonAvoided : familyPool;
 
+  const allHaveUsd = pool.length > 0 && pool.every((option) => option.remainingUsd !== undefined);
   const hasKnownUsage = pool.some((option) => option.remainingPercent !== undefined);
-  const ranked = hasKnownUsage
-    ? pool.toSorted((a, b) => (b.remainingPercent ?? -1) - (a.remainingPercent ?? -1))
-    : pool;
+  const ranked = allHaveUsd
+    ? pool.toSorted((a, b) => b.remainingUsd! - a.remainingUsd!)
+    : hasKnownUsage
+      ? pool.toSorted((a, b) => (b.remainingPercent ?? -1) - (a.remainingPercent ?? -1))
+      : pool;
 
   const seen = new Set<string>();
   const deduped: Array<Option> = [];
@@ -461,6 +542,11 @@ export function resolveTierPool(input: ResolveInput): TierPoolResolution {
   }
   const skippedLimited = tried.filter((line) => line.includes("usage limit"));
   if (skippedLimited.length > 0) notes.push(`Skipped: ${skippedLimited.join(" ")}`);
+  if (allHaveUsd) {
+    notes.push("Ranked by remaining USD.");
+  } else if (hasKnownUsage) {
+    notes.push("Ranked by remaining percent.");
+  }
 
   const toResolved = (option: Option): EligibleTierOption => {
     const effort = option.candidate.effort;
@@ -482,6 +568,7 @@ export function resolveTierPool(input: ResolveInput): TierPoolResolution {
         options: selections,
       },
       remainingPercent: option.remainingPercent,
+      remainingUsd: option.remainingUsd,
     };
   };
 

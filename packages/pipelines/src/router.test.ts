@@ -4,7 +4,10 @@ import {
   detectModelFamily,
   matchModel,
   pickEffort,
+  rankAccounts,
+  remainingQuotaFor,
   resolveTier,
+  resolveTierPool,
   selectedTier,
   versionOf,
   type ProviderSnapshot,
@@ -106,6 +109,69 @@ describe("resolveTier", () => {
       ],
     });
     expect(result.ok && result.selection.model).toBe("claude-opus-5-5");
+    expect(result.ok && result.notes.join(" ")).toContain("remaining percent");
+  });
+
+  it("ranks by remainingUsd when every option in the pool has one, else falls back to percent", () => {
+    const withUsd = resolveTierPool({
+      tiers,
+      tier: "frontier",
+      providers: [
+        {
+          ...claude,
+          usageWindows: [
+            { id: "session", label: "5h", remainingPercent: 90, remainingUsd: 12 },
+            { id: "weekly", label: "7d", remainingPercent: 80, remainingUsd: 40 },
+          ],
+        },
+        {
+          ...codex,
+          usageWindows: [
+            { id: "primary", label: "Weekly", remainingPercent: 40, remainingUsd: 80 },
+          ],
+        },
+      ],
+    });
+    expect(withUsd.ok).toBe(true);
+    if (!withUsd.ok) return;
+    expect(withUsd.options.map((o) => [o.selection.instanceId, o.remainingUsd])).toEqual([
+      ["codex", 80],
+      ["claudeAgent", 12],
+    ]);
+    expect(withUsd.notes.join(" ")).toContain("remaining USD");
+
+    const partialUsd = resolveTierPool({
+      tiers,
+      tier: "frontier",
+      providers: [
+        {
+          ...claude,
+          usageWindows: [{ id: "session", label: "5h", remainingPercent: 90 }],
+        },
+        {
+          ...codex,
+          usageWindows: [
+            { id: "primary", label: "Weekly", remainingPercent: 40, remainingUsd: 80 },
+          ],
+        },
+      ],
+    });
+    expect(partialUsd.ok).toBe(true);
+    if (!partialUsd.ok) return;
+    expect(partialUsd.options.map((o) => o.selection.instanceId)).toEqual(["claudeAgent", "codex"]);
+    expect(partialUsd.notes.join(" ")).toContain("remaining percent");
+    expect(
+      remainingQuotaFor(
+        {
+          ...claude,
+          usageWindows: [
+            { id: "session", label: "5h", remainingPercent: 90, remainingUsd: 12 },
+            { id: "weekly", label: "7d", remainingPercent: 80 },
+          ],
+        },
+        "claude-opus-5-5",
+      ).remainingUsd,
+    ).toBeUndefined();
   });
 
   it.each(["claude-gpt-weekly", "3p-weekly", "weekly"])(
@@ -195,6 +261,53 @@ describe("selectedTier", () => {
     expect(selectedTier(tiers, all, { instanceId: "codex", model: "gpt-6.2-sol" }, "mid")).toBe(
       "small",
     );
+  });
+});
+
+describe("rankAccounts", () => {
+  it("excludes disabled, limited and exhausted accounts and ranks by account-wide USD else percent", () => {
+    const byUsd = rankAccounts(
+      [
+        {
+          ...claude,
+          usageWindows: [
+            { id: "five_hour", label: "5h", remainingPercent: 90, remainingUsd: 15 },
+            { id: "seven_day_opus", label: "Opus", remainingPercent: 50, remainingUsd: 2 },
+          ],
+        },
+        {
+          ...codex,
+          usageWindows: [
+            { id: "primary", label: "Weekly", remainingPercent: 30, remainingUsd: 60 },
+          ],
+        },
+        { ...antigravity, enabled: false },
+        { ...claudeWork, usageRemainingPercent: 0 },
+      ],
+      new Map([["other", later]]),
+    );
+    expect(byUsd.map((p) => p.instanceId)).toEqual(["codex", "claudeAgent"]);
+
+    const byPercent = rankAccounts(
+      [
+        {
+          ...claude,
+          usageWindows: [{ id: "five_hour", label: "5h", remainingPercent: 80 }],
+        },
+        {
+          ...codex,
+          usageWindows: [
+            { id: "primary", label: "Weekly", remainingPercent: 30, remainingUsd: 60 },
+          ],
+        },
+        {
+          ...antigravity,
+          usageWindows: [{ id: "weekly", label: "Weekly", remainingPercent: 95 }],
+        },
+      ],
+      new Map([["antigravity", later]]),
+    );
+    expect(byPercent.map((p) => p.instanceId)).toEqual(["claudeAgent", "codex"]);
   });
 });
 
