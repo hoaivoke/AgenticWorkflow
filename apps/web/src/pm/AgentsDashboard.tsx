@@ -86,41 +86,44 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
   const isFailed = step.kind === "failed";
   const isCommand = step.kind === "command";
   const isMuted = step.kind === "thinking" || step.kind === "waiting";
+  const hasDetail = step.detail !== undefined;
 
   return (
     <div
       data-mascot-part="bubble"
       className={cn(
-        "relative flex min-h-12 min-w-0 flex-1 items-center rounded-lg border px-2.5 py-2 text-xs leading-snug shadow-xs",
+        // Narrow cards: overlay the upper wall area with tail pointing down at the bot's head.
+        // Wide cards (>= 36rem, e.g. coordinator): sit beside the fixed-width room pointing left.
+        "pointer-events-none absolute top-2 left-[18%] z-10 flex min-w-0 max-w-[76%] items-center rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-sm backdrop-blur-xs @[36rem]:pointer-events-auto @[36rem]:static @[36rem]:min-h-14 @[36rem]:max-w-none @[36rem]:flex-1 @[36rem]:px-3 @[36rem]:py-2 @[36rem]:shadow-xs @[36rem]:backdrop-blur-none",
         isAlert
-          ? "border-warning/60 bg-warning/10 text-warning-foreground"
+          ? "border-warning/65 bg-card/92 text-warning-foreground @[36rem]:bg-warning/10"
           : isFailed
-            ? "border-destructive/50 bg-destructive/10 text-destructive-foreground"
-            : "border-border/80 bg-background/90 text-foreground",
+            ? "border-destructive/55 bg-card/92 text-destructive-foreground @[36rem]:bg-destructive/10"
+            : "border-border/85 bg-card/88 text-foreground @[36rem]:bg-background/90",
       )}
     >
-      {/* Left-pointing comic tail on wider cards, aiming at the bot in the room */}
+      {/* Left-pointing comic tail on wide cards */}
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute top-4 -left-1.5 hidden size-2.5 rotate-45 border-b border-l @[21rem]:block",
+          "pointer-events-none absolute top-5 -left-1.5 hidden size-2.5 rotate-45 border-b border-l @[36rem]:block",
           isAlert
-            ? "border-warning/60 bg-warning/10"
+            ? "border-warning/65 bg-warning/10"
             : isFailed
-              ? "border-destructive/50 bg-destructive/10"
-              : "border-border/80 bg-background",
+              ? "border-destructive/55 bg-destructive/10"
+              : "border-border/85 bg-background",
         )}
       />
-      {/* Down-pointing comic tail on narrow cards where the bubble stacks over the room */}
+      {/* Down-pointing comic tail on narrow cards, aimed at the bot's head */}
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute -bottom-1.5 left-10 block size-2.5 rotate-45 border-r border-b @[21rem]:hidden",
+          "pointer-events-none absolute -bottom-1.5 left-7 block size-2.5 rotate-45 border-r border-b @[36rem]:hidden",
           isAlert
-            ? "border-warning/60 bg-warning/10"
+            ? "border-warning/65 bg-card"
             : isFailed
-              ? "border-destructive/50 bg-destructive/10"
-              : "border-border/80 bg-background",
+              ? "border-destructive/55 bg-card"
+              : "border-border/85 bg-card",
         )}
       />
       <div className="relative flex min-w-0 flex-1 items-start gap-1.5">
@@ -130,15 +133,28 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
             className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
           />
         ) : null}
-        <p
-          className={cn(
-            "min-w-0 flex-1 break-words line-clamp-3",
-            isCommand && "font-mono text-2xs",
-            isMuted && "italic text-muted-foreground",
-          )}
-        >
-          {step.text}
-        </p>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <p
+            className={cn(
+              "min-w-0 break-words",
+              hasDetail ? "truncate font-medium" : "line-clamp-2 @[36rem]:line-clamp-3",
+              isCommand && "font-mono text-2xs",
+              isMuted && "italic text-muted-foreground",
+            )}
+          >
+            {step.text}
+          </p>
+          {step.detail ? (
+            <p
+              className={cn(
+                "min-w-0 break-words line-clamp-2 opacity-90",
+                step.detailMono && "font-mono text-2xs",
+              )}
+            >
+              {step.detail}
+            </p>
+          ) : null}
+        </div>
       </div>
     </div>
   );
@@ -328,9 +344,9 @@ const AgentCardTile = memo(function AgentCardTile({
         </div>
       </div>
 
-      {/* Stage: pixel-art room + comic speech bubble */}
-      <div className="flex min-w-0 flex-col-reverse gap-2.5 @[21rem]:flex-row @[21rem]:items-center">
-        <AgentMascot skin={skin} mood={mood} className="w-32 @[21rem]:w-36" />
+      {/* Stage: full-width room with top overlay bubble on narrow cards; fixed-width room + side bubble on wide cards */}
+      <div className="relative flex min-w-0 items-center @[36rem]:gap-4">
+        <AgentMascot skin={skin} mood={mood} className="w-full @[36rem]:w-84 @[36rem]:max-w-88" />
         {live.step ? <SpeechBubble step={live.step} /> : null}
       </div>
 

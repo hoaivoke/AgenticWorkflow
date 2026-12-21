@@ -22,7 +22,7 @@ export const AgentMascot = memo(function AgentMascot({ skin, mood, className }: 
       data-mascot-skin={skin}
       data-mascot-mood={mood}
       className={cn(
-        "inline-flex aspect-16/9 w-32 shrink-0 overflow-hidden rounded-md border border-border/60",
+        "inline-flex aspect-16/9 w-full shrink-0 overflow-hidden rounded-md border border-border/60",
         className,
       )}
     >
