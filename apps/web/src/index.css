@@ -770,19 +770,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   margin-inline-start: var(--live-activity-focus-width);
 }
 
-/* t3code-pm: one-shot 600ms mascot activity burst keyed by alternating classes; never loops. */
+/* t3code-pm: finite ~1.5s activity burst keyed by alternating classes; never loops infinitely. */
 @keyframes pm-mascot-hop-a {
   0%,
   100% {
     transform: translateY(0);
   }
-  25% {
-    transform: translateY(-2px);
-  }
-  55% {
-    transform: translateY(0);
-  }
-  78% {
+  50% {
     transform: translateY(-1px);
   }
 }
@@ -792,13 +786,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   100% {
     transform: translateY(0);
   }
-  25% {
-    transform: translateY(-2px);
-  }
-  55% {
-    transform: translateY(0);
-  }
-  78% {
+  50% {
     transform: translateY(-1px);
   }
 }
@@ -808,13 +796,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   100% {
     transform: translateY(0);
   }
-  20%,
-  60% {
+  50% {
     transform: translateY(1px);
-  }
-  40%,
-  80% {
-    transform: translateY(0);
   }
 }
 
@@ -823,27 +806,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   100% {
     transform: translateY(0);
   }
-  20%,
-  60% {
+  50% {
     transform: translateY(1px);
-  }
-  40%,
-  80% {
-    transform: translateY(0);
   }
 }
 
 @keyframes pm-mascot-tap-right-a {
   0%,
   100% {
-    transform: translateY(0);
-  }
-  30%,
-  70% {
     transform: translateY(1px);
   }
-  50%,
-  90% {
+  50% {
     transform: translateY(0);
   }
 }
@@ -851,33 +824,84 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 @keyframes pm-mascot-tap-right-b {
   0%,
   100% {
-    transform: translateY(0);
-  }
-  30%,
-  70% {
     transform: translateY(1px);
   }
-  50%,
-  90% {
+  50% {
     transform: translateY(0);
+  }
+}
+
+@keyframes pm-mascot-screen-a {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  33% {
+    opacity: 0.6;
+  }
+  66% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes pm-mascot-screen-b {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  33% {
+    opacity: 0.6;
+  }
+  66% {
+    opacity: 0.92;
+  }
+}
+
+@keyframes pm-mascot-bubble-a {
+  0% {
+    opacity: 0.72;
+    transform: translateY(2px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pm-mascot-bubble-b {
+  0% {
+    opacity: 0.72;
+    transform: translateY(2px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
 @utility pm-mascot-burst-a {
   & [data-mascot-part="body"] {
-    animation: pm-mascot-hop-a 600ms steps(4, end) 1;
+    animation: pm-mascot-hop-a 500ms steps(2, end) 3;
   }
   & [data-mascot-part="arm-left"] {
-    animation: pm-mascot-tap-left-a 600ms steps(2, end) 1;
+    animation: pm-mascot-tap-left-a 300ms steps(2, end) 5;
   }
   & [data-mascot-part="arm-right"] {
-    animation: pm-mascot-tap-right-a 600ms steps(2, end) 1;
+    animation: pm-mascot-tap-right-a 300ms steps(2, end) 5;
+  }
+  & [data-mascot-part="screen"] {
+    animation: pm-mascot-screen-a 500ms steps(3, end) 3;
+  }
+  & [data-mascot-part="bubble"] {
+    animation: pm-mascot-bubble-a 240ms steps(3, end) 1;
   }
 
   @media (prefers-reduced-motion: reduce) {
     & [data-mascot-part="body"],
     & [data-mascot-part="arm-left"],
-    & [data-mascot-part="arm-right"] {
+    & [data-mascot-part="arm-right"],
+    & [data-mascot-part="screen"],
+    & [data-mascot-part="bubble"] {
       animation: none;
     }
   }
@@ -885,19 +909,27 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 @utility pm-mascot-burst-b {
   & [data-mascot-part="body"] {
-    animation: pm-mascot-hop-b 600ms steps(4, end) 1;
+    animation: pm-mascot-hop-b 500ms steps(2, end) 3;
   }
   & [data-mascot-part="arm-left"] {
-    animation: pm-mascot-tap-left-b 600ms steps(2, end) 1;
+    animation: pm-mascot-tap-left-b 300ms steps(2, end) 5;
   }
   & [data-mascot-part="arm-right"] {
-    animation: pm-mascot-tap-right-b 600ms steps(2, end) 1;
+    animation: pm-mascot-tap-right-b 300ms steps(2, end) 5;
+  }
+  & [data-mascot-part="screen"] {
+    animation: pm-mascot-screen-b 500ms steps(3, end) 3;
+  }
+  & [data-mascot-part="bubble"] {
+    animation: pm-mascot-bubble-b 240ms steps(3, end) 1;
   }
 
   @media (prefers-reduced-motion: reduce) {
     & [data-mascot-part="body"],
     & [data-mascot-part="arm-left"],
-    & [data-mascot-part="arm-right"] {
+    & [data-mascot-part="arm-right"],
+    & [data-mascot-part="screen"],
+    & [data-mascot-part="bubble"] {
       animation: none;
     }
   }

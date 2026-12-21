@@ -3,10 +3,62 @@
 [data-pm-mascot] {
   --mascot-sleep: #64748b;
   --mascot-alert: #d97706;
+  --room-wall: #f4efe6;
+  --room-wall-lower: #e9e0d2;
+  --room-trim: #d6cab8;
+  --room-floor: #d5ba98;
+  --room-floor-line: #c4a682;
+  --room-frame: #8f7a62;
+  --room-frame-light: #b8a38b;
+  --room-sky: #bfe3ff;
+  --room-sky-detail: #ffffff;
+  --room-wood: #a3744b;
+  --room-desk-top: #b8875a;
+  --room-desk-shade: #8d613c;
+  --room-monitor-bezel: #3f3f46;
+  --room-screen-bg: #1e293b;
+  --room-screen-glow: #38bdf8;
+  --room-screen-done: #34d399;
+  --room-screen-error: #f87171;
+  --room-chair: #52525b;
+  --room-chair-shade: #3f3f46;
+  --room-plant: #3d9970;
+  --room-plant-light: #5ec492;
+  --room-pot: #c26d4a;
+  --room-book-a: #60a5fa;
+  --room-book-b: #f59e0b;
+  --room-book-c: #f472b6;
+  --room-mug: #f8fafc;
 
   @variant dark {
     --mascot-sleep: #94a3b8;
     --mascot-alert: #fbbf24;
+    --room-wall: #1f222d;
+    --room-wall-lower: #181b24;
+    --room-trim: #2b3040;
+    --room-floor: #27222b;
+    --room-floor-line: #1f1b24;
+    --room-frame: #4b5268;
+    --room-frame-light: #646d87;
+    --room-sky: #111834;
+    --room-sky-detail: #e2e8f0;
+    --room-wood: #5e4332;
+    --room-desk-top: #6d4f3a;
+    --room-desk-shade: #4c3627;
+    --room-monitor-bezel: #52525b;
+    --room-screen-bg: #0f172a;
+    --room-screen-glow: #60a5fa;
+    --room-screen-done: #4ade80;
+    --room-screen-error: #fb7185;
+    --room-chair: #3f4454;
+    --room-chair-shade: #2b2f3c;
+    --room-plant: #2e8b66;
+    --room-plant-light: #4ade80;
+    --room-pot: #a85a3a;
+    --room-book-a: #3b82f6;
+    --room-book-b: #d97706;
+    --room-book-c: #ec4899;
+    --room-mug: #cbd5e1;
   }
 }
 
