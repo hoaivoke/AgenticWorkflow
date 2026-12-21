@@ -1,4 +1,37 @@
 {
+  "05dfcce50b0f73be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["active"], "/", ["count"], " worker active"],
+        "other": [["active"], "/", ["count"], " workers active"]
+      }
+    ]
+  ],
+  "ee4d104c54e60bd3": "Agents",
+  "c68de7c9dca2aec2": "Agents breadcrumb",
+  "1a484f22e5429f26": [["count"], " needs input"],
+  "8d8b53f61fcb4f53": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent"],
+        "other": [["count"], " agents"]
+      }
+    ]
+  ],
+  "8d0f2b9068b2dd1e": "Working",
+  "829c7cbfa284e534": "Waiting",
+  "8ed8eb41366962b4": "Needs input",
+  "9bdd244649fd4016": "Done",
+  "aa70e4da87f79ef6": "Failed",
+  "6e72b92e66f4b7a5": "Coordinator",
+  "3a38d8a4f875951a": "Agents",
+  "de50015b1ed2d093": "No active agents",
+  "e3d6e97543595d1b": "Running threads, waiting runs, and active swarms appear here with live status.",
+  "6f287e34818622a9": "Solo agents",
   "5f57f3ac58f21b31": "Mode",
   "7c9c998c5cc16bbe": "Single",
   "879e4616c9c496c7": "Swarm",
@@ -43,6 +76,23 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
+  "65be89b1c0d9ad92": "Needs approval to run a command",
+  "3b271e7949bf2813": "Needs approval to read a file",
+  "8345d6e68a5e3bd3": "Needs approval to edit files",
+  "b8cae416caa6bbfb": "Needs input for a tool request",
+  "458b2dc16d93ab7b": "Needs permission to continue",
+  "8bb2558e883f209c": "Needs approval for a tool call",
+  "ef5edd2b47698b04": "Waiting for your answer",
+  "ddbc0e2b4732afcf": "Needs sign-in to continue",
+  "8f87dd57633cf866": "Needs approval",
+  "4ca2baf7556ee2af": "Waiting for input",
+  "c625f80c556fe02c": "Preparing workspace",
+  "9940b7e325a564eb": "Starting run",
+  "f5655e9e3559a718": "Working",
+  "5fd3e9d8430ef53c": "Queued",
+  "522d9cf03359e241": "Waiting",
+  "f54237f87c6dc7b3": "Waiting for swarm workers",
+  "72dba8a6224b38cf": "Run failed",
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Reset app update checks to default",
   "ff1943c849139c6b": "Check for app updates automatically",

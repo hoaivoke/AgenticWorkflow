@@ -1,4 +1,37 @@
 {
+  "05dfcce50b0f73be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["워커 ", ["active"], "/", ["count"], " 활성"],
+        "other": ["워커 ", ["active"], "/", ["count"], " 활성"]
+      }
+    ]
+  ],
+  "ee4d104c54e60bd3": "에이전트",
+  "c68de7c9dca2aec2": "에이전트 경로",
+  "1a484f22e5429f26": [["count"], "개 입력 필요"],
+  "8d8b53f61fcb4f53": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["에이전트 ", ["count"], "개"],
+        "other": ["에이전트 ", ["count"], "개"]
+      }
+    ]
+  ],
+  "8d0f2b9068b2dd1e": "작업 중",
+  "829c7cbfa284e534": "대기 중",
+  "8ed8eb41366962b4": "입력 필요",
+  "9bdd244649fd4016": "완료",
+  "aa70e4da87f79ef6": "실패",
+  "6e72b92e66f4b7a5": "코디네이터",
+  "3a38d8a4f875951a": "에이전트",
+  "de50015b1ed2d093": "활성 에이전트 없음",
+  "e3d6e97543595d1b": "실행 중인 스레드, 대기 중인 실행, 활성 Swarm이 실시간 상태로 여기에 표시됩니다.",
+  "6f287e34818622a9": "단독 에이전트",
   "5f57f3ac58f21b31": "모드",
   "7c9c998c5cc16bbe": "단일",
   "879e4616c9c496c7": "Swarm",
@@ -43,6 +76,23 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
+  "65be89b1c0d9ad92": "명령 실행 승인이 필요합니다",
+  "3b271e7949bf2813": "파일 읽기 승인이 필요합니다",
+  "8345d6e68a5e3bd3": "파일 편집 승인이 필요합니다",
+  "b8cae416caa6bbfb": "도구 요청에 입력이 필요합니다",
+  "458b2dc16d93ab7b": "계속하려면 권한이 필요합니다",
+  "8bb2558e883f209c": "도구 호출 승인이 필요합니다",
+  "ef5edd2b47698b04": "답변을 기다리는 중",
+  "ddbc0e2b4732afcf": "계속하려면 로그인이 필요합니다",
+  "8f87dd57633cf866": "승인 필요",
+  "4ca2baf7556ee2af": "입력 대기 중",
+  "c625f80c556fe02c": "작업 공간 준비 중",
+  "9940b7e325a564eb": "실행 시작 중",
+  "f5655e9e3559a718": "작업 중",
+  "5fd3e9d8430ef53c": "대기열에 있음",
+  "522d9cf03359e241": "대기 중",
+  "f54237f87c6dc7b3": "Swarm 워커 대기 중",
+  "72dba8a6224b38cf": "실행 실패",
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "앱 업데이트 확인을 기본값으로 재설정",
   "ff1943c849139c6b": "앱 업데이트 자동 확인",

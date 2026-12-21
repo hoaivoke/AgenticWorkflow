@@ -1,4 +1,37 @@
 {
+  "05dfcce50b0f73be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["active"], "/", ["count"], " worker ativo"],
+        "other": [["active"], "/", ["count"], " workers ativos"]
+      }
+    ]
+  ],
+  "ee4d104c54e60bd3": "Agentes",
+  "c68de7c9dca2aec2": "Trilha de agentes",
+  "1a484f22e5429f26": [["count"], " aguardando entrada"],
+  "8d8b53f61fcb4f53": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agente"],
+        "other": [["count"], " agentes"]
+      }
+    ]
+  ],
+  "8d0f2b9068b2dd1e": "Trabalhando",
+  "829c7cbfa284e534": "Aguardando",
+  "8ed8eb41366962b4": "Precisa de entrada",
+  "9bdd244649fd4016": "Concluído",
+  "aa70e4da87f79ef6": "Falhou",
+  "6e72b92e66f4b7a5": "Coordenador",
+  "3a38d8a4f875951a": "Agentes",
+  "de50015b1ed2d093": "Nenhum agente ativo",
+  "e3d6e97543595d1b": "Threads em execução, execuções em espera e swarms ativos aparecem aqui com status ao vivo.",
+  "6f287e34818622a9": "Agentes individuais",
   "5f57f3ac58f21b31": "Modo",
   "7c9c998c5cc16bbe": "Único",
   "879e4616c9c496c7": "Swarm",
@@ -43,6 +76,23 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
+  "65be89b1c0d9ad92": "Precisa de aprovação para executar um comando",
+  "3b271e7949bf2813": "Precisa de aprovação para ler um arquivo",
+  "8345d6e68a5e3bd3": "Precisa de aprovação para editar arquivos",
+  "b8cae416caa6bbfb": "Precisa de entrada para uma solicitação de ferramenta",
+  "458b2dc16d93ab7b": "Precisa de permissão para continuar",
+  "8bb2558e883f209c": "Precisa de aprovação para uma chamada de ferramenta",
+  "ef5edd2b47698b04": "Aguardando sua resposta",
+  "ddbc0e2b4732afcf": "Precisa entrar para continuar",
+  "8f87dd57633cf866": "Precisa de aprovação",
+  "4ca2baf7556ee2af": "Aguardando entrada",
+  "c625f80c556fe02c": "Preparando espaço de trabalho",
+  "9940b7e325a564eb": "Iniciando execução",
+  "f5655e9e3559a718": "Trabalhando",
+  "5fd3e9d8430ef53c": "Na fila",
+  "522d9cf03359e241": "Aguardando",
+  "f54237f87c6dc7b3": "Aguardando workers do swarm",
+  "72dba8a6224b38cf": "Execução falhou",
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Redefinir a verificação de atualizações do app",
   "ff1943c849139c6b": "Verificar atualizações do app automaticamente",

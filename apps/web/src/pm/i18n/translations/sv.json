@@ -1,4 +1,37 @@
 {
+  "05dfcce50b0f73be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["active"], "/", ["count"], " worker aktiv"],
+        "other": [["active"], "/", ["count"], " workers aktiva"]
+      }
+    ]
+  ],
+  "ee4d104c54e60bd3": "Agenter",
+  "c68de7c9dca2aec2": "Navigeringsstig för agenter",
+  "1a484f22e5429f26": [["count"], " kräver svar"],
+  "8d8b53f61fcb4f53": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " agent"],
+        "other": [["count"], " agenter"]
+      }
+    ]
+  ],
+  "8d0f2b9068b2dd1e": "Arbetar",
+  "829c7cbfa284e534": "Väntar",
+  "8ed8eb41366962b4": "Behöver svar",
+  "9bdd244649fd4016": "Klar",
+  "aa70e4da87f79ef6": "Misslyckades",
+  "6e72b92e66f4b7a5": "Koordinator",
+  "3a38d8a4f875951a": "Agenter",
+  "de50015b1ed2d093": "Inga aktiva agenter",
+  "e3d6e97543595d1b": "Körande trådar, väntande körningar och aktiva swarms visas här med livestatus.",
+  "6f287e34818622a9": "Ensamma agenter",
   "5f57f3ac58f21b31": "Läge",
   "7c9c998c5cc16bbe": "Enskild",
   "879e4616c9c496c7": "Swarm",
@@ -43,6 +76,23 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
+  "65be89b1c0d9ad92": "Kräver godkännande för att köra ett kommando",
+  "3b271e7949bf2813": "Kräver godkännande för att läsa en fil",
+  "8345d6e68a5e3bd3": "Kräver godkännande för att redigera filer",
+  "b8cae416caa6bbfb": "Kräver inmatning för en verktygsbegäran",
+  "458b2dc16d93ab7b": "Kräver behörighet för att fortsätta",
+  "8bb2558e883f209c": "Kräver godkännande för ett verktygsanrop",
+  "ef5edd2b47698b04": "Väntar på ditt svar",
+  "ddbc0e2b4732afcf": "Kräver inloggning för att fortsätta",
+  "8f87dd57633cf866": "Kräver godkännande",
+  "4ca2baf7556ee2af": "Väntar på inmatning",
+  "c625f80c556fe02c": "Förbereder arbetsyta",
+  "9940b7e325a564eb": "Startar körning",
+  "f5655e9e3559a718": "Arbetar",
+  "5fd3e9d8430ef53c": "I kö",
+  "522d9cf03359e241": "Väntar",
+  "f54237f87c6dc7b3": "Väntar på swarm-workers",
+  "72dba8a6224b38cf": "Körningen misslyckades",
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "Återställ sökning efter appuppdateringar",
   "ff1943c849139c6b": "Sök efter appuppdateringar automatiskt",

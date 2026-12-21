@@ -1,4 +1,37 @@
 {
+  "05dfcce50b0f73be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["active"], "/", ["count"], " 个工作节点活跃"],
+        "other": [["active"], "/", ["count"], " 个工作节点活跃"]
+      }
+    ]
+  ],
+  "ee4d104c54e60bd3": "智能体",
+  "c68de7c9dca2aec2": "智能体面包屑",
+  "1a484f22e5429f26": [["count"], " 项需要输入"],
+  "8d8b53f61fcb4f53": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " 个智能体"],
+        "other": [["count"], " 个智能体"]
+      }
+    ]
+  ],
+  "8d0f2b9068b2dd1e": "运行中",
+  "829c7cbfa284e534": "等待中",
+  "8ed8eb41366962b4": "需要输入",
+  "9bdd244649fd4016": "已完成",
+  "aa70e4da87f79ef6": "失败",
+  "6e72b92e66f4b7a5": "协调者",
+  "3a38d8a4f875951a": "智能体",
+  "de50015b1ed2d093": "没有活跃的智能体",
+  "e3d6e97543595d1b": "正在运行的线程、等待中的任务和活跃的 Swarm 会在此实时显示状态。",
+  "6f287e34818622a9": "独立智能体",
   "5f57f3ac58f21b31": "模式",
   "7c9c998c5cc16bbe": "单个",
   "879e4616c9c496c7": "Swarm",
@@ -43,6 +76,23 @@
   "0a4502fe638a6063": ["Message #", ["channel"], " or @worker"],
   "d89ecc9a52fd8e52": "Post to swarm board",
   "dcd847937db3ae92": "Send swarm post",
+  "65be89b1c0d9ad92": "需要批准运行命令",
+  "3b271e7949bf2813": "需要批准读取文件",
+  "8345d6e68a5e3bd3": "需要批准编辑文件",
+  "b8cae416caa6bbfb": "需要为工具请求提供输入",
+  "458b2dc16d93ab7b": "需要权限才能继续",
+  "8bb2558e883f209c": "需要批准工具调用",
+  "ef5edd2b47698b04": "正在等待你的回复",
+  "ddbc0e2b4732afcf": "需要登录才能继续",
+  "8f87dd57633cf866": "需要批准",
+  "4ca2baf7556ee2af": "等待输入",
+  "c625f80c556fe02c": "正在准备工作区",
+  "9940b7e325a564eb": "正在启动运行",
+  "f5655e9e3559a718": "运行中",
+  "5fd3e9d8430ef53c": "排队中",
+  "522d9cf03359e241": "等待中",
+  "f54237f87c6dc7b3": "正在等待 Swarm 工作节点",
+  "72dba8a6224b38cf": "运行失败",
   "d60ce815245101d9": "Check Agent Space's GitHub releases for a new version at launch and every four hours. When off, it checks only when you choose Check for Updates.",
   "fbcb85aff7f71ca5": "将应用更新检查重置为默认",
   "ff1943c849139c6b": "自动检查应用更新",
