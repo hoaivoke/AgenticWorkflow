@@ -1,6 +1,7 @@
 @reference "../index.css";
 
-[data-pm-mascot] {
+[data-pm-office-room] {
+  --px: 3px;
   --mascot-sleep: #64748b;
   --mascot-alert: #d97706;
   --room-wall: #f4efe6;
@@ -17,9 +18,13 @@
   --room-desk-shade: #8d613c;
   --room-monitor-bezel: #3f3f46;
   --room-screen-bg: #1e293b;
+  --room-screen-off: #111827;
   --room-screen-glow: #38bdf8;
   --room-screen-done: #34d399;
   --room-screen-error: #f87171;
+  --room-cursor: #f8fafc;
+  --room-kb: #52525b;
+  --room-kb-key: #e4e4e7;
   --room-chair: #52525b;
   --room-chair-shade: #3f3f46;
   --room-plant: #3d9970;
@@ -29,6 +34,18 @@
   --room-book-b: #f59e0b;
   --room-book-c: #f472b6;
   --room-mug: #f8fafc;
+  --room-door: #a3744b;
+  --room-door-shade: #7c5534;
+  --room-door-frame: #6d4c31;
+  --room-door-knob: #f59e0b;
+  --room-door-opening: #27222b;
+  --room-rug: #b86a52;
+  --room-rug-border: #8d4b37;
+  --room-rug-accent: #e8c7b0;
+
+  @container (min-width: 34rem) {
+    --px: 4px;
+  }
 
   @variant dark {
     --mascot-sleep: #94a3b8;
@@ -47,9 +64,13 @@
     --room-desk-shade: #4c3627;
     --room-monitor-bezel: #52525b;
     --room-screen-bg: #0f172a;
+    --room-screen-off: #090d16;
     --room-screen-glow: #60a5fa;
     --room-screen-done: #4ade80;
     --room-screen-error: #fb7185;
+    --room-cursor: #f8fafc;
+    --room-kb: #52525b;
+    --room-kb-key: #d4d4d8;
     --room-chair: #3f4454;
     --room-chair-shade: #2b2f3c;
     --room-plant: #2e8b66;
@@ -59,7 +80,86 @@
     --room-book-b: #d97706;
     --room-book-c: #ec4899;
     --room-mug: #cbd5e1;
+    --room-door: #5c402e;
+    --room-door-shade: #3f2b1f;
+    --room-door-frame: #76543d;
+    --room-door-knob: #fbbf24;
+    --room-door-opening: #090b10;
+    --room-rug: #4d2f3c;
+    --room-rug-border: #6e4254;
+    --room-rug-accent: #8f5c70;
   }
+}
+
+[data-pm-office-wall] {
+  background: linear-gradient(
+    to bottom,
+    var(--room-wall) 0,
+    var(--room-wall) calc(13 * var(--px)),
+    var(--room-trim) calc(13 * var(--px)),
+    var(--room-trim) calc(14 * var(--px)),
+    var(--room-wall-lower) calc(14 * var(--px)),
+    var(--room-wall-lower) calc(17 * var(--px)),
+    var(--room-trim) calc(17 * var(--px)),
+    var(--room-trim) 100%
+  );
+  height: calc(18 * var(--px));
+}
+
+[data-pm-office-floor] {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--room-floor) 0,
+    var(--room-floor) calc(4 * var(--px)),
+    var(--room-floor-line) calc(4 * var(--px)),
+    var(--room-floor-line) calc(5 * var(--px))
+  );
+}
+
+/* Fixed pixel-unit sprite dimensions: every sprite scales strictly by --px, never fluidly. */
+[data-pm-sprite="bot"] {
+  width: calc(16 * var(--px));
+  height: calc(15 * var(--px));
+}
+
+[data-pm-sprite="desk"] {
+  width: calc(34 * var(--px));
+  height: calc(22 * var(--px));
+}
+
+[data-pm-sprite="coord-table"] {
+  width: calc(52 * var(--px));
+  height: calc(26 * var(--px));
+}
+
+[data-pm-sprite="door"] {
+  width: calc(14 * var(--px));
+  height: calc(17 * var(--px));
+}
+
+[data-pm-sprite="window"] {
+  width: calc(16 * var(--px));
+  height: calc(13 * var(--px));
+}
+
+[data-pm-sprite="shelf"] {
+  width: calc(15 * var(--px));
+  height: calc(8 * var(--px));
+}
+
+[data-pm-sprite="plant"] {
+  width: calc(9 * var(--px));
+  height: calc(14 * var(--px));
+}
+
+[data-pm-seat-anchor="worker"] {
+  left: calc(3 * var(--px));
+  top: calc(1 * var(--px));
+}
+
+[data-pm-seat-anchor="coordinator"] {
+  left: calc(5 * var(--px));
+  top: calc(2 * var(--px));
 }
 
 [data-pm-mascot][data-mascot-skin="claude"] {

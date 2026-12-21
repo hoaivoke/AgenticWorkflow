@@ -7,16 +7,18 @@ import {
   AlertTriangleIcon,
   ArrowUpIcon,
   BotIcon,
+  CheckCircle2Icon,
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
   LayersIcon,
   UsersRoundIcon,
 } from "lucide-react";
-import { memo, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { isElectron } from "~/env";
 import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
 import {
   Empty,
   EmptyDescription,
@@ -25,6 +27,7 @@ import {
   EmptyTitle,
 } from "../components/ui/empty";
 import { ScrollArea } from "../components/ui/scroll-area";
+import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { SidebarInset } from "../components/ui/sidebar";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../components/WorkspacePageContainer";
@@ -37,22 +40,35 @@ import { useQuietThreadProjection } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { providersByEnvironmentIgnoringCheckedAtAtom } from "../state/server";
 import { buildThreadRouteParams } from "../threadRoutes";
-import { AgentMascot } from "./AgentMascot";
 import {
-  countSwarmActiveMembers,
+  BotSprite,
+  CoordinatorTableSprite,
+  DeskSprite,
+  OfficeBackWall,
+  type ScreenState,
+} from "./AgentMascot";
+import {
+  advanceAgentLeavingToWalking,
+  completeAgentEnter,
+  completeAgentExit,
+  countRoomActiveOccupants,
+  createInitialOfficeRoomsState,
   deriveAgentLiveSummary,
   formatAgentElapsed,
   formatWorktreeFolderName,
   isAgentMoodActive,
-  selectLiveProjectionKeys,
+  reconcileOfficeRooms,
+  selectLiveProjectionKeysFromRooms,
   toAgentGroups,
-  type AgentCard,
   type AgentGroup,
   type AgentMood,
   type AgentStep,
   type AgentTokenStats,
-  type ProviderSkin,
+  type OfficeRoomsState,
+  type OfficeRoomState,
+  type RoomOccupant,
 } from "./agentsDashboard.logic";
+import { FINISH_HOLD_MS, startOfficeBotWalk, type WalkHandle } from "./officeRoomMotion";
 import { usePmIndex } from "./state";
 import { useThreadShells } from "./threadShells";
 
@@ -65,6 +81,28 @@ const MOOD_BADGE_VARIANT: Record<AgentMood, MoodBadgeVariant> = {
   done: "success",
   failed: "error",
 };
+
+const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
+
+function subscribeReducedMotion(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return () => {};
+  }
+  const mql = window.matchMedia(REDUCED_MOTION_QUERY);
+  mql.addEventListener("change", onStoreChange);
+  return () => mql.removeEventListener("change", onStoreChange);
+}
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") {
+    return false;
+  }
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+}
+
+function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, getReducedMotionSnapshot, () => false);
+}
 
 function moodLabel(mood: AgentMood, gt: ReturnType<typeof useGT>): string {
   switch (mood) {
@@ -81,7 +119,7 @@ function moodLabel(mood: AgentMood, gt: ReturnType<typeof useGT>): string {
   }
 }
 
-function SpeechBubble({ step }: { readonly step: AgentStep }) {
+function DeskBubble({ step }: { readonly step: AgentStep }) {
   const isAlert = step.kind === "alert";
   const isFailed = step.kind === "failed";
   const isCommand = step.kind === "command";
@@ -92,33 +130,18 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
     <div
       data-mascot-part="bubble"
       className={cn(
-        // Narrow cards: overlay the upper wall area with tail pointing down at the bot's head.
-        // Wide cards (>= 36rem, e.g. coordinator): sit beside the fixed-width room pointing left.
-        "pointer-events-none absolute top-2 left-[18%] z-10 flex min-w-0 max-w-[76%] items-center rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-sm backdrop-blur-xs @[36rem]:pointer-events-auto @[36rem]:relative @[36rem]:inset-auto @[36rem]:min-h-14 @[36rem]:max-w-none @[36rem]:flex-1 @[36rem]:px-3 @[36rem]:py-2 @[36rem]:shadow-xs @[36rem]:backdrop-blur-none",
+        "relative flex max-h-14 w-full min-w-0 items-center rounded-lg border px-2 py-1 text-2xs leading-snug shadow-xs",
         isAlert
-          ? "border-warning/65 bg-card/92 text-warning-foreground @[36rem]:bg-warning/10"
+          ? "border-warning/65 bg-card text-warning-foreground"
           : isFailed
-            ? "border-destructive/55 bg-card/92 text-destructive-foreground @[36rem]:bg-destructive/10"
-            : "border-border/85 bg-card/88 text-foreground @[36rem]:bg-background/90",
+            ? "border-destructive/55 bg-card text-destructive-foreground"
+            : "border-border/85 bg-card/95 text-foreground",
       )}
     >
-      {/* Left-pointing comic tail on wide cards */}
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute top-5 -left-1.5 hidden size-2.5 rotate-45 border-b border-l @[36rem]:block",
-          isAlert
-            ? "border-warning/65 bg-warning/10"
-            : isFailed
-              ? "border-destructive/55 bg-destructive/10"
-              : "border-border/85 bg-background",
-        )}
-      />
-      {/* Down-pointing comic tail on narrow cards, aimed at the bot's head */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          "pointer-events-none absolute -bottom-1.5 left-7 block size-2.5 rotate-45 border-r border-b @[36rem]:hidden",
+          "pointer-events-none absolute -bottom-1 left-7 block size-2 rotate-45 border-r border-b",
           isAlert
             ? "border-warning/65 bg-card"
             : isFailed
@@ -126,19 +149,19 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
               : "border-border/85 bg-card",
         )}
       />
-      <div className="relative flex min-w-0 flex-1 items-start gap-1.5">
+      <div className="relative flex min-w-0 flex-1 items-start gap-1">
         {isAlert ? (
           <AlertTriangleIcon
             aria-hidden="true"
-            className="mt-0.5 size-3.5 shrink-0 text-warning-foreground"
+            className="mt-0.5 size-3 shrink-0 text-warning-foreground"
           />
         ) : null}
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p
             className={cn(
               "min-w-0 break-words",
-              hasDetail ? "truncate font-medium" : "line-clamp-2 @[36rem]:line-clamp-3",
-              isCommand && "font-mono text-2xs",
+              hasDetail ? "truncate font-medium" : "line-clamp-2",
+              isCommand && "font-mono text-3xs",
               isMuted && "italic text-muted-foreground",
             )}
           >
@@ -147,8 +170,8 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
           {step.detail ? (
             <p
               className={cn(
-                "min-w-0 break-words line-clamp-2 opacity-90",
-                step.detailMono && "font-mono text-2xs",
+                "min-w-0 break-words line-clamp-1 opacity-90",
+                step.detailMono && "font-mono text-3xs",
               )}
             >
               {step.detail}
@@ -160,7 +183,7 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
   );
 }
 
-function AgentStatsRow({
+function DeskStatsRow({
   tokens,
   elapsed,
   stepCount,
@@ -182,27 +205,27 @@ function AgentStatsRow({
     tokens === null
       ? null
       : tokens.maxTokens !== null && tokens.usedPercentage !== null
-        ? `${formatTokens(tokens.usedTokens, locale)} / ${formatTokens(tokens.maxTokens, locale)} (${tokens.usedPercentage}%)`
+        ? `${formatTokens(tokens.usedTokens, locale)}/${formatTokens(tokens.maxTokens, locale)} (${tokens.usedPercentage}%)`
         : formatTokens(tokens.usedTokens, locale);
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/50 pt-2 text-2xs text-muted-foreground tabular-nums">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-3xs text-muted-foreground tabular-nums">
       {contextLabel ? <span className="truncate font-mono">{contextLabel}</span> : null}
       {tokens?.outputTokens != null ? (
         <span className="inline-flex items-center gap-0.5 font-mono">
-          <ArrowUpIcon aria-hidden="true" className="size-3 shrink-0" />
+          <ArrowUpIcon aria-hidden="true" className="size-2.5 shrink-0" />
           {formatTokens(tokens.outputTokens, locale)}
         </span>
       ) : null}
       {elapsed ? (
-        <span className="inline-flex items-center gap-1">
-          <ClockIcon aria-hidden="true" className="size-3 shrink-0" />
+        <span className="inline-flex items-center gap-0.5">
+          <ClockIcon aria-hidden="true" className="size-2.5 shrink-0" />
           {elapsed}
         </span>
       ) : null}
       {hasSteps ? (
-        <span className="inline-flex items-center gap-1">
-          <LayersIcon aria-hidden="true" className="size-3 shrink-0" />
+        <span className="inline-flex items-center gap-0.5">
+          <LayersIcon aria-hidden="true" className="size-2.5 shrink-0" />
           {gt`${plural(
             { count: stepCount },
             {
@@ -216,60 +239,74 @@ function AgentStatsRow({
   );
 }
 
-interface AgentCardTileProps {
-  readonly threadKey: string;
-  readonly title: string;
-  readonly memberName: string | undefined;
-  readonly skin: ProviderSkin;
-  readonly model: string;
-  readonly mood: AgentMood;
-  readonly projectName: string;
-  readonly branch: string | null;
-  readonly worktreePath: string | null;
-  readonly doing: string;
-  readonly activityTick: number;
-  readonly activityStartedAt: string | null;
-  readonly waitingForWorkers: ReadonlyArray<string> | undefined;
-  readonly subscribeLive: boolean;
-  readonly nowMs: number;
-  readonly role: "coordinator" | "worker" | "solo";
-  readonly onOpen: (threadKey: string) => void;
-}
-
-const AgentCardTile = memo(function AgentCardTile({
-  threadKey,
-  title,
-  memberName,
-  skin,
-  model,
-  mood,
+function DeskLocationTooltip({
   projectName,
   branch,
   worktreePath,
-  doing,
-  activityTick,
-  activityStartedAt,
-  waitingForWorkers,
+}: {
+  readonly projectName: string;
+  readonly branch: string | null;
+  readonly worktreePath: string | null;
+}) {
+  const worktreeName = formatWorktreeFolderName(worktreePath);
+  const locationBranch = branch ?? worktreeName;
+  if (!projectName && !locationBranch) return null;
+  return (
+    <span className="inline-flex items-center gap-1.5 text-xs">
+      {projectName ? <span className="font-medium">{projectName}</span> : null}
+      {locationBranch ? (
+        <span className="inline-flex items-center gap-1 font-mono text-2xs opacity-85">
+          {branch ? (
+            <GitBranchIcon aria-hidden="true" className="size-3 shrink-0" />
+          ) : (
+            <FolderGit2Icon aria-hidden="true" className="size-3 shrink-0" />
+          )}
+          {locationBranch}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+interface OccupiedDeskProps {
+  readonly occupant: RoomOccupant;
+  readonly variant: "coordinator" | "worker";
+  readonly subscribeLive: boolean;
+  readonly nowMs: number;
+  readonly onOpen: (threadKey: string) => void;
+  readonly onSeatEl: (threadKey: string, el: HTMLElement | null) => void;
+}
+
+const OccupiedDesk = memo(function OccupiedDesk({
+  occupant,
+  variant,
   subscribeLive,
   nowMs,
-  role,
   onOpen,
-}: AgentCardTileProps) {
+  onSeatEl,
+}: OccupiedDeskProps) {
   const gt = useGT();
   const m = useMessages();
-  const threadRef = subscribeLive ? parseScopedThreadKey(threadKey) : null;
+  const { card, presence, leavingStage } = occupant;
+  const threadRef = subscribeLive ? parseScopedThreadKey(card.threadKey) : null;
   const liveThread = useQuietThreadProjection(threadRef);
   const live = deriveAgentLiveSummary(
     {
-      mood,
-      doing,
-      ...(waitingForWorkers !== undefined ? { waitingForWorkers } : {}),
+      mood: card.mood,
+      doing: card.doing,
+      ...(card.waitingForWorkers !== undefined
+        ? { waitingForWorkers: card.waitingForWorkers }
+        : {}),
     },
     liveThread?.projection,
     m,
   );
 
-  const activityKey = `${activityTick}:${live.step?.key ?? ""}`;
+  const isWalking =
+    presence === "entering" || (presence === "leaving" && leavingStage === "walking");
+  const isFinishing = presence === "leaving" && leavingStage === "finishing";
+
+  const activityKey = `${card.activityTick}:${live.step?.key ?? ""}`;
   const [burstState, setBurstState] = useState<{
     readonly seen: string;
     readonly phase: 0 | 1 | 2;
@@ -283,149 +320,415 @@ const AgentCardTile = memo(function AgentCardTile({
   }
 
   const burstClass =
-    burstState.phase === 1
+    !isWalking && burstState.phase === 1
       ? "pm-mascot-burst-a"
-      : burstState.phase === 2
+      : !isWalking && burstState.phase === 2
         ? "pm-mascot-burst-b"
         : undefined;
 
-  const displayName = memberName ? `@${memberName}` : title;
-  const worktreeName = formatWorktreeFolderName(worktreePath);
-  const locationBranch = branch ?? worktreeName;
-  const elapsed = isAgentMoodActive(mood) ? formatAgentElapsed(activityStartedAt, nowMs) : null;
+  const screenState: ScreenState = isWalking ? "off" : isFinishing ? "done" : card.mood;
+  const displayName = card.memberName ? `@${card.memberName}` : card.title;
+  const elapsed =
+    !isFinishing && !isWalking && isAgentMoodActive(card.mood)
+      ? formatAgentElapsed(card.activityStartedAt, nowMs)
+      : null;
+  const worktreeName = formatWorktreeFolderName(card.worktreePath);
+  const hasTooltip = Boolean(card.projectName || card.branch || worktreeName);
+  const showBubble = presence === "seated" && live.step !== null;
 
-  return (
+  const deskButton = (
     <button
       type="button"
-      onClick={() => onOpen(threadKey)}
-      data-agent-card={threadKey}
-      data-agent-mood={mood}
+      onClick={() => onOpen(card.threadKey)}
+      data-agent-desk={card.threadKey}
+      data-agent-mood={card.mood}
+      data-agent-presence={presence}
       className={cn(
-        "@container group flex w-full min-w-0 flex-col gap-2.5 rounded-lg border bg-card/80 p-3 text-left transition-colors outline-none hover:border-foreground/20 hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        mood === "needsInput" && "border-warning/50",
-        mood === "failed" && "border-destructive/40",
-        mood === "done" && "opacity-80",
+        "group flex w-full min-w-0 flex-col items-center gap-1 rounded-lg p-1.5 text-left transition-colors outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         burstClass,
       )}
     >
-      {/* Header: identity, role/mood badges, model & workspace location */}
-      <div className="flex min-w-0 flex-col gap-1">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-sm font-medium text-foreground">
+      {/* Fixed-height bubble slot above every desk so row baselines stay aligned */}
+      <div className="flex h-14 w-full min-w-0 items-end">
+        {showBubble && live.step ? <DeskBubble step={live.step} /> : null}
+      </div>
+
+      {/* Pixel-art desk + seated bot anchored directly at the chair */}
+      <div className="relative inline-flex shrink-0">
+        {variant === "coordinator" ? (
+          <CoordinatorTableSprite screenState={screenState} />
+        ) : (
+          <DeskSprite screenState={screenState} />
+        )}
+        <span
+          ref={(el) => onSeatEl(card.threadKey, el)}
+          data-pm-seat-anchor={variant}
+          className={cn("pointer-events-none absolute", isWalking && "invisible")}
+        >
+          <BotSprite skin={card.skin} mood={isFinishing ? "done" : card.mood} pose="seated" />
+        </span>
+      </div>
+
+      {/* Caption plate below the desk: name, mood, model, stats */}
+      <div className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85 px-2 py-1.5 backdrop-blur-xs">
+        <div className="flex min-w-0 items-center justify-between gap-1">
+          <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {displayName}
           </span>
           <div className="flex shrink-0 items-center gap-1">
-            {role === "coordinator" ? (
+            {variant === "coordinator" ? (
               <Badge variant="outline" size="sm">
                 <T>Coordinator</T>
               </Badge>
             ) : null}
-            <Badge variant={MOOD_BADGE_VARIANT[mood]} size="sm">
-              {moodLabel(mood, gt)}
+            <Badge variant={MOOD_BADGE_VARIANT[isFinishing ? "done" : card.mood]} size="sm">
+              {moodLabel(isFinishing ? "done" : card.mood, gt)}
             </Badge>
           </div>
         </div>
-
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-muted-foreground">
-          <span className="max-w-full truncate font-mono">{model}</span>
-          {projectName ? (
-            <span className="min-w-0 truncate text-foreground/80">{projectName}</span>
-          ) : null}
-          {locationBranch ? (
-            <span className="inline-flex min-w-0 max-w-full items-center gap-1 truncate font-mono">
-              {branch ? (
-                <GitBranchIcon aria-hidden="true" className="size-3 shrink-0" />
-              ) : (
-                <FolderGit2Icon aria-hidden="true" className="size-3 shrink-0" />
-              )}
-              <span className="truncate">{locationBranch}</span>
-            </span>
-          ) : null}
-        </div>
+        <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
+          {card.model}
+        </span>
+        <DeskStatsRow tokens={live.tokens} elapsed={elapsed} stepCount={live.stepCount} />
       </div>
-
-      {/* Stage: full-width room with top overlay bubble on narrow cards; fixed-width room + side bubble on wide cards */}
-      <div className="relative flex min-w-0 items-center @[36rem]:gap-4">
-        <AgentMascot skin={skin} mood={mood} className="w-full @[36rem]:w-84 @[36rem]:max-w-88" />
-        {live.step ? <SpeechBubble step={live.step} /> : null}
-      </div>
-
-      {/* Compact stats row */}
-      <AgentStatsRow tokens={live.tokens} elapsed={elapsed} stepCount={live.stepCount} />
     </button>
+  );
+
+  if (!hasTooltip) return deskButton;
+
+  return (
+    <SharedTooltipTrigger
+      render={deskButton}
+      label={
+        <DeskLocationTooltip
+          projectName={card.projectName}
+          branch={card.branch}
+          worktreePath={card.worktreePath}
+        />
+      }
+      side="bottom"
+    />
   );
 });
 
-function renderAgentCard(
-  card: AgentCard,
-  role: "coordinator" | "worker" | "solo",
-  liveKeys: ReadonlySet<string>,
-  nowMs: number,
-  onOpen: (threadKey: string) => void,
-) {
+const EmptyDeskSlot = memo(function EmptyDeskSlot() {
   return (
-    <AgentCardTile
-      key={card.threadKey}
-      threadKey={card.threadKey}
-      title={card.title}
-      memberName={card.memberName}
-      skin={card.skin}
-      model={card.model}
-      mood={card.mood}
-      projectName={card.projectName}
-      branch={card.branch}
-      worktreePath={card.worktreePath}
-      doing={card.doing}
-      activityTick={card.activityTick}
-      activityStartedAt={card.activityStartedAt}
-      waitingForWorkers={card.waitingForWorkers}
-      subscribeLive={liveKeys.has(card.threadKey)}
-      nowMs={nowMs}
-      role={role}
-      onOpen={onOpen}
-    />
+    <div
+      aria-hidden="true"
+      data-empty-desk=""
+      className="flex w-full min-w-0 flex-col items-center gap-1 p-1.5 opacity-80"
+    >
+      <div className="h-14 w-full" />
+      <DeskSprite screenState="off" />
+    </div>
   );
-}
+});
 
-function SwarmSection({
-  group,
-  liveKeys,
-  nowMs,
-  onOpen,
-}: {
-  readonly group: Extract<AgentGroup, { kind: "swarm" }>;
+interface OfficeRoomProps {
+  readonly room: OfficeRoomState;
   readonly liveKeys: ReadonlySet<string>;
   readonly nowMs: number;
   readonly onOpen: (threadKey: string) => void;
-}) {
+  readonly onEnterDone: (roomId: string, threadKey: string) => void;
+  readonly onFinishHoldDone: (roomId: string, threadKey: string) => void;
+  readonly onExitDone: (roomId: string, threadKey: string) => void;
+}
+
+function collectRoomOccupants(room: OfficeRoomState): Array<RoomOccupant> {
+  const list: Array<RoomOccupant> = [];
+  if (room.coordinator !== null) list.push(room.coordinator);
+  for (const seat of room.seats) {
+    if (seat !== null) list.push(seat);
+  }
+  return list;
+}
+
+function collectRoomWalkers(room: OfficeRoomState): Array<RoomOccupant> {
+  return collectRoomOccupants(room).filter(
+    (occ) =>
+      occ.presence === "entering" || (occ.presence === "leaving" && occ.leavingStage === "walking"),
+  );
+}
+
+function roomSeatSlots(
+  seats: ReadonlyArray<RoomOccupant | null>,
+): ReadonlyArray<{ readonly key: string; readonly occupant: RoomOccupant | null }> {
+  return seats.map((occupant, slot) => ({
+    key: occupant ? occupant.card.threadKey : `empty-seat-${slot}`,
+    occupant,
+  }));
+}
+
+const OfficeRoom = memo(function OfficeRoom({
+  room,
+  liveKeys,
+  nowMs,
+  onOpen,
+  onEnterDone,
+  onFinishHoldDone,
+  onExitDone,
+}: OfficeRoomProps) {
   const gt = useGT();
-  const counts = countSwarmActiveMembers(group);
+  const roomRef = useRef<HTMLDivElement | null>(null);
+  const doorRef = useRef<HTMLSpanElement | null>(null);
+  const aisleRef = useRef<HTMLDivElement | null>(null);
+  const seatElsRef = useRef<Map<string, HTMLElement> | null>(null);
+  const walkerElsRef = useRef<Map<string, HTMLDivElement> | null>(null);
+  const activeWalksRef = useRef<Map<
+    string,
+    { readonly direction: "enter" | "leave"; readonly handle: WalkHandle }
+  > | null>(null);
+  const finishTimersRef = useRef<Map<string, number> | null>(null);
+
+  const registerSeatEl = useStableCallback((threadKey: string, el: HTMLElement | null) => {
+    let map = seatElsRef.current;
+    if (!map) {
+      map = new Map();
+      seatElsRef.current = map;
+    }
+    if (el) map.set(threadKey, el);
+    else map.delete(threadKey);
+  });
+
+  const registerWalkerEl = useStableCallback((threadKey: string, el: HTMLDivElement | null) => {
+    let map = walkerElsRef.current;
+    if (!map) {
+      map = new Map();
+      walkerElsRef.current = map;
+    }
+    if (el) map.set(threadKey, el);
+    else map.delete(threadKey);
+  });
+
+  const walkers = collectRoomWalkers(room);
+  const seatSlots = roomSeatSlots(room.seats);
+  const doorOpen = walkers.length > 0;
+  const counts = countRoomActiveOccupants(room);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- manages one-shot 1.5s green-check hold timers before a finished bot stands up and walks out
+  useEffect(() => {
+    let timers = finishTimersRef.current;
+    if (!timers) {
+      timers = new Map();
+      finishTimersRef.current = timers;
+    }
+    const activeFinishing = new Set<string>();
+    for (const occ of collectRoomOccupants(room)) {
+      if (occ.presence === "leaving" && occ.leavingStage === "finishing") {
+        activeFinishing.add(occ.card.threadKey);
+      }
+    }
+    for (const [key, timerId] of timers) {
+      if (!activeFinishing.has(key)) {
+        window.clearTimeout(timerId);
+        timers.delete(key);
+      }
+    }
+    for (const key of activeFinishing) {
+      if (timers.has(key)) continue;
+      const timerId = window.setTimeout(() => {
+        finishTimersRef.current?.delete(key);
+        onFinishHoldDone(room.roomId, key);
+      }, FINISH_HOLD_MS);
+      timers.set(key, timerId);
+    }
+  }, [room, onFinishHoldDone]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures DOM positions and drives finite WAAPI element.animate walks from door -> left aisle -> row -> seat
+  useLayoutEffect(() => {
+    let activeWalks = activeWalksRef.current;
+    if (!activeWalks) {
+      activeWalks = new Map();
+      activeWalksRef.current = activeWalks;
+    }
+    const currentWalkers = collectRoomWalkers(room);
+    const currentWalkKeys = new Set(currentWalkers.map((occ) => occ.card.threadKey));
+
+    for (const [key, entry] of activeWalks) {
+      if (!currentWalkKeys.has(key)) {
+        entry.handle.cancel();
+        activeWalks.delete(key);
+      }
+    }
+
+    const roomEl = roomRef.current;
+    const doorEl = doorRef.current;
+    const aisleEl = aisleRef.current;
+    if (!roomEl || !doorEl || !aisleEl) return;
+
+    for (const occ of currentWalkers) {
+      const key = occ.card.threadKey;
+      const direction: "enter" | "leave" = occ.presence === "entering" ? "enter" : "leave";
+      const existing = activeWalks.get(key);
+      if (existing?.direction === direction) continue;
+
+      let startOverride = null;
+      if (existing) {
+        startOverride = existing.handle.currentPoint();
+        existing.handle.cancel();
+        activeWalks.delete(key);
+      }
+
+      const walkerEl = walkerElsRef.current?.get(key);
+      const seatEl = seatElsRef.current?.get(key);
+      if (!walkerEl || !seatEl) {
+        if (direction === "enter") onEnterDone(room.roomId, key);
+        else onExitDone(room.roomId, key);
+        continue;
+      }
+
+      const handle = startOfficeBotWalk({
+        roomEl,
+        walkerEl,
+        doorEl,
+        aisleEl,
+        seatEl,
+        direction,
+        startOverride,
+        staggerIndex: occ.staggerIndex,
+        onFinish: () => {
+          activeWalksRef.current?.delete(key);
+          if (direction === "enter") onEnterDone(room.roomId, key);
+          else onExitDone(room.roomId, key);
+        },
+      });
+      activeWalks.set(key, { direction, handle });
+    }
+  }, [room, onEnterDone, onExitDone]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels all active WAAPI walk animations and pending hold timers on unmount
+  useEffect(
+    () => () => {
+      if (activeWalksRef.current) {
+        for (const entry of activeWalksRef.current.values()) {
+          entry.handle.cancel();
+        }
+        activeWalksRef.current.clear();
+      }
+      if (finishTimersRef.current) {
+        for (const timerId of finishTimersRef.current.values()) {
+          window.clearTimeout(timerId);
+        }
+        finishTimersRef.current.clear();
+      }
+    },
+    [],
+  );
 
   return (
     <section
-      aria-label={group.coordinator.title}
-      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/70 bg-card/30 p-3 sm:p-4"
+      aria-label={room.title}
+      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-xs"
     >
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      {/* Room header bar */}
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-card/80 px-3 py-2 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <UsersRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-          <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">
-            {group.coordinator.title}
-          </h2>
+          {room.kind === "swarm" ? (
+            <UsersRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          ) : (
+            <BotIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+          )}
+          <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{room.title}</h2>
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
-          {gt`${{ active: counts.active }}/${{ total: counts.total }} active`}
+          {room.kind === "swarm"
+            ? gt`${{ active: counts.active }}/${{ total: counts.total }} active`
+            : gt`${{ active: counts.active }} active`}
         </span>
       </div>
 
-      {renderAgentCard(group.coordinator, "coordinator", liveKeys, nowMs, onOpen)}
+      {/* Shared office room canvas */}
+      <div
+        ref={roomRef}
+        data-pm-office-room=""
+        className="@container relative flex min-w-0 flex-col overflow-hidden"
+      >
+        <OfficeBackWall doorOpen={doorOpen} doorRef={doorRef} />
 
-      <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {group.workers.map((worker) => renderAgentCard(worker, "worker", liveKeys, nowMs, onOpen))}
+        {/* Plank floor with left aisle lane + coordinator zone + wrapping desk grid */}
+        <div data-pm-office-floor="" className="relative flex min-w-0 px-1.5 pt-2 pb-3 sm:px-3">
+          {/* Dedicated left aisle from the far-left door down past every row */}
+          <div ref={aisleRef} aria-hidden="true" className="w-8 shrink-0 @[34rem]:w-11" />
+
+          <div className="flex min-w-0 flex-1 flex-col gap-3">
+            {/* Separate coordinator executive table on its rug near the back wall */}
+            {room.coordinator !== null ? (
+              <div className="flex min-w-0 justify-start border-b border-border/25 pb-2.5">
+                <div className="w-full max-w-72">
+                  <OccupiedDesk
+                    occupant={room.coordinator}
+                    variant="coordinator"
+                    subscribeLive={liveKeys.has(room.coordinator.card.threadKey)}
+                    nowMs={nowMs}
+                    onOpen={onOpen}
+                    onSeatEl={registerSeatEl}
+                  />
+                </div>
+              </div>
+            ) : null}
+
+            {/* Wrapping grid of identical worker/solo desks */}
+            <div className="grid min-w-0 grid-cols-2 gap-1.5 @[34rem]:grid-cols-3 @[34rem]:gap-2.5 @[54rem]:grid-cols-4 @[72rem]:grid-cols-5">
+              {seatSlots.map((slot) =>
+                slot.occupant === null ? (
+                  <EmptyDeskSlot key={slot.key} />
+                ) : (
+                  <OccupiedDesk
+                    key={slot.key}
+                    occupant={slot.occupant}
+                    variant="worker"
+                    subscribeLive={liveKeys.has(slot.occupant.card.threadKey)}
+                    nowMs={nowMs}
+                    onOpen={onOpen}
+                    onSeatEl={registerSeatEl}
+                  />
+                ),
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Walking bot overlay layer animated with WAAPI element.animate */}
+        {walkers.map((occ) => (
+          <div
+            key={`walker:${occ.card.threadKey}`}
+            ref={(el) => registerWalkerEl(occ.card.threadKey, el)}
+            aria-hidden="true"
+            className="pointer-events-none absolute top-0 left-0 z-20 will-change-transform"
+          >
+            <BotSprite
+              skin={occ.card.skin}
+              mood={occ.presence === "leaving" ? "done" : occ.card.mood}
+              pose="walking"
+              facing={occ.presence === "leaving" ? "left" : "right"}
+            />
+          </div>
+        ))}
       </div>
+
+      {/* Finished workers strip at the bottom of the room */}
+      {room.finished.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-t border-border/60 bg-card/70 px-3 py-2 sm:px-4">
+          <span className="inline-flex shrink-0 items-center gap-1 text-2xs font-medium text-muted-foreground">
+            <CheckCircle2Icon aria-hidden="true" className="size-3 text-success-foreground" />
+            <T>Finished</T>
+          </span>
+          {room.finished.map((worker) => (
+            <Button
+              key={worker.threadKey}
+              type="button"
+              variant="outline"
+              size="xs"
+              onClick={() => onOpen(worker.threadKey)}
+            >
+              {worker.memberName ? `@${worker.memberName}` : worker.title}
+            </Button>
+          ))}
+        </div>
+      ) : null}
     </section>
   );
-}
+});
 
 export function AgentsDashboard() {
   const gt = useGT();
@@ -437,12 +740,47 @@ export function AgentsDashboard() {
   const providersByEnvironment = useAtomValue(providersByEnvironmentIgnoringCheckedAtAtom);
   const nowMinute = useNowMinute();
   const nowMs = Date.parse(`${nowMinute}:00.000Z`);
+  const reducedMotion = usePrefersReducedMotion();
+  const soloTitle = gt`Solo agents`;
 
   const groups = toAgentGroups(shells, projects, pmIndex, {
     providersByEnvironment,
     resolve: m,
   });
-  const liveKeys = selectLiveProjectionKeys(groups);
+
+  const [roomsSnapshot, setRoomsSnapshot] = useState<{
+    readonly groups: ReadonlyArray<AgentGroup>;
+    readonly reducedMotion: boolean;
+    readonly soloTitle: string;
+    readonly state: OfficeRoomsState;
+  }>(() => ({
+    groups,
+    reducedMotion,
+    soloTitle,
+    state: reconcileOfficeRooms(createInitialOfficeRoomsState(Date.now()), groups, {
+      reducedMotion,
+      soloTitle,
+    }),
+  }));
+
+  if (
+    roomsSnapshot.groups !== groups ||
+    roomsSnapshot.reducedMotion !== reducedMotion ||
+    roomsSnapshot.soloTitle !== soloTitle
+  ) {
+    setRoomsSnapshot({
+      groups,
+      reducedMotion,
+      soloTitle,
+      state: reconcileOfficeRooms(roomsSnapshot.state, groups, {
+        reducedMotion,
+        soloTitle,
+      }),
+    });
+  }
+
+  const rooms = roomsSnapshot.state.rooms;
+  const liveKeys = selectLiveProjectionKeysFromRooms(rooms);
 
   const openThread = useStableCallback((threadKey: string) => {
     const ref = parseScopedThreadKey(threadKey);
@@ -453,26 +791,44 @@ export function AgentsDashboard() {
     });
   });
 
-  const swarmGroups = groups.filter(
-    (group): group is Extract<AgentGroup, { kind: "swarm" }> => group.kind === "swarm",
-  );
-  const soloGroups = groups.filter(
-    (group): group is Extract<AgentGroup, { kind: "solo" }> => group.kind === "solo",
-  );
+  const handleEnterDone = useStableCallback((roomId: string, threadKey: string) => {
+    setRoomsSnapshot((prev) => ({
+      ...prev,
+      state: completeAgentEnter(prev.state, roomId, threadKey),
+    }));
+  });
+
+  const handleFinishHoldDone = useStableCallback((roomId: string, threadKey: string) => {
+    setRoomsSnapshot((prev) => ({
+      ...prev,
+      state: advanceAgentLeavingToWalking(prev.state, roomId, threadKey),
+    }));
+  });
+
+  const handleExitDone = useStableCallback((roomId: string, threadKey: string) => {
+    setRoomsSnapshot((prev) => ({
+      ...prev,
+      state: completeAgentExit(prev.state, roomId, threadKey),
+    }));
+  });
 
   let totalAgents = 0;
   let needsInputCount = 0;
-  for (const group of groups) {
-    if (group.kind === "swarm") {
-      totalAgents += 1 + group.workers.length;
-      if (group.coordinator.mood === "needsInput") needsInputCount += 1;
-      for (const worker of group.workers) {
-        if (worker.mood === "needsInput") needsInputCount += 1;
-      }
-    } else {
+  for (const room of rooms) {
+    if (room.coordinator !== null) {
       totalAgents += 1;
-      if (group.agent.mood === "needsInput") needsInputCount += 1;
+      if (room.coordinator.presence !== "leaving" && room.coordinator.card.mood === "needsInput") {
+        needsInputCount += 1;
+      }
     }
+    for (const seat of room.seats) {
+      if (seat === null) continue;
+      totalAgents += 1;
+      if (seat.presence !== "leaving" && seat.card.mood === "needsInput") {
+        needsInputCount += 1;
+      }
+    }
+    totalAgents += room.finished.length;
   }
 
   return (
@@ -510,8 +866,8 @@ export function AgentsDashboard() {
         </WorkspacePageHeader>
 
         <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer width="expanded">
-            {groups.length === 0 ? (
+          <WorkspacePageContainer width="expanded" className="px-3 sm:px-6">
+            {rooms.length === 0 ? (
               <Empty size="compact">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -529,34 +885,18 @@ export function AgentsDashboard() {
               </Empty>
             ) : (
               <div className="flex min-w-0 flex-col gap-6">
-                {swarmGroups.length > 0 ? (
-                  <div className="flex min-w-0 flex-col gap-4">
-                    {swarmGroups.map((group) => (
-                      <SwarmSection
-                        key={group.coordinator.threadKey}
-                        group={group}
-                        liveKeys={liveKeys}
-                        nowMs={nowMs}
-                        onOpen={openThread}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-
-                {soloGroups.length > 0 ? (
-                  <section className="flex min-w-0 flex-col gap-3">
-                    {swarmGroups.length > 0 ? (
-                      <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-                        <T>Solo agents</T>
-                      </h2>
-                    ) : null}
-                    <div className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                      {soloGroups.map((group) =>
-                        renderAgentCard(group.agent, "solo", liveKeys, nowMs, openThread),
-                      )}
-                    </div>
-                  </section>
-                ) : null}
+                {rooms.map((room) => (
+                  <OfficeRoom
+                    key={room.roomId}
+                    room={room}
+                    liveKeys={liveKeys}
+                    nowMs={nowMs}
+                    onOpen={openThread}
+                    onEnterDone={handleEnterDone}
+                    onFinishHoldDone={handleFinishHoldDone}
+                    onExitDone={handleExitDone}
+                  />
+                ))}
               </div>
             )}
           </WorkspacePageContainer>
