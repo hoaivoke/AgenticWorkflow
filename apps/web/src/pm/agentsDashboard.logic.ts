@@ -132,8 +132,10 @@ function deriveAgentMood(
 ): AgentMood {
   if (hasPendingRequest(shell)) return "needsInput";
   const status = effectiveShellStatus(shell);
+  const running = status === "running" || status === "starting" || status === "preparing";
   const errorClass = shell.runtime?.lastErrorClass ?? shell.source.lastErrorClass ?? null;
-  if (status === "failed" || errorClass !== null) return "failed";
+  // A worker resumed after a usage-limit failover keeps its last error while it runs again.
+  if (status === "failed" || (errorClass !== null && !running)) return "failed";
   if (
     status === "queued" ||
     status === "waiting" ||
@@ -142,9 +144,7 @@ function deriveAgentMood(
   ) {
     return "waiting";
   }
-  if (status === "running" || status === "starting" || status === "preparing") {
-    return "working";
-  }
+  if (running) return "working";
   if (options?.waitingOnWorkers === true) return "waiting";
   return "done";
 }

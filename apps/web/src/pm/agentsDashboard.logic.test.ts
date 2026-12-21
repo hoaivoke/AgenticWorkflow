@@ -163,6 +163,12 @@ describe("toAgentGroups", () => {
       title: "Swarm: @starting",
       status: "starting",
     });
+    const resumedWorker = makeShell({
+      id: "w-resumed",
+      title: "Swarm: @resumed",
+      status: "running",
+      lastErrorClass: "usage_limit",
+    });
     const doneWorker = makeShell({
       id: "w-done",
       title: "Swarm: @finished",
@@ -184,6 +190,7 @@ describe("toAgentGroups", () => {
       blockedWaitWorker,
       parkedWorker,
       startingWorker,
+      resumedWorker,
       doneWorker,
     ].map((shell) => shell.id);
     const pmIndex: PmIndex = {
@@ -203,6 +210,7 @@ describe("toAgentGroups", () => {
         blockedWaitWorker,
         parkedWorker,
         startingWorker,
+        resumedWorker,
         doneWorker,
       ],
       PROJECTS,
@@ -225,11 +233,12 @@ describe("toAgentGroups", () => {
       ["blocked", "waiting"],
       ["parked", "waiting"],
       ["starting", "working"],
+      ["resumed", "working"],
       ["finished", "done"],
     ]);
     expect(swarm.workers[0]!.doing).toBe("Needs approval to run a command");
     expect(swarm.workers[1]!.doing).toBe("Rate limit hit on retry");
-    expect(swarm.workers[7]!.doing).toBe("Implemented all checks cleanly");
+    expect(swarm.workers[8]!.doing).toBe("Implemented all checks cleanly");
   });
 
   it("colors skins by provider driver rather than model name", () => {
