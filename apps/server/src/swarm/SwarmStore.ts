@@ -21,6 +21,7 @@ export interface SwarmRow {
   readonly coordinatorThreadId: string;
   readonly title: string;
   readonly status: "active" | "done";
+  readonly primaryInstanceId: string | null;
   readonly nextSeq: number;
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -76,6 +77,10 @@ const toSwarmRow = (row: Row): SwarmRow => ({
   coordinatorThreadId: String(row.coordinator_thread_id),
   title: String(row.title ?? ""),
   status: row.status === "done" ? "done" : "active",
+  primaryInstanceId:
+    row.primary_instance_id === null || row.primary_instance_id === undefined
+      ? null
+      : String(row.primary_instance_id),
   nextSeq: Number(row.next_seq ?? 1),
   createdAt: String(row.created_at),
   updatedAt: String(row.updated_at),
@@ -181,6 +186,11 @@ export class SwarmStore extends Context.Service<
     readonly setSwarmStatus: (
       swarmId: string,
       status: "active" | "done",
+      at: string,
+    ) => Effect.Effect<void, PmError>;
+    readonly setSwarmPrimaryInstance: (
+      swarmId: string,
+      primaryInstanceId: string | null,
       at: string,
     ) => Effect.Effect<void, PmError>;
     readonly listMembers: (
@@ -353,6 +363,7 @@ const make = Effect.gen(function* () {
       coordinatorThreadId: input.coordinatorThreadId,
       title: input.title,
       status: "active" as const,
+      primaryInstanceId: null,
       nextSeq: 1,
       createdAt: input.at,
       updatedAt: input.at,
@@ -369,6 +380,13 @@ const make = Effect.gen(function* () {
   const setSwarmStatus = (swarmId: string, status: "active" | "done", at: string) =>
     wrapSql(
       sql`UPDATE pm_swarms SET status = ${status}, updated_at = ${at} WHERE swarm_id = ${swarmId}`.pipe(
+        Effect.asVoid,
+      ),
+    );
+
+  const setSwarmPrimaryInstance = (swarmId: string, primaryInstanceId: string | null, at: string) =>
+    wrapSql(
+      sql`UPDATE pm_swarms SET primary_instance_id = ${primaryInstanceId}, updated_at = ${at} WHERE swarm_id = ${swarmId}`.pipe(
         Effect.asVoid,
       ),
     );
@@ -617,6 +635,7 @@ const make = Effect.gen(function* () {
     createSwarm,
     setSwarmTitle,
     setSwarmStatus,
+    setSwarmPrimaryInstance,
     listMembers,
     getMember,
     insertMember,

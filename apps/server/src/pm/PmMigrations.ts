@@ -195,6 +195,13 @@ const createAgentSpaceSettingsTable = Effect.gen(function* () {
   `;
 });
 
+const addSwarmPrimaryInstanceColumn = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(pm_swarms)`;
+  if (columns.some((col) => col.name === "primary_instance_id")) return;
+  yield* sql`ALTER TABLE pm_swarms ADD COLUMN primary_instance_id TEXT`;
+});
+
 const pmMigrationEntries = [
   // High ids keep Agent Space migrations compatible with databases migrated by earlier fork builds.
   [100, "PmSwarm", createSwarmTables],
@@ -202,6 +209,7 @@ const pmMigrationEntries = [
   [102, "PmOrchestrationStudio", createOrchestrationStudioTables],
   [103, "PmSwarmProgress", createSwarmProgressTable],
   [104, "AgentSpaceSettings", createAgentSpaceSettingsTable],
+  [105, "PmSwarmPrimaryInstance", addSwarmPrimaryInstanceColumn],
 ] as const;
 
 const run = Migrator.make({});

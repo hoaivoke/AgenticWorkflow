@@ -1,5 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  ProjectId,
+  ProviderInstanceId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -209,7 +216,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         expect(writerKickoff[0]).toBe(rulesLine);
         expect(writerKickoff.filter((line) => line === rulesLine)).toHaveLength(1);
         expect(writerKickoff[1]).toContain(pstack.file("agents/poteto-agent.md"));
-        expect(writerLaunch.modelSelection?.model).toBe("claude-opus-5-5");
+        expect(writerLaunch.modelSelection?.model).toBe("gemini-4-neon");
 
         const addScanners = yield* callAs(world, coordId, "swarm", {
           action: "add",
@@ -226,7 +233,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         expect(scanKickoff.split("\n")[0]).toBe(rulesLine);
         expect(scanKickoff).toContain("Read-only");
         expect(scanKickoff).not.toContain("poteto-agent");
-        expect(world.launches.at(-1)?.modelSelection?.model).toBe("claude-sonnet-5-5");
+        expect(world.launches.at(-1)?.modelSelection?.model).toBe("gemini-4-neon");
 
         const boardAfterAdd = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
         expect(boardAfterAdd?.members.map((m) => m.name).toSorted()).toEqual([
@@ -627,6 +634,88 @@ describe("Swarm mode MCP toolkit & service", () => {
         expect(second[0]?.workerThreadIds).toHaveLength(1);
         yield* Fiber.interrupt(collector);
       }).pipe(Effect.scoped, Effect.provide(harness(world)));
+    },
+  );
+
+  it.effect(
+    "routes tier to the swarm's primary provider, crossCheck to another family, and re-picks a limited primary",
+    () => {
+      const world = makeWorld();
+      const coordId = ThreadId.make("thread:coord-primary");
+      world.shells.set(
+        coordId,
+        shellFor(coordId, {
+          projectId: ProjectId.make(PROJECT),
+          title: "Primary routing",
+          status: "running",
+          activeRunId: RunId.make("run:coord-primary"),
+        }),
+      );
+      const codexProvider: ProviderSnapshot = {
+        instanceId: "codex",
+        driver: "codex",
+        enabled: true,
+        usageWindows: [{ id: "primary", label: "Weekly", remainingPercent: 40, remainingUsd: 90 }],
+        models: [
+          { slug: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: effort("reasoningEffort") },
+          { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", reasoning: effort("reasoningEffort") },
+        ],
+      };
+      const claudeProvider: ProviderSnapshot = {
+        ...PROVIDERS[1]!,
+        usageWindows: [{ id: "five_hour", label: "5h", remainingPercent: 85, remainingUsd: 20 }],
+      };
+
+      return Effect.gen(function* () {
+        const models = yield* callAs(world, coordId, "swarm", { action: "models" });
+        expect(models.result).toContain("Primary: codex");
+        expect(models.result).toContain("codex: $90.00 left");
+        expect(models.result).toContain("claudeAgent: $20.00 left");
+
+        // 1. tier routes to the primary provider (codex has $90 left > claudeAgent's $20 left).
+        yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "builder",
+          tier: "frontier",
+          brief: "Implement feature",
+        });
+        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("codex");
+        const board1 = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
+        expect(board1?.swarm.primaryInstanceId).toBe("codex");
+
+        // 2. crossCheck routes to another model family (claudeAgent, avoiding codex).
+        yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "reviewer",
+          tier: "frontier",
+          crossCheck: true,
+          brief: "Review the diff",
+        });
+        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("claudeAgent");
+
+        // 3. When the stored primary hits a usage limit, a new primary is picked and persisted.
+        const builderThreadId = board1!.members.find((m) => m.name === "builder")!.threadId;
+        world.shells.set(builderThreadId, {
+          ...world.shells.get(builderThreadId)!,
+          lastErrorClass: "usage_limit",
+          usageLimitResetAt: IsoDateTime.make("2099-01-01T00:00:00Z"),
+        });
+        yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: "followup",
+          tier: "mid",
+          brief: "Continue work",
+        });
+        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("claudeAgent");
+        const board2 = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
+        expect(board2?.swarm.primaryInstanceId).toBe("claudeAgent");
+      }).pipe(
+        Effect.provide(
+          harness(world, {
+            providers: [claudeProvider, codexProvider],
+          }),
+        ),
+      );
     },
   );
 });

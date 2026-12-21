@@ -262,7 +262,7 @@ describe("Swarm automatic sizing", () => {
         { ...ANTIGRAVITY_PROVIDER, usageRemainingPercent: 75 },
       ];
       return Effect.gen(function* () {
-        // 1) Independent writer tasks with omitted workspace auto-isolate into worktrees and spread across eligible accounts.
+        // 1) Independent writer tasks with omitted workspace auto-isolate into worktrees on the swarm's primary provider.
         const addedWriters = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "fix",
@@ -277,9 +277,11 @@ describe("Swarm automatic sizing", () => {
         const writerLaunches = world.launches.slice(-2);
         expect(writerLaunches.every((l) => l.workspaceStrategy.type === "worktree")).toBe(true);
         const writerInstances = new Set(writerLaunches.map((l) => l.modelSelection.instanceId));
-        expect(writerInstances.size).toBe(2);
+        expect([...writerInstances]).toEqual(["claudeAgent"]);
 
         // 2) Explicit workspace="inherit" serializes writer tasks onto 1 worker so parallel writers never collide.
+        // Free one slot on the primary provider first so serialization is driven by workspace=inherit rather than capacity.
+        yield* callAs(world, coordId, "swarm", { action: "kill", name: "fix-1" });
         const serialized = yield* callAs(world, coordId, "swarm", {
           action: "add",
           name: "ser",

@@ -24,6 +24,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
+  accountWideQuota,
+  detectModelFamily,
+  rankAccounts,
   remainingQuotaFor,
   resolveTier,
   resolveTierPool,
@@ -140,6 +143,8 @@ export interface SwarmManageInput {
   readonly brief?: string | undefined;
   /** `add`: the model tier to route to; omitted, the worker runs on the caller's model. */
   readonly tier?: Tier | undefined;
+  /** `add`: route to a different model family than this swarm's primary provider. */
+  readonly crossCheck?: boolean | undefined;
   /** `add`: `poteto-agent` makes the worker read pstack's agent file and poteto-mode skill. */
   readonly agent?: "poteto-agent" | undefined;
   /** `add`: the worker shares the caller's checkout and must not edit files. */
@@ -858,14 +863,36 @@ const make = Effect.gen(function* () {
 
     if (input.action === "models") {
       const providers = yield* pipelines.providers;
-      const lines = providers
-        .filter((p) => p.enabled)
-        .map(
-          (p) =>
-            `- ${p.instanceId} (${p.driver}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
-        );
+      const limited = yield* pipelines.limitedProviders;
+      const existing = yield* store
+        .findSwarmForThread(callerThreadId)
+        .pipe(Effect.orElseSucceed(() => null));
+      const ranked = rankAccounts(providers, limited);
+      const storedPrimary = existing?.swarm.primaryInstanceId ?? null;
+      const primary =
+        storedPrimary !== null && ranked.some((p) => p.instanceId === storedPrimary)
+          ? storedPrimary
+          : (ranked[0]?.instanceId ?? null);
+      const enabled = providers.filter((p) => p.enabled);
+      if (enabled.length === 0) {
+        return { result: "No enabled providers with models." };
+      }
+      const formatAccountQuota = (provider: ProviderSnapshot) => {
+        if (limited.has(provider.instanceId)) return "limited";
+        const quota = accountWideQuota(provider);
+        if (quota.exhausted) return "exhausted";
+        if (quota.remainingUsd !== undefined) return `$${quota.remainingUsd.toFixed(2)} left`;
+        if (quota.remainingPercent !== undefined)
+          return `${Math.round(quota.remainingPercent)}% left`;
+        return "usage unknown";
+      };
+      const header = `Primary: ${primary ?? "none"} (${enabled.map((p) => `${p.instanceId}: ${formatAccountQuota(p)}`).join(", ")})`;
+      const lines = enabled.map(
+        (p) =>
+          `- ${p.instanceId} (${p.driver}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
+      );
       return {
-        result: lines.length === 0 ? "No enabled providers with models." : lines.join("\n"),
+        result: [header, ...lines].join("\n"),
       };
     }
 
@@ -1296,10 +1323,25 @@ const make = Effect.gen(function* () {
       activeWorkersByInstance.set(instanceId, (activeWorkersByInstance.get(instanceId) ?? 0) + 1);
     }
 
+    const { providers: routableProviders, limited } = yield* limitedFor(
+      existingMembers.map((m) => m.threadId),
+      liveProviders,
+    );
+    const rankedAccounts = rankAccounts(routableProviders, limited);
+    const primaryInstanceId =
+      swarm.primaryInstanceId !== null &&
+      rankedAccounts.some((p) => p.instanceId === swarm.primaryInstanceId)
+        ? swarm.primaryInstanceId
+        : (rankedAccounts[0]?.instanceId ?? null);
+    if (primaryInstanceId !== swarm.primaryInstanceId) {
+      yield* store.setSwarmPrimaryInstance(swarm.swarmId, primaryInstanceId, yield* nowIso);
+    }
+
     let routedPool: ReadonlyArray<EligibleTierOption> = [];
     let eligibleOptions: ReadonlyArray<EligibleCapacityOption> = [];
+    const routingNotes: Array<string> = [];
     if (input.modelSelection !== undefined) {
-      const pinnedProvider = liveProviders.find(
+      const pinnedProvider = routableProviders.find(
         (p) => p.instanceId === input.modelSelection!.instanceId,
       );
       eligibleOptions = [
@@ -1311,16 +1353,74 @@ const make = Effect.gen(function* () {
             : undefined,
         },
       ];
-    } else if (input.tier !== undefined) {
-      const pool = resolveTierPool({
-        tiers: pipelines.tiers,
-        tier: input.tier,
-        ...(yield* limitedFor(
-          existingMembers.map((m) => m.threadId),
-          liveProviders,
-        )),
-        escalate: input.escalate,
-      });
+    } else if (input.tier !== undefined || input.crossCheck === true) {
+      const targetTier: Tier = input.tier ?? "mid";
+      let pool: ReturnType<typeof resolveTierPool>;
+      if (input.crossCheck === true) {
+        const primaryProvider = routableProviders.find((p) => p.instanceId === primaryInstanceId);
+        const primaryFamily = primaryProvider
+          ? (detectModelFamily(primaryProvider.driver) ??
+            detectModelFamily(primaryProvider.instanceId))
+          : null;
+        const avoidFamilies = primaryFamily !== null ? [primaryFamily] : undefined;
+        const otherProviders =
+          primaryInstanceId === null
+            ? routableProviders
+            : routableProviders.filter((p) => p.instanceId !== primaryInstanceId);
+        pool = resolveTierPool({
+          tiers: pipelines.tiers,
+          tier: targetTier,
+          providers: otherProviders,
+          limited,
+          escalate: input.escalate,
+          avoidFamilies,
+        });
+        if (!pool.ok && primaryInstanceId !== null) {
+          pool = resolveTierPool({
+            tiers: pipelines.tiers,
+            tier: targetTier,
+            providers: routableProviders,
+            limited,
+            escalate: input.escalate,
+            avoidFamilies,
+          });
+          if (pool.ok) {
+            routingNotes.push(
+              `No other provider was available for crossCheck; fell back to full pool.`,
+            );
+          }
+        }
+      } else if (primaryInstanceId !== null) {
+        pool = resolveTierPool({
+          tiers: pipelines.tiers,
+          tier: targetTier,
+          providers: routableProviders.filter((p) => p.instanceId === primaryInstanceId),
+          limited,
+          escalate: input.escalate,
+        });
+        if (!pool.ok) {
+          pool = resolveTierPool({
+            tiers: pipelines.tiers,
+            tier: targetTier,
+            providers: routableProviders,
+            limited,
+            escalate: input.escalate,
+          });
+          if (pool.ok) {
+            routingNotes.push(
+              `Primary provider ${primaryInstanceId} had no eligible ${targetTier} option; routed across full pool.`,
+            );
+          }
+        }
+      } else {
+        pool = resolveTierPool({
+          tiers: pipelines.tiers,
+          tier: targetTier,
+          providers: routableProviders,
+          limited,
+          escalate: input.escalate,
+        });
+      }
       if (pool.ok) {
         routedPool = pool.options;
         eligibleOptions = pool.options.map((option) => ({
@@ -1330,7 +1430,7 @@ const make = Effect.gen(function* () {
         }));
       }
     } else {
-      const callerProvider = liveProviders.find(
+      const callerProvider = routableProviders.find(
         (p) => p.instanceId === callerShell.modelSelection.instanceId,
       );
       eligibleOptions = [
@@ -1547,7 +1647,7 @@ const make = Effect.gen(function* () {
     }
     yield* changed(swarm.swarmId);
     return {
-      result: `Added ${spawned.map((s) => `@${s.name} (thread ${s.threadId}, post #${s.seq})`).join(", ")} on workspace=${workspaceMode}.${sizing.rationale ? ` Sizing: ${sizing.rationale}` : ""}`,
+      result: `Added ${spawned.map((s) => `@${s.name} (thread ${s.threadId}, post #${s.seq})`).join(", ")} on workspace=${workspaceMode}.${sizing.rationale ? ` Sizing: ${sizing.rationale}` : ""}${routingNotes.length > 0 ? ` ${routingNotes.join(" ")}` : ""}`,
     };
   });
 

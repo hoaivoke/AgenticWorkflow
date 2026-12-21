@@ -46,7 +46,7 @@ const SwarmWorkspace = Schema.Literals(["inherit", "worktree"]);
 const SwarmManageTool = Tool.make("swarm", {
   ...shared,
   description:
-    'Manage workers on a shared board. `add` starts worker(s) from a `name` and `brief`. `tier` ("small", "mid" or "frontier") routes each worker to the account with the most usage left in that tier; without `tier` or `modelSelection` it runs on your model. `agent: "poteto-agent"` makes the worker read pstack\'s agent file and poteto-mode skill. `readonly: true` forbids file edits. Every `add` starts a fresh worker; send a follow-up to a known one with `post_message @name`. `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `resources` reports this thread’s quota, context and timing data. `gates` runs `commands` (full-access; optional `name` records verified checks for that worker), `model` (`escalate` moves a worker up a tier), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
+    'Manage workers on a shared board. `add` starts worker(s) from a `name` and `brief`. `tier` ("small", "mid" or "frontier") routes each worker to this swarm\'s primary provider, the account with the most dollars of usage left; without `tier` or `modelSelection` it runs on your model. `agent: "poteto-agent"` makes the worker read pstack\'s agent file and poteto-mode skill. `readonly: true` forbids file edits. Every `add` starts a fresh worker; send a follow-up to a known one with `post_message @name`. `tasks` auto-sizes independent work across eligible capacity without dropping tasks (`independent: false` keeps dependent work together; `n` sets an explicit count; parallel writers isolate in worktrees or serialize on `workspace: "inherit"`). `progress` saves or reads concise worker-scoped progress (`assignment`, `completed`, `verification`, `next_action`, `blockers`; self-reports stay separate from server-run `gates`). `recover` resets a worker\'s context with its bounded progress. `resources` reports this thread’s quota, context and timing data. `gates` runs `commands` (full-access; optional `name` records verified checks for that worker), `model` (`escalate` moves a worker up a tier), `title`, `status`, `models`, `channel` (`op`), `kill`, `done`.',
   parameters: Schema.Struct({
     action: SwarmAction,
     title: Schema.optional(TrimmedNonEmptyString),
@@ -59,6 +59,12 @@ const SwarmManageTool = Tool.make("swarm", {
     ),
     brief: Schema.optional(TrimmedNonEmptyString),
     tier: Schema.optional(Tier),
+    crossCheck: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "Route to a different model family than this swarm's primary provider, for reviews, second opinions and judges.",
+      }),
+    ),
     agent: Schema.optional(Schema.Literal("poteto-agent")),
     readonly: Schema.optional(Schema.Boolean),
     workspace: Schema.optional(SwarmWorkspace),
