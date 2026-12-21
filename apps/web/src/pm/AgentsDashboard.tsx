@@ -94,7 +94,7 @@ function SpeechBubble({ step }: { readonly step: AgentStep }) {
       className={cn(
         // Narrow cards: overlay the upper wall area with tail pointing down at the bot's head.
         // Wide cards (>= 36rem, e.g. coordinator): sit beside the fixed-width room pointing left.
-        "pointer-events-none absolute top-2 left-[18%] z-10 flex min-w-0 max-w-[76%] items-center rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-sm backdrop-blur-xs @[36rem]:pointer-events-auto @[36rem]:static @[36rem]:min-h-14 @[36rem]:max-w-none @[36rem]:flex-1 @[36rem]:px-3 @[36rem]:py-2 @[36rem]:shadow-xs @[36rem]:backdrop-blur-none",
+        "pointer-events-none absolute top-2 left-[18%] z-10 flex min-w-0 max-w-[76%] items-center rounded-lg border px-2.5 py-1.5 text-xs leading-snug shadow-sm backdrop-blur-xs @[36rem]:pointer-events-auto @[36rem]:relative @[36rem]:inset-auto @[36rem]:min-h-14 @[36rem]:max-w-none @[36rem]:flex-1 @[36rem]:px-3 @[36rem]:py-2 @[36rem]:shadow-xs @[36rem]:backdrop-blur-none",
         isAlert
           ? "border-warning/65 bg-card/92 text-warning-foreground @[36rem]:bg-warning/10"
           : isFailed
