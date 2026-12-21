@@ -160,18 +160,22 @@ describe("resolveTier", () => {
     if (!partialUsd.ok) return;
     expect(partialUsd.options.map((o) => o.selection.instanceId)).toEqual(["claudeAgent", "codex"]);
     expect(partialUsd.notes.join(" ")).toContain("remaining percent");
-    expect(
-      remainingQuotaFor(
-        {
-          ...claude,
-          usageWindows: [
-            { id: "session", label: "5h", remainingPercent: 90, remainingUsd: 12 },
-            { id: "weekly", label: "7d", remainingPercent: 80 },
-          ],
-        },
-        "claude-opus-5-5",
-      ).remainingUsd,
-    ).toBeUndefined();
+  });
+
+  it("keeps the estimated weekly USD when a fresh session window has no estimate yet", () => {
+    const quota = remainingQuotaFor(
+      {
+        ...claude,
+        usageWindows: [
+          { id: "five_hour", label: "5h", remainingPercent: 98 },
+          { id: "seven_day", label: "7d", remainingPercent: 55, remainingUsd: 42 },
+        ],
+      },
+      "claude-opus-5-5",
+    );
+    expect(quota.remainingPercent).toBe(55);
+    expect(quota.remainingUsd).toBe(42);
+    expect(quota.exhaustedResetAt).toBeUndefined();
   });
 
   it.each(["claude-gpt-weekly", "3p-weekly", "weekly"])(
@@ -265,7 +269,7 @@ describe("selectedTier", () => {
 });
 
 describe("rankAccounts", () => {
-  it("excludes disabled, limited and exhausted accounts and ranks by account-wide USD else percent", () => {
+  it("excludes disabled, limited and exhausted accounts and ranks by tier-model USD else percent", () => {
     const byUsd = rankAccounts(
       [
         {
@@ -284,6 +288,7 @@ describe("rankAccounts", () => {
         { ...antigravity, enabled: false },
         { ...claudeWork, usageRemainingPercent: 0 },
       ],
+      tiers,
       new Map([["other", later]]),
     );
     expect(byUsd.map((p) => p.instanceId)).toEqual(["codex", "claudeAgent"]);
@@ -305,9 +310,41 @@ describe("rankAccounts", () => {
           usageWindows: [{ id: "weekly", label: "Weekly", remainingPercent: 95 }],
         },
       ],
+      tiers,
       new Map([["antigravity", later]]),
     );
     expect(byPercent.map((p) => p.instanceId)).toEqual(["claudeAgent", "codex"]);
+  });
+
+  it("ranks an Antigravity-style account with only gemini- and 3p- scoped windows by USD", () => {
+    const agScoped: ProviderSnapshot = {
+      ...antigravity,
+      usageWindows: [
+        { id: "gemini-weekly", label: "Gemini · Weekly", remainingPercent: 60, remainingUsd: 120 },
+        { id: "3p-weekly", label: "Claude & GPT · Weekly", remainingPercent: 0, resetsAt: later },
+      ],
+    };
+    const ranked = rankAccounts(
+      [
+        {
+          ...claude,
+          usageWindows: [
+            { id: "five_hour", label: "5h", remainingPercent: 98 },
+            { id: "seven_day", label: "7d", remainingPercent: 80, remainingUsd: 45 },
+          ],
+        },
+        {
+          ...codex,
+          usageWindows: [
+            { id: "primary", label: "5h", remainingPercent: 99 },
+            { id: "secondary", label: "Weekly", remainingPercent: 50, remainingUsd: 70 },
+          ],
+        },
+        agScoped,
+      ],
+      tiers,
+    );
+    expect(ranked.map((p) => p.instanceId)).toEqual(["antigravity", "codex", "claudeAgent"]);
   });
 });
 

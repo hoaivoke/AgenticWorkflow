@@ -24,7 +24,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import {
-  accountWideQuota,
+  accountQuotaFor,
   detectModelFamily,
   rankAccounts,
   remainingQuotaFor,
@@ -867,7 +867,7 @@ const make = Effect.gen(function* () {
       const existing = yield* store
         .findSwarmForThread(callerThreadId)
         .pipe(Effect.orElseSucceed(() => null));
-      const ranked = rankAccounts(providers, limited);
+      const ranked = rankAccounts(providers, pipelines.tiers, limited);
       const storedPrimary = existing?.swarm.primaryInstanceId ?? null;
       const primary =
         storedPrimary !== null && ranked.some((p) => p.instanceId === storedPrimary)
@@ -879,7 +879,7 @@ const make = Effect.gen(function* () {
       }
       const formatAccountQuota = (provider: ProviderSnapshot) => {
         if (limited.has(provider.instanceId)) return "limited";
-        const quota = accountWideQuota(provider);
+        const quota = accountQuotaFor(provider, pipelines.tiers);
         if (quota.exhausted) return "exhausted";
         if (quota.remainingUsd !== undefined) return `$${quota.remainingUsd.toFixed(2)} left`;
         if (quota.remainingPercent !== undefined)
@@ -1327,7 +1327,7 @@ const make = Effect.gen(function* () {
       existingMembers.map((m) => m.threadId),
       liveProviders,
     );
-    const rankedAccounts = rankAccounts(routableProviders, limited);
+    const rankedAccounts = rankAccounts(routableProviders, pipelines.tiers, limited);
     const primaryInstanceId =
       swarm.primaryInstanceId !== null &&
       rankedAccounts.some((p) => p.instanceId === swarm.primaryInstanceId)

@@ -263,24 +263,62 @@ export function usageWindowScope(
   return undefined;
 }
 
+// An unestimated window (e.g. <5% used right after reset) is not the constraint.
 const minRemainingUsd = (windows: ReadonlyArray<ProviderUsageWindow>): number | undefined => {
-  if (windows.length === 0) return undefined;
-  let min = Infinity;
+  let min: number | undefined;
   for (const window of windows) {
-    if (window.remainingUsd === undefined || !Number.isFinite(window.remainingUsd)) {
-      return undefined;
-    }
-    if (window.remainingUsd < min) min = window.remainingUsd;
+    if (window.remainingUsd === undefined || !Number.isFinite(window.remainingUsd)) continue;
+    if (min === undefined || window.remainingUsd < min) min = window.remainingUsd;
   }
   return min;
 };
 
-/** Tightest account-wide quota (windows where `usageWindowScope` is undefined). */
-export function accountWideQuota(provider: ProviderSnapshot): {
+/**
+ * Best remaining quota across the tier models Swarm can actually run on `provider`, so providers
+ * with only model-scoped windows (such as Antigravity) still get an account-level USD/percent score.
+ */
+export function accountQuotaFor(
+  provider: ProviderSnapshot,
+  tiers: TierMap,
+): {
   readonly remainingPercent: number | undefined;
   readonly remainingUsd: number | undefined;
   readonly exhausted: boolean;
 } {
+  const matchedSlugs = new Set<string>();
+  for (const tier of TIER_ORDER) {
+    for (const candidate of tiers[tier]) {
+      if (matchProviders([provider], candidate.provider).length === 0) continue;
+      const model = matchModel(provider.models, candidate.model);
+      if (model !== undefined) matchedSlugs.add(model.slug);
+    }
+  }
+  if (matchedSlugs.size > 0) {
+    let bestPercent: number | undefined;
+    let bestUsd: number | undefined;
+    let anyAvailable = false;
+    for (const slug of matchedSlugs) {
+      const quota = remainingQuotaFor(provider, slug);
+      if (quota.exhaustedResetAt !== undefined) continue;
+      anyAvailable = true;
+      if (
+        quota.remainingPercent !== undefined &&
+        (bestPercent === undefined || quota.remainingPercent > bestPercent)
+      ) {
+        bestPercent = quota.remainingPercent;
+      }
+      if (
+        quota.remainingUsd !== undefined &&
+        (bestUsd === undefined || quota.remainingUsd > bestUsd)
+      ) {
+        bestUsd = quota.remainingUsd;
+      }
+    }
+    if (!anyAvailable) {
+      return { remainingPercent: 0, remainingUsd: undefined, exhausted: true };
+    }
+    return { remainingPercent: bestPercent, remainingUsd: bestUsd, exhausted: false };
+  }
   const windows = (provider.usageWindows ?? []).filter(
     (window) => usageWindowScope(window) === undefined,
   );
@@ -306,16 +344,18 @@ export function accountWideQuota(provider: ProviderSnapshot): {
 }
 
 /**
- * Enabled accounts that are not limited or exhausted, best first. Ranks by account-wide
- * `remainingUsd` when every eligible account has one, otherwise by `remainingPercent`.
+ * Enabled accounts that are not limited or exhausted, best first. Scores each account by the best
+ * tier model Swarm can run there, ranking by `remainingUsd` when every eligible account has one,
+ * otherwise by `remainingPercent`.
  */
 export function rankAccounts(
   providers: ReadonlyArray<ProviderSnapshot>,
+  tiers: TierMap,
   limited?: ReadonlyMap<string, string>,
 ): ReadonlyArray<ProviderSnapshot> {
   const eligible = providers
     .filter((provider) => provider.enabled && !(limited?.has(provider.instanceId) ?? false))
-    .map((provider) => ({ provider, quota: accountWideQuota(provider) }))
+    .map((provider) => ({ provider, quota: accountQuotaFor(provider, tiers) }))
     .filter((entry) => !entry.quota.exhausted);
   if (eligible.length <= 1) return eligible.map((entry) => entry.provider);
   const allHaveUsd = eligible.every((entry) => entry.quota.remainingUsd !== undefined);
