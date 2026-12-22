@@ -36,7 +36,7 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { useStableCallback } from "../hooks/useStableCallback";
 import { cn } from "../lib/utils";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
-import { useQuietThreadProjection } from "../state/entities";
+import { useQuietThreadProjection, useThreadHistory } from "../state/entities";
 import { environmentProjects } from "../state/projects";
 import { providersByEnvironmentIgnoringCheckedAtAtom } from "../state/server";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -186,10 +186,12 @@ function DeskStatsRow({
   tokens,
   elapsed,
   stepCount,
+  stepCountPartial,
 }: {
   readonly tokens: AgentTokenStats | null;
   readonly elapsed: string | null;
   readonly stepCount: number;
+  readonly stepCountPartial: boolean;
 }) {
   const gt = useGT();
   const locale = useLocale();
@@ -225,13 +227,15 @@ function DeskStatsRow({
       {hasSteps ? (
         <span className="inline-flex items-center gap-0.5">
           <LayersIcon aria-hidden="true" className="size-2.5 shrink-0" />
-          {gt`${plural(
-            { count: stepCount },
-            {
-              one: part`${{ count: stepCount }} step`,
-              other: part`${{ count: stepCount }} steps`,
-            },
-          )}`}
+          {stepCountPartial
+            ? gt`${{ count: stepCount }}+ steps`
+            : gt`${plural(
+                { count: stepCount },
+                {
+                  one: part`${{ count: stepCount }} step`,
+                  other: part`${{ count: stepCount }} steps`,
+                },
+              )}`}
         </span>
       ) : null}
     </div>
@@ -295,6 +299,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
   const isCoordinator = role === "coordinator";
   const threadRef = subscribeLive ? parseScopedThreadKey(card.threadKey) : null;
   const liveThread = useQuietThreadProjection(threadRef);
+  const liveHistory = useThreadHistory(threadRef);
   const live = deriveAgentLiveSummary(
     {
       mood: card.mood,
@@ -305,6 +310,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
     },
     liveThread?.projection,
     m,
+    liveHistory,
   );
 
   const isWalking =
@@ -387,8 +393,8 @@ const OccupiedDesk = memo(function OccupiedDesk({
 
       {/* Caption plate below the desk: name, mood, model, stats */}
       <div className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85 px-2 py-1.5">
-        <div className="flex min-w-0 items-center justify-between gap-1">
-          <span className="min-w-0 truncate text-xs font-medium text-foreground">
+        <div className="flex min-w-0 flex-col items-start gap-0.5 @[34rem]:flex-row @[34rem]:items-center @[34rem]:justify-between @[34rem]:gap-1">
+          <span className="w-full min-w-0 truncate text-xs font-medium text-foreground @[34rem]:w-auto">
             {displayName}
           </span>
           <Badge
@@ -402,7 +408,12 @@ const OccupiedDesk = memo(function OccupiedDesk({
         <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
           {card.model}
         </span>
-        <DeskStatsRow tokens={live.tokens} elapsed={elapsed} stepCount={live.stepCount} />
+        <DeskStatsRow
+          tokens={live.tokens}
+          elapsed={elapsed}
+          stepCount={live.stepCount}
+          stepCountPartial={live.stepCountPartial}
+        />
       </div>
     </button>
   );

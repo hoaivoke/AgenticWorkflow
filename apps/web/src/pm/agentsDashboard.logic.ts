@@ -10,6 +10,7 @@ import type {
   ThreadStructure,
   ThreadStructureTurnItem,
 } from "@t3tools/client-runtime/state/models";
+import type { ThreadHistoryMeta } from "@t3tools/client-runtime/state/thread-history-merge";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import {
   toolItemForDisplay,
@@ -90,6 +91,7 @@ interface AgentLiveSummary {
   readonly step: AgentStep | null;
   readonly tokens: AgentTokenStats | null;
   readonly stepCount: number;
+  readonly stepCountPartial: boolean;
 }
 
 type AgentPresence = "entering" | "seated" | "leaving" | "away";
@@ -1434,13 +1436,72 @@ function deriveAgentStep(
   };
 }
 
-function deriveAgentRunStepCount(structure: ThreadStructure | null | undefined): number {
-  const runItems = activeRunTurnItems(structure);
-  let count = 0;
-  for (const item of runItems) {
-    if (isToolTurnItem(item)) count += 1;
+type AgentRunHistoryMeta = Pick<ThreadHistoryMeta, "hasMoreHistory" | "historyCursor" | "gaps">;
+
+function isRunOpeningItem(item: ThreadStructureTurnItem): boolean {
+  return (
+    item.type === "notification" ||
+    (item.type === "user_message" &&
+      item.inputIntent !== "steer" &&
+      item.inputIntent !== "promoted_queued_to_steer")
+  );
+}
+
+function deriveAgentRunStepCount(
+  structure: ThreadStructure | null | undefined,
+  history?: AgentRunHistoryMeta | null,
+): { readonly stepCount: number; readonly stepCountPartial: boolean } {
+  if (!structure || structure.turnItems.length === 0) {
+    return { stepCount: 0, stepCountPartial: false };
   }
-  return count;
+  const activeRun =
+    structure.runs.findLast((run) => isActiveStatus(run.status)) ?? structure.runs.at(-1);
+  if (!activeRun) {
+    return { stepCount: 0, stepCountPartial: false };
+  }
+
+  let stepCount = 0;
+  let hasOpeningPrompt = false;
+  let minRunOrdinal = Number.POSITIVE_INFINITY;
+  let maxRunOrdinal = Number.NEGATIVE_INFINITY;
+  const runItemIds = new Set<string>();
+  for (const item of structure.turnItems) {
+    if (item.runId !== activeRun.id) continue;
+    runItemIds.add(item.id);
+    if (item.ordinal < minRunOrdinal) minRunOrdinal = item.ordinal;
+    if (item.ordinal > maxRunOrdinal) maxRunOrdinal = item.ordinal;
+    if (isRunOpeningItem(item)) hasOpeningPrompt = true;
+    if (isToolTurnItem(item)) stepCount += 1;
+  }
+
+  if (stepCount === 0 || !history) {
+    return { stepCount, stepCountPartial: false };
+  }
+
+  // Case 1: Prompt is loaded, but an unloaded history gap still sits inside/after it in this run.
+  const hasGapInRun = (history.gaps ?? []).some((gap) => {
+    if (gap.runId !== undefined) return gap.runId === activeRun.id;
+    return (
+      runItemIds.has(gap.seamItemId) ||
+      (gap.afterOrdinal < maxRunOrdinal && gap.ordinal > minRunOrdinal)
+    );
+  });
+  if (hasGapInRun) {
+    return { stepCount, stepCountPartial: true };
+  }
+
+  // Case 2: Earlier history is unloaded and the active run's opening prompt is outside the window.
+  const hasEarlierHistory = history.hasMoreHistory || history.historyCursor !== null;
+  if (hasEarlierHistory && !hasOpeningPrompt) {
+    const hasPriorRunInWindow = structure.turnItems.some(
+      (item) => item.runId !== activeRun.id && item.ordinal < minRunOrdinal,
+    );
+    if (!hasPriorRunInWindow) {
+      return { stepCount, stepCountPartial: true };
+    }
+  }
+
+  return { stepCount, stepCountPartial: false };
 }
 
 function deriveAgentTokenStats(
@@ -1474,10 +1535,13 @@ export function deriveAgentLiveSummary(
   card: Pick<AgentCard, "mood" | "doing" | "waitingForWorkers">,
   structure: ThreadStructure | null | undefined,
   resolve: MessageResolver = mSource,
+  history?: AgentRunHistoryMeta | null,
 ): AgentLiveSummary {
+  const { stepCount, stepCountPartial } = deriveAgentRunStepCount(structure, history);
   return {
     step: deriveAgentStep(card, structure, resolve),
     tokens: deriveAgentTokenStats(structure),
-    stepCount: deriveAgentRunStepCount(structure),
+    stepCount,
+    stepCountPartial,
   };
 }

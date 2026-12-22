@@ -732,6 +732,91 @@ describe("deriveAgentLiveSummary", () => {
       formatAgentElapsed("2026-04-01T12:00:00.000Z", Date.parse("2026-04-01T12:00:20.000Z")),
     ).toBe("<1m");
   });
+
+  it("marks stepCountPartial for missing opening prompt or an unloaded gap after the prompt, and clears it for a whole run", () => {
+    const runId = RunId.make("run-long");
+    const makeCmd = (ordinal: number) =>
+      ({
+        id: TurnItemId.make(`cmd-${ordinal}`),
+        runId,
+        runAttemptId: null,
+        providerThreadId: ProviderThreadId.make("pt-1"),
+        providerTurnId: ProviderTurnId.make("turn-1"),
+        ordinal,
+        type: "command_execution",
+        status: "completed",
+        input: `echo ${ordinal}`,
+        startedAt: NOW,
+        completedAt: NOW,
+        updatedAt: NOW,
+      }) as unknown as ThreadStructureTurnItem;
+    const promptItem = {
+      id: TurnItemId.make("prompt-1"),
+      runId,
+      runAttemptId: null,
+      providerThreadId: null,
+      providerTurnId: null,
+      ordinal: 1,
+      type: "user_message",
+      status: "completed",
+      text: "Run the benchmark",
+      createdBy: "user",
+      startedAt: NOW,
+      completedAt: NOW,
+      updatedAt: NOW,
+    } as unknown as ThreadStructureTurnItem;
+
+    // 1. Whole run loaded (even when earlier turns remain unloaded before the opening prompt).
+    const wholeSummary = deriveAgentLiveSummary(
+      { mood: "working", doing: "Working" },
+      makeStructure({
+        runId: "run-long",
+        turnItems: [promptItem, makeCmd(2), makeCmd(3)],
+      }),
+      undefined,
+      { hasMoreHistory: true, historyCursor: "before-prompt" },
+    );
+    expect(wholeSummary.stepCount).toBe(2);
+    expect(wholeSummary.stepCountPartial).toBe(false);
+
+    // 2. Opening prompt is outside the bounded window (only latest commands loaded).
+    const missingPromptSummary = deriveAgentLiveSummary(
+      { mood: "working", doing: "Working" },
+      makeStructure({
+        runId: "run-long",
+        turnItems: [makeCmd(197), makeCmd(198), makeCmd(199)],
+      }),
+      undefined,
+      { hasMoreHistory: true, historyCursor: "before-197" },
+    );
+    expect(missingPromptSummary.stepCount).toBe(3);
+    expect(missingPromptSummary.stepCountPartial).toBe(true);
+
+    // 3. Opening prompt is loaded, but there is a history gap after it inside the run.
+    const gapAfterPromptSummary = deriveAgentLiveSummary(
+      { mood: "working", doing: "Working" },
+      makeStructure({
+        runId: "run-long",
+        turnItems: [promptItem, makeCmd(197), makeCmd(198)],
+      }),
+      undefined,
+      {
+        hasMoreHistory: false,
+        historyCursor: null,
+        gaps: [
+          {
+            seamItemId: "cmd-197",
+            ordinal: 197,
+            afterOrdinal: 1,
+            cursor: "gap-cursor-1",
+            runId,
+          },
+        ],
+      },
+    );
+    expect(gapAfterPromptSummary.stepCount).toBe(2);
+    expect(gapAfterPromptSummary.stepCountPartial).toBe(true);
+  });
 });
 
 describe("office room seats and presence transitions", () => {
