@@ -67,7 +67,12 @@ import {
   type OfficeRoomState,
   type RoomOccupant,
 } from "./agentsDashboard.logic";
-import { FINISH_HOLD_MS, startOfficeBotWalk, type WalkHandle } from "./officeRoomMotion";
+import {
+  animateDeskShift,
+  FINISH_HOLD_MS,
+  startOfficeBotWalk,
+  type WalkHandle,
+} from "./officeRoomMotion";
 import { usePmIndex } from "./state";
 import { useThreadShells } from "./threadShells";
 
@@ -118,18 +123,25 @@ function moodLabel(mood: AgentMood, gt: ReturnType<typeof useGT>): string {
   }
 }
 
-function DeskBubble({ step }: { readonly step: AgentStep }) {
+function DeskBubble({
+  step,
+  compact = false,
+}: {
+  readonly step: AgentStep;
+  readonly compact?: boolean;
+}) {
   const isAlert = step.kind === "alert";
   const isFailed = step.kind === "failed";
   const isCommand = step.kind === "command";
   const isMuted = step.kind === "thinking" || step.kind === "waiting";
-  const hasDetail = step.detail !== undefined;
+  const hasDetail = !compact && step.detail !== undefined;
 
   return (
     <div
       data-mascot-part="bubble"
       className={cn(
-        "relative flex max-h-14 w-full min-w-0 items-center rounded-lg border px-2 py-1 text-2xs leading-snug shadow-xs",
+        "relative flex w-full min-w-0 items-center rounded-lg border leading-snug shadow-xs",
+        compact ? "max-h-7 px-1.5 py-0.5 text-3xs" : "max-h-14 px-2 py-1 text-2xs",
         isAlert
           ? "border-warning/65 bg-card text-warning-foreground"
           : isFailed
@@ -140,7 +152,8 @@ function DeskBubble({ step }: { readonly step: AgentStep }) {
       <span
         aria-hidden="true"
         className={cn(
-          "pointer-events-none absolute -bottom-1 left-7 block size-2 rotate-45 border-r border-b",
+          "pointer-events-none absolute -bottom-1 block size-2 rotate-45 border-r border-b",
+          compact ? "left-5" : "left-7",
           isAlert
             ? "border-warning/65 bg-card"
             : isFailed
@@ -159,14 +172,14 @@ function DeskBubble({ step }: { readonly step: AgentStep }) {
           <p
             className={cn(
               "min-w-0 break-words",
-              hasDetail ? "truncate font-medium" : "line-clamp-2",
+              compact || hasDetail ? "truncate font-medium" : "line-clamp-2",
               isCommand && "font-mono text-3xs",
               isMuted && "italic text-muted-foreground",
             )}
           >
-            {step.text}
+            {compact && step.detail ? `${step.text} · ${step.detail}` : step.text}
           </p>
-          {step.detail ? (
+          {hasDetail && step.detail ? (
             <p
               className={cn(
                 "min-w-0 break-words line-clamp-1 opacity-90",
@@ -247,15 +260,27 @@ function DeskLocationTooltip({
   projectName,
   branch,
   worktreePath,
+  model,
+  tokens,
+  elapsed,
+  stepCount,
+  stepCountPartial,
 }: {
   readonly title: string;
   readonly projectName: string;
   readonly branch: string | null;
   readonly worktreePath: string | null;
+  readonly model?: string;
+  readonly tokens?: AgentTokenStats | null;
+  readonly elapsed?: string | null;
+  readonly stepCount?: number;
+  readonly stepCountPartial?: boolean;
 }) {
   const worktreeName = formatWorktreeFolderName(worktreePath);
   const locationBranch = branch ?? worktreeName;
-  if (!title && !projectName && !locationBranch) return null;
+  const hasStats =
+    tokens !== undefined || elapsed !== undefined || (stepCount !== undefined && stepCount > 0);
+  if (!title && !projectName && !locationBranch && !model && !hasStats) return null;
   return (
     <span className="flex flex-col gap-0.5 text-xs">
       {title ? <span className="font-medium">{title}</span> : null}
@@ -274,24 +299,37 @@ function DeskLocationTooltip({
           ) : null}
         </span>
       ) : null}
+      {model ? <span className="font-mono text-3xs opacity-80">{model}</span> : null}
+      {hasStats ? (
+        <DeskStatsRow
+          tokens={tokens ?? null}
+          elapsed={elapsed ?? null}
+          stepCount={stepCount ?? 0}
+          stepCountPartial={stepCountPartial ?? false}
+        />
+      ) : null}
     </span>
   );
 }
 
 interface OccupiedDeskProps {
   readonly occupant: RoomOccupant;
+  readonly compact: boolean;
   readonly subscribeLive: boolean;
   readonly nowMs: number;
   readonly onOpen: (threadKey: string) => void;
   readonly onSeatEl: (threadKey: string, el: HTMLElement | null) => void;
+  readonly onDeskEl: (threadKey: string, el: HTMLElement | null) => void;
 }
 
 const OccupiedDesk = memo(function OccupiedDesk({
   occupant,
+  compact,
   subscribeLive,
   nowMs,
   onOpen,
   onSeatEl,
+  onDeskEl,
 }: OccupiedDeskProps) {
   const gt = useGT();
   const m = useMessages();
@@ -350,7 +388,9 @@ const OccupiedDesk = memo(function OccupiedDesk({
       ? formatAgentElapsed(card.activityStartedAt, nowMs)
       : null;
   const worktreeName = formatWorktreeFolderName(card.worktreePath);
-  const hasTooltip = Boolean(card.title || card.projectName || card.branch || worktreeName);
+  const hasTooltip = Boolean(
+    card.title || card.projectName || card.branch || worktreeName || compact,
+  );
   const showBubble = presence === "seated" && live.step !== null;
 
   const deskButton = (
@@ -361,13 +401,14 @@ const OccupiedDesk = memo(function OccupiedDesk({
       data-agent-mood={card.mood}
       data-agent-presence={presence}
       className={cn(
-        "group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg p-1.5 text-left transition-colors outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "group flex w-full min-w-0 flex-col items-center rounded-lg text-left transition-colors outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        compact ? "gap-1 p-1" : "gap-1.5 p-1.5",
         burstClass,
       )}
     >
       {/* Fixed-height bubble slot above every desk so row baselines stay aligned */}
-      <div className="flex h-14 w-full min-w-0 items-end">
-        {showBubble && live.step ? <DeskBubble step={live.step} /> : null}
+      <div className={cn("flex w-full min-w-0 items-end", compact ? "h-7" : "h-14")}>
+        {showBubble && live.step ? <DeskBubble step={live.step} compact={compact} /> : null}
       </div>
 
       {/* Pixel-art desk + seated bot anchored directly at the chair */}
@@ -391,10 +432,20 @@ const OccupiedDesk = memo(function OccupiedDesk({
         </span>
       </div>
 
-      {/* Caption plate below the desk: name, mood, model, stats */}
-      <div className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85 px-2 py-1.5">
+      {/* Caption plate below the desk: name + mood (plus model & stats in spacious mode) */}
+      <div
+        className={cn(
+          "flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85",
+          compact ? "px-1.5 py-1" : "px-2 py-1.5",
+        )}
+      >
         <div className="flex min-w-0 flex-col items-start gap-0.5 @[34rem]:flex-row @[34rem]:items-center @[34rem]:justify-between @[34rem]:gap-1">
-          <span className="w-full min-w-0 truncate text-xs font-medium text-foreground @[34rem]:w-auto">
+          <span
+            className={cn(
+              "w-full min-w-0 truncate font-medium text-foreground @[34rem]:w-auto",
+              compact ? "text-2xs" : "text-xs",
+            )}
+          >
             {displayName}
           </span>
           <Badge
@@ -405,22 +456,24 @@ const OccupiedDesk = memo(function OccupiedDesk({
             {moodLabel(isFinishing ? "done" : card.mood, gt)}
           </Badge>
         </div>
-        <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
-          {card.model}
-        </span>
-        <DeskStatsRow
-          tokens={live.tokens}
-          elapsed={elapsed}
-          stepCount={live.stepCount}
-          stepCountPartial={live.stepCountPartial}
-        />
+        {!compact ? (
+          <>
+            <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
+              {card.model}
+            </span>
+            <DeskStatsRow
+              tokens={live.tokens}
+              elapsed={elapsed}
+              stepCount={live.stepCount}
+              stepCountPartial={live.stepCountPartial}
+            />
+          </>
+        ) : null}
       </div>
     </button>
   );
 
-  if (!hasTooltip) return deskButton;
-
-  return (
+  const content = hasTooltip ? (
     <SharedTooltipTrigger
       render={deskButton}
       label={
@@ -429,21 +482,41 @@ const OccupiedDesk = memo(function OccupiedDesk({
           projectName={card.projectName}
           branch={card.branch}
           worktreePath={card.worktreePath}
+          {...(compact
+            ? {
+                model: card.model,
+                tokens: live.tokens,
+                elapsed,
+                stepCount: live.stepCount,
+                stepCountPartial: live.stepCountPartial,
+              }
+            : {})}
         />
       }
       side="bottom"
     />
+  ) : (
+    deskButton
+  );
+
+  return (
+    <div ref={(el) => onDeskEl(card.threadKey, el)} className="min-w-0">
+      {content}
+    </div>
   );
 });
 
-const EmptyDeskSlot = memo(function EmptyDeskSlot() {
+const EmptyDeskSlot = memo(function EmptyDeskSlot({ compact }: { readonly compact: boolean }) {
   return (
     <div
       aria-hidden="true"
       data-empty-desk=""
-      className="flex w-full min-w-0 flex-col items-center gap-1.5 p-1.5 opacity-80"
+      className={cn(
+        "flex w-full min-w-0 flex-col items-center opacity-80",
+        compact ? "gap-1 p-1" : "gap-1.5 p-1.5",
+      )}
     >
-      <div className="h-14 w-full" />
+      <div className={cn("w-full", compact ? "h-7" : "h-14")} />
       <DeskSprite screenState="off" />
     </div>
   );
@@ -498,6 +571,12 @@ const OfficeRoom = memo(function OfficeRoom({
   const doorRef = useRef<HTMLSpanElement | null>(null);
   const aisleRef = useRef<HTMLDivElement | null>(null);
   const seatElsRef = useRef<Map<string, HTMLElement> | null>(null);
+  const deskElsRef = useRef<Map<string, HTMLElement> | null>(null);
+  const prevDeskRectsRef = useRef<Map<
+    string,
+    { readonly left: number; readonly top: number }
+  > | null>(null);
+  const deskShiftAnimsRef = useRef<Map<string, Animation> | null>(null);
   const walkerElsRef = useRef<Map<string, HTMLDivElement> | null>(null);
   const activeWalksRef = useRef<Map<
     string,
@@ -513,6 +592,21 @@ const OfficeRoom = memo(function OfficeRoom({
     }
     if (el) map.set(threadKey, el);
     else map.delete(threadKey);
+  });
+
+  const registerDeskEl = useStableCallback((threadKey: string, el: HTMLElement | null) => {
+    let map = deskElsRef.current;
+    if (!map) {
+      map = new Map();
+      deskElsRef.current = map;
+    }
+    if (el) map.set(threadKey, el);
+    else {
+      map.delete(threadKey);
+      prevDeskRectsRef.current?.delete(threadKey);
+      deskShiftAnimsRef.current?.get(threadKey)?.cancel();
+      deskShiftAnimsRef.current?.delete(threadKey);
+    }
   });
 
   const registerWalkerEl = useStableCallback((threadKey: string, el: HTMLDivElement | null) => {
@@ -610,7 +704,7 @@ const OfficeRoom = memo(function OfficeRoom({
         seatEl,
         direction,
         startOverride,
-        staggerIndex: occ.staggerIndex,
+        enterDelayMs: occ.enterDelayMs,
         onFinish: () => {
           activeWalksRef.current?.delete(key);
           if (direction === "enter") onEnterDone(room.roomId, key);
@@ -619,9 +713,52 @@ const OfficeRoom = memo(function OfficeRoom({
       });
       activeWalks.set(key, { direction, handle });
     }
+
+    // One-shot FLIP glide for seated desks when the grid closes up after empty seats shrink.
+    let prevRects = prevDeskRectsRef.current;
+    if (!prevRects) {
+      prevRects = new Map();
+      prevDeskRectsRef.current = prevRects;
+    }
+    let shiftAnims = deskShiftAnimsRef.current;
+    if (!shiftAnims) {
+      shiftAnims = new Map();
+      deskShiftAnimsRef.current = shiftAnims;
+    }
+    const roomRect = roomEl.getBoundingClientRect();
+    const deskEls = deskElsRef.current;
+    if (deskEls) {
+      for (const occ of collectRoomOccupants(room)) {
+        const key = occ.card.threadKey;
+        const deskEl = deskEls.get(key);
+        if (!deskEl) continue;
+        const rect = deskEl.getBoundingClientRect();
+        const curr = { left: rect.left - roomRect.left, top: rect.top - roomRect.top };
+        const prev = prevRects.get(key);
+        prevRects.set(key, curr);
+        if (!prev || currentWalkKeys.has(key)) continue;
+        const dx = prev.left - curr.left;
+        const dy = prev.top - curr.top;
+        if (Math.hypot(dx, dy) < 2) continue;
+        shiftAnims.get(key)?.cancel();
+        const anim = animateDeskShift(deskEl, dx, dy);
+        if (anim) {
+          shiftAnims.set(key, anim);
+          anim.addEventListener(
+            "finish",
+            () => {
+              if (deskShiftAnimsRef.current?.get(key) === anim) {
+                deskShiftAnimsRef.current.delete(key);
+              }
+            },
+            { once: true },
+          );
+        }
+      }
+    }
   }, [room, onEnterDone, onExitDone]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels all active WAAPI walk animations and pending hold timers on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels all active WAAPI walk/shift animations and pending hold timers on unmount
   useEffect(
     () => () => {
       if (activeWalksRef.current) {
@@ -629,6 +766,12 @@ const OfficeRoom = memo(function OfficeRoom({
           entry.handle.cancel();
         }
         activeWalksRef.current.clear();
+      }
+      if (deskShiftAnimsRef.current) {
+        for (const anim of deskShiftAnimsRef.current.values()) {
+          anim.cancel();
+        }
+        deskShiftAnimsRef.current.clear();
       }
       if (finishTimersRef.current) {
         for (const timerId of finishTimersRef.current.values()) {
@@ -676,44 +819,67 @@ const OfficeRoom = memo(function OfficeRoom({
       <div
         ref={roomRef}
         data-pm-office-room=""
+        data-room-density={room.compact ? "compact" : "spacious"}
         className="relative flex min-w-0 flex-col overflow-hidden"
       >
         <OfficeBackWall doorOpen={doorOpen} doorRef={doorRef} />
 
         {/* Plank floor with left aisle lane + coordinator zone + wrapping desk grid */}
-        <div data-pm-office-floor="" className="relative flex min-w-0 px-1.5 pt-2 pb-3 sm:px-3">
+        <div
+          data-pm-office-floor=""
+          className={cn(
+            "relative flex min-w-0 px-1.5 sm:px-3",
+            room.compact ? "pt-1.5 pb-2" : "pt-2 pb-3",
+          )}
+        >
           {/* Dedicated left aisle from the far-left door down past every row */}
           <div ref={aisleRef} aria-hidden="true" data-pm-office-aisle="" className="shrink-0" />
 
-          <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <div className={cn("flex min-w-0 flex-1 flex-col", room.compact ? "gap-2" : "gap-3")}>
             {/* Separate coordinator executive table centered on wide rooms near the back wall */}
             {room.coordinator !== null ? (
-              <div className="flex min-w-0 justify-start border-b border-border/25 pb-2.5 @[34rem]:justify-center">
-                <div className="w-full max-w-80">
+              <div
+                className={cn(
+                  "flex min-w-0 justify-start border-b border-border/25 @[34rem]:justify-center",
+                  room.compact ? "pb-1.5" : "pb-2.5",
+                )}
+              >
+                <div className={cn("w-full", room.compact ? "max-w-56" : "max-w-80")}>
                   <OccupiedDesk
                     occupant={room.coordinator}
+                    compact={room.compact}
                     subscribeLive={liveKeys.has(room.coordinator.card.threadKey)}
                     nowMs={nowMs}
                     onOpen={onOpen}
                     onSeatEl={registerSeatEl}
+                    onDeskEl={registerDeskEl}
                   />
                 </div>
               </div>
             ) : null}
 
             {/* Wrapping grid of identical worker/solo desks */}
-            <div className="grid min-w-0 grid-cols-2 gap-1.5 @[34rem]:grid-cols-3 @[34rem]:gap-2.5 @[54rem]:grid-cols-4 @[72rem]:grid-cols-5">
+            <div
+              className={cn(
+                "grid min-w-0",
+                room.compact
+                  ? "grid-cols-3 gap-1 @[34rem]:grid-cols-4 @[34rem]:gap-1.5 @[54rem]:grid-cols-5 @[72rem]:grid-cols-6"
+                  : "grid-cols-2 gap-1.5 @[34rem]:grid-cols-3 @[34rem]:gap-2.5 @[54rem]:grid-cols-4 @[72rem]:grid-cols-5",
+              )}
+            >
               {seatSlots.map((slot) =>
                 slot.occupant === null ? (
-                  <EmptyDeskSlot key={slot.key} />
+                  <EmptyDeskSlot key={slot.key} compact={room.compact} />
                 ) : (
                   <OccupiedDesk
                     key={slot.key}
                     occupant={slot.occupant}
+                    compact={room.compact}
                     subscribeLive={liveKeys.has(slot.occupant.card.threadKey)}
                     nowMs={nowMs}
                     onOpen={onOpen}
                     onSeatEl={registerSeatEl}
+                    onDeskEl={registerDeskEl}
                   />
                 ),
               )}

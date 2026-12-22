@@ -105,6 +105,7 @@ export interface RoomOccupant {
   readonly presence: AgentPresence;
   readonly leavingStage?: LeavingStage;
   readonly staggerIndex: number;
+  readonly enterDelayMs: number;
 }
 
 export interface OfficeRoomState {
@@ -116,6 +117,7 @@ export interface OfficeRoomState {
   readonly seats: ReadonlyArray<RoomOccupant | null>;
   readonly finished: ReadonlyArray<AgentCard>;
   readonly vanishing: boolean;
+  readonly compact: boolean;
 }
 
 export interface OfficeRoomsState {
@@ -125,7 +127,11 @@ export interface OfficeRoomsState {
 
 export const SOLO_ROOM_ID = "solo";
 export const MIN_ROOM_SEATS = 4;
-const MAX_LIVE_AGENT_PROJECTIONS = 12;
+export const MAX_LIVE_AGENT_PROJECTIONS = 16;
+const ENTER_STAGGER_MS = 350;
+export const MAX_TOTAL_ENTER_STAGGER_MS = 2_000;
+const COMPACT_ENTER_SEATS = 9;
+const COMPACT_EXIT_SEATS = 6;
 
 const SWARM_WORKER_TITLE_RE = /^Swarm:\s*@([a-z0-9][a-z0-9_-]*)$/i;
 const MAX_DOING_CHARS = 240;
@@ -253,19 +259,102 @@ function startedAfterPageOpen(
   return Number.isFinite(updatedMs) && updatedMs > pageOpenedAtMs;
 }
 
-function normalizeSeats(
-  seats: Array<RoomOccupant | null>,
+function computeEnterStaggerDelayMs(staggerIndex: number, batchSize: number): number {
+  if (staggerIndex <= 0) return 0;
+  const maxIndex = Math.max(staggerIndex, batchSize - 1);
+  const stepMs =
+    maxIndex * ENTER_STAGGER_MS <= MAX_TOTAL_ENTER_STAGGER_MS
+      ? ENTER_STAGGER_MS
+      : MAX_TOTAL_ENTER_STAGGER_MS / maxIndex;
+  return Math.round(staggerIndex * stepMs);
+}
+
+function isOccupantWalking(occupant: RoomOccupant): boolean {
+  return (
+    occupant.presence === "entering" ||
+    (occupant.presence === "leaving" && occupant.leavingStage === "walking")
+  );
+}
+
+function roomHasWalkingOccupant(
+  coordinator: RoomOccupant | null,
+  seats: ReadonlyArray<RoomOccupant | null>,
+): boolean {
+  if (coordinator !== null && isOccupantWalking(coordinator)) return true;
+  return seats.some((seat) => seat !== null && isOccupantWalking(seat));
+}
+
+function countOccupiedSeats(seats: ReadonlyArray<RoomOccupant | null>): number {
+  let count = 0;
+  for (const seat of seats) {
+    if (seat !== null) count += 1;
+  }
+  return count;
+}
+
+function deriveRoomCompact(prevCompact: boolean, occupiedSeats: number, walking: boolean): boolean {
+  if (occupiedSeats >= COMPACT_ENTER_SEATS) return true;
+  if (prevCompact && (occupiedSeats > COMPACT_EXIT_SEATS || walking)) return true;
+  return false;
+}
+
+/**
+ * Keeps tables = max(MIN_ROOM_SEATS, occupied seats), relocating only occupants past the target
+ * bound into the earliest free slots so existing seats barely shift. Never removes seats while
+ * anyone in the room is walking (walks target measured seat rects).
+ */
+function compactSeats(
+  seats: ReadonlyArray<RoomOccupant | null>,
+  allowShrink: boolean,
   minSeats = MIN_ROOM_SEATS,
 ): Array<RoomOccupant | null> {
-  let end = seats.length;
-  while (end > minSeats && seats[end - 1] === null) {
-    end -= 1;
+  const result: Array<RoomOccupant | null> = [...seats];
+  if (!allowShrink) {
+    while (result.length < minSeats) {
+      result.push(null);
+    }
+    return result;
   }
-  const trimmed = seats.slice(0, end);
-  while (trimmed.length < minSeats) {
-    trimmed.push(null);
+
+  const targetLen = Math.max(minSeats, countOccupiedSeats(result));
+  if (result.length <= targetLen) {
+    while (result.length < targetLen) {
+      result.push(null);
+    }
+    return result;
   }
-  return trimmed;
+
+  const next = result.slice(0, targetLen);
+  for (let index = targetLen; index < result.length; index += 1) {
+    const occupant = result[index];
+    if (!occupant) continue;
+    const freeIndex = next.indexOf(null);
+    if (freeIndex === -1) break;
+    next[freeIndex] = { ...occupant, seatIndex: freeIndex };
+  }
+  return next;
+}
+
+function applyEnterBatchDelays(
+  coordinator: RoomOccupant | null,
+  seats: Array<RoomOccupant | null>,
+  newEnterKeys: ReadonlySet<string>,
+  batchSize: number,
+): { readonly coordinator: RoomOccupant | null; readonly seats: Array<RoomOccupant | null> } {
+  if (batchSize === 0) return { coordinator, seats };
+  const nextCoordinator =
+    coordinator !== null && newEnterKeys.has(coordinator.card.threadKey)
+      ? {
+          ...coordinator,
+          enterDelayMs: computeEnterStaggerDelayMs(coordinator.staggerIndex, batchSize),
+        }
+      : coordinator;
+  const nextSeats = seats.map((seat) =>
+    seat !== null && newEnterKeys.has(seat.card.threadKey)
+      ? { ...seat, enterDelayMs: computeEnterStaggerDelayMs(seat.staggerIndex, batchSize) }
+      : seat,
+  );
+  return { coordinator: nextCoordinator, seats: nextSeats };
 }
 
 function roomHasAnyOccupants(room: OfficeRoomState): boolean {
@@ -290,6 +379,7 @@ function transitionToLeaving(occupant: RoomOccupant, doneCard?: AgentCard): Room
     presence: "leaving",
     leavingStage: "finishing",
     staggerIndex: 0,
+    enterDelayMs: 0,
   };
 }
 
@@ -304,6 +394,7 @@ function resumeOccupantWithCard(occupant: RoomOccupant, card: AgentCard): RoomOc
       seatIndex: occupant.seatIndex,
       presence: nextPresence,
       staggerIndex: 0,
+      enterDelayMs: 0,
     };
   }
   return {
@@ -354,6 +445,7 @@ function resolveMissingOccupant(
         seatIndex: occupant.seatIndex,
         presence: "seated",
         staggerIndex: 0,
+        enterDelayMs: 0,
       };
     }
   }
@@ -411,6 +503,7 @@ export function reconcileOfficeRooms(
     const prevRoom = prevById.get(roomId) ?? null;
     if (prevRoom === null) newSwarmRoomOrder.push(roomId);
     let enterStagger = 0;
+    const newEnterKeys = new Set<string>();
 
     // Reconcile coordinator at its executive table (seatIndex = -1).
     let nextCoordinator: RoomOccupant | null;
@@ -427,17 +520,25 @@ export function reconcileOfficeRooms(
       }
     } else if (prevCoord !== null) {
       nextCoordinator = options.reducedMotion
-        ? { ...prevCoord, card: group.coordinator, presence: "seated", staggerIndex: 0 }
+        ? {
+            ...prevCoord,
+            card: group.coordinator,
+            presence: "seated",
+            staggerIndex: 0,
+            enterDelayMs: 0,
+          }
         : resumeOccupantWithCard(prevCoord, group.coordinator);
     } else {
       const shouldWalkIn =
         !options.reducedMotion && startedAfterPageOpen(group.coordinator, prev.pageOpenedAtMs);
+      if (shouldWalkIn) newEnterKeys.add(group.coordinator.threadKey);
       nextCoordinator = {
         card: group.coordinator,
         role: "coordinator",
         seatIndex: -1,
         presence: shouldWalkIn ? "entering" : "seated",
         staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+        enterDelayMs: 0,
       };
     }
 
@@ -467,6 +568,7 @@ export function reconcileOfficeRooms(
               seatIndex: index,
               presence: "seated",
               staggerIndex: 0,
+              enterDelayMs: 0,
             }
           : resumeOccupantWithCard(occupant, activeCard);
         continue;
@@ -496,18 +598,22 @@ export function reconcileOfficeRooms(
       const shouldWalkIn =
         !options.reducedMotion &&
         (wasFinished || startedAfterPageOpen(worker, prev.pageOpenedAtMs));
+      if (shouldWalkIn) newEnterKeys.add(worker.threadKey);
       seats[freeIndex] = {
         card: worker,
         role: "worker",
         seatIndex: freeIndex,
         presence: shouldWalkIn ? "entering" : "seated",
         staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+        enterDelayMs: 0,
       };
     }
 
-    const normalizedSeats = normalizeSeats(seats);
+    const withDelays = applyEnterBatchDelays(nextCoordinator, seats, newEnterKeys, enterStagger);
+    const walking = roomHasWalkingOccupant(withDelays.coordinator, withDelays.seats);
+    const compactedSeats = compactSeats(withDelays.seats, !walking);
     const seatedKeys = new Set<string>();
-    for (const seat of normalizedSeats) {
+    for (const seat of compactedSeats) {
       if (seat !== null) seatedKeys.add(seat.card.threadKey);
     }
     const finished = group.workers.filter(
@@ -519,10 +625,15 @@ export function reconcileOfficeRooms(
       kind: "swarm",
       title: group.coordinator.projectName.trim() || group.coordinator.title,
       chatTitle: group.coordinator.title,
-      coordinator: nextCoordinator,
-      seats: normalizedSeats,
+      coordinator: withDelays.coordinator,
+      seats: compactedSeats,
       finished,
       vanishing: false,
+      compact: deriveRoomCompact(
+        prevRoom?.compact ?? false,
+        countOccupiedSeats(compactedSeats),
+        walking,
+      ),
     });
   }
 
@@ -535,6 +646,7 @@ export function reconcileOfficeRooms(
     const placedKeys = new Set<string>();
     const seats: Array<RoomOccupant | null> = [...(prevSolo?.seats ?? [])];
     let enterStagger = 0;
+    const newEnterKeys = new Set<string>();
 
     for (let index = 0; index < seats.length; index += 1) {
       const occupant = seats[index];
@@ -550,6 +662,7 @@ export function reconcileOfficeRooms(
               seatIndex: index,
               presence: "seated",
               staggerIndex: 0,
+              enterDelayMs: 0,
             }
           : resumeOccupantWithCard(occupant, liveCard);
       } else if (movedToAnotherRoom(key, SOLO_ROOM_ID, nextActiveRoomByAgent)) {
@@ -568,23 +681,34 @@ export function reconcileOfficeRooms(
       }
       const shouldWalkIn =
         !options.reducedMotion && startedAfterPageOpen(card, prev.pageOpenedAtMs);
+      if (shouldWalkIn) newEnterKeys.add(card.threadKey);
       seats[freeIndex] = {
         card,
         role: "solo",
         seatIndex: freeIndex,
         presence: shouldWalkIn ? "entering" : "seated",
         staggerIndex: shouldWalkIn ? enterStagger++ : 0,
+        enterDelayMs: 0,
       };
     }
+
+    const withDelays = applyEnterBatchDelays(null, seats, newEnterKeys, enterStagger);
+    const walking = roomHasWalkingOccupant(null, withDelays.seats);
+    const compactedSeats = compactSeats(withDelays.seats, !walking);
 
     nextSoloRoom = {
       roomId: SOLO_ROOM_ID,
       kind: "solo",
       title: options.soloTitle,
       coordinator: null,
-      seats: normalizeSeats(seats),
+      seats: compactedSeats,
       finished: [],
       vanishing: false,
+      compact: deriveRoomCompact(
+        prevSolo?.compact ?? false,
+        countOccupiedSeats(compactedSeats),
+        walking,
+      ),
     };
   }
 
@@ -601,19 +725,20 @@ export function reconcileOfficeRooms(
       )
         ? resolveMissingOccupant(prevRoom.coordinator, shellByKey, resolve, options.reducedMotion)
         : null;
-    const nextSeats = normalizeSeats(
-      prevRoom.seats.map((seat) =>
-        seat !== null &&
-        !movedToAnotherRoom(seat.card.threadKey, prevRoom.roomId, nextActiveRoomByAgent)
-          ? resolveMissingOccupant(seat, shellByKey, resolve, options.reducedMotion)
-          : null,
-      ),
+    const rawSeats = prevRoom.seats.map((seat) =>
+      seat !== null &&
+      !movedToAnotherRoom(seat.card.threadKey, prevRoom.roomId, nextActiveRoomByAgent)
+        ? resolveMissingOccupant(seat, shellByKey, resolve, options.reducedMotion)
+        : null,
     );
+    const walking = roomHasWalkingOccupant(nextCoordinator, rawSeats);
+    const nextSeats = compactSeats(rawSeats, !walking);
     const vanished: OfficeRoomState = {
       ...prevRoom,
       coordinator: nextCoordinator,
       seats: nextSeats,
       vanishing: true,
+      compact: deriveRoomCompact(prevRoom.compact, countOccupiedSeats(nextSeats), walking),
     };
     if (roomHasAnyOccupants(vanished)) {
       vanishedById.set(prevRoom.roomId, vanished);
@@ -657,12 +782,14 @@ function settleEnteredOccupant(occupant: RoomOccupant): RoomOccupant {
       presence: "leaving",
       leavingStage: "finishing",
       staggerIndex: 0,
+      enterDelayMs: 0,
     };
   }
   return {
     ...occupant,
     presence: "seated",
     staggerIndex: 0,
+    enterDelayMs: 0,
   };
 }
 
@@ -679,14 +806,22 @@ export function completeAgentEnter(
       changed = true;
       coordinator = settleEnteredOccupant(coordinator);
     }
-    const seats = room.seats.map((seat) => {
+    const rawSeats = room.seats.map((seat) => {
       if (seat?.card.threadKey === threadKey && seat.presence === "entering") {
         changed = true;
         return settleEnteredOccupant(seat);
       }
       return seat;
     });
-    return changed ? { ...room, coordinator, seats } : room;
+    if (!changed) return room;
+    const walking = roomHasWalkingOccupant(coordinator, rawSeats);
+    const seats = compactSeats(rawSeats, !walking);
+    return {
+      ...room,
+      coordinator,
+      seats,
+      compact: deriveRoomCompact(room.compact, countOccupiedSeats(seats), walking),
+    };
   });
   return changed ? { ...state, rooms } : state;
 }
@@ -752,7 +887,8 @@ export function completeAgentExit(
       }
       return seat;
     });
-    const seats = normalizeSeats(rawSeats);
+    const walking = roomHasWalkingOccupant(coordinator, rawSeats);
+    const seats = compactSeats(rawSeats, !walking);
     const finished =
       exitedWorker !== null &&
       !room.vanishing &&
@@ -764,6 +900,7 @@ export function completeAgentExit(
       coordinator,
       seats,
       finished,
+      compact: deriveRoomCompact(room.compact, countOccupiedSeats(seats), walking),
     };
     if (!nextRoom.vanishing || roomHasAnyOccupants(nextRoom)) {
       rooms.push(nextRoom);
@@ -1427,6 +1564,12 @@ function deriveAgentStep(
   if (card.mood === "waiting") {
     const text = card.doing || resolveText(resolve, LABEL_WAITING);
     return { text, kind: "waiting", key: `waiting:${text}` };
+  }
+
+  // Over the live-projection cap (structure unloaded), show the shell's status/message text.
+  if (!structure) {
+    const text = card.doing || resolveText(resolve, LABEL_WORKING);
+    return { text, kind: "thinking", key: `shell:${text}` };
   }
 
   return {

@@ -34,6 +34,8 @@ import {
   deriveAgentLiveSummary,
   formatAgentElapsed,
   formatWorktreeFolderName,
+  MAX_LIVE_AGENT_PROJECTIONS,
+  MAX_TOTAL_ENTER_STAGGER_MS,
   MIN_ROOM_SEATS,
   reconcileOfficeRooms,
   selectLiveProjectionKeysFromRooms,
@@ -455,7 +457,7 @@ describe("toAgentGroups", () => {
     }
   });
 
-  it("counts the coordinator alongside workers in the room header and caps live projections at 12 newest active seats", () => {
+  it("counts the coordinator alongside workers in the room header and caps live projections at 16 newest active seats", () => {
     const coord = makeShell({
       id: "coord-working",
       title: "Release coordinator",
@@ -476,28 +478,53 @@ describe("toAgentGroups", () => {
     );
     expect(countRoomActiveOccupants(swarmRooms.rooms[0]!)).toEqual({ active: 1, total: 3 });
 
-    const activeShells = Array.from({ length: 14 }, (_, index) =>
+    // Coordinator + 15 workers = 16 active agents all stay live; a 17th older solo agent falls outside the cap
+    // and still displays its shell status text instead of a blank desk.
+    const swarmCoord = makeShell({
+      id: "coord-15",
+      title: "Big swarm",
+      status: "running",
+      createdAtIso: "2026-04-01T12:20:00.000Z",
+    });
+    const fifteenWorkers = Array.from({ length: 15 }, (_, index) =>
       makeShell({
-        id: `live-${String(index).padStart(2, "0")}`,
+        id: `w15-${String(index).padStart(2, "0")}`,
+        title: `Swarm: @w${index}`,
         status: "running",
-        createdAtIso: `2026-04-01T12:${String(index).padStart(2, "0")}:00.000Z`,
+        createdAtIso: `2026-04-01T12:${String(index + 1).padStart(2, "0")}:00.000Z`,
       }),
     );
-    const soloGroups = toAgentGroups(activeShells, PROJECTS, EMPTY_PM_INDEX);
-    const soloRooms = reconcileOfficeRooms(
-      createInitialOfficeRoomsState(PAGE_OPEN_MS),
-      soloGroups,
-      { reducedMotion: false, soloTitle: "Solo agents" },
+    const oldestSolo = makeShell({
+      id: "solo-overflow",
+      title: "Overflow task",
+      status: "starting",
+      createdAtIso: "2026-04-01T11:50:00.000Z",
+    });
+    const bigGroups = toAgentGroups(
+      [swarmCoord, ...fifteenWorkers, oldestSolo],
+      PROJECTS,
+      makeSwarmIndex(swarmCoord, fifteenWorkers),
     );
-    const liveKeys = selectLiveProjectionKeysFromRooms(soloRooms.rooms, 12);
+    const bigRooms = reconcileOfficeRooms(createInitialOfficeRoomsState(PAGE_OPEN_MS), bigGroups, {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+    });
+    const liveKeys = selectLiveProjectionKeysFromRooms(bigRooms.rooms);
 
-    expect(liveKeys.size).toBe(12);
-    expect(
-      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-13") })),
-    ).toBe(true);
-    expect(
-      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-00") })),
-    ).toBe(false);
+    expect(MAX_LIVE_AGENT_PROJECTIONS).toBe(16);
+    expect(liveKeys.size).toBe(16);
+    expect(liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: swarmCoord.id }))).toBe(
+      true,
+    );
+    expect(liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: oldestSolo.id }))).toBe(
+      false,
+    );
+
+    const overflowSummary = deriveAgentLiveSummary(
+      { mood: "working", doing: "Starting run" },
+      undefined,
+    );
+    expect(overflowSummary.step).toMatchObject({ text: "Starting run" });
   });
 });
 
@@ -1267,5 +1294,98 @@ describe("office room seats and presence transitions", () => {
       leavingStage: "finishing",
       card: { mood: "done" },
     });
+  });
+
+  it("shrinks seats to max(4, occupied) only when nobody is walking, switches compact density with hysteresis, and caps batch stagger at 2s", () => {
+    const coord = makeShell({ id: "coord-crowd", title: "Crowded", status: "running" });
+    const fifteen = Array.from({ length: 15 }, (_, index) =>
+      makeShell({
+        id: `crowd-${String(index).padStart(2, "0")}`,
+        title: `Swarm: @w${index}`,
+        status: "running",
+        startedAfterOpen: true,
+      }),
+    );
+    const pmIndex = makeSwarmIndex(coord, fifteen);
+    const coordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coord.id });
+
+    // 15 workers arriving at once: compact mode turns on immediately and total stagger is capped at 2s.
+    let state = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      toAgentGroups([coord, ...fifteen], PROJECTS, pmIndex),
+      { reducedMotion: false, soloTitle: "Solo agents", shells: [coord, ...fifteen] },
+    );
+    expect(state.rooms[0]!.compact).toBe(true);
+    expect(state.rooms[0]!.seats).toHaveLength(15);
+    const delays = state.rooms[0]!.seats.map((seat) => seat!.enterDelayMs);
+    expect(delays[0]).toBe(0);
+    expect(delays[14]).toBe(MAX_TOTAL_ENTER_STAGGER_MS);
+    for (let index = 1; index < delays.length; index += 1) {
+      expect(delays[index]!).toBeGreaterThan(delays[index - 1]!);
+    }
+
+    // Seat all 15 workers.
+    for (const worker of fifteen) {
+      state = completeAgentEnter(
+        state,
+        coordKey,
+        scopedThreadKey({ environmentId: ENV_ID, threadId: worker.id }),
+      );
+    }
+    expect(state.rooms[0]!.seats.every((seat) => seat?.presence === "seated")).toBe(true);
+
+    // First 14 workers finish (leaving seat 14 as the only active worker): start walking them out.
+    const nextShells = [
+      coord,
+      ...fifteen.slice(0, 14).map((worker) =>
+        makeShell({
+          id: worker.id,
+          title: worker.title,
+          status: "completed",
+          startedAfterOpen: true,
+        }),
+      ),
+      fifteen[14]!,
+    ];
+    state = reconcileOfficeRooms(state, toAgentGroups(nextShells, PROJECTS, pmIndex), {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+      shells: nextShells,
+    });
+    for (const worker of fifteen.slice(0, 14)) {
+      state = advanceAgentLeavingToWalking(
+        state,
+        coordKey,
+        scopedThreadKey({ environmentId: ENV_ID, threadId: worker.id }),
+      );
+    }
+
+    // Complete exits for 0..12 while worker 13 is STILL walking -> seats must not shrink mid-walk.
+    for (const worker of fifteen.slice(0, 13)) {
+      state = completeAgentExit(
+        state,
+        coordKey,
+        scopedThreadKey({ environmentId: ENV_ID, threadId: worker.id }),
+      );
+    }
+    expect(state.rooms[0]!.seats).toHaveLength(15);
+    expect(state.rooms[0]!.seats[14]?.card.memberName).toBe("w14");
+    expect(state.rooms[0]!.compact).toBe(true);
+
+    // Worker 13 finishes walking out -> nobody walking -> grid closes up to max(4, 1) = 4 tables,
+    // w14 relocates into seat 0, and compact mode relaxes back to spacious.
+    state = completeAgentExit(
+      state,
+      coordKey,
+      scopedThreadKey({ environmentId: ENV_ID, threadId: fifteen[13]!.id }),
+    );
+    expect(state.rooms[0]!.seats).toHaveLength(MIN_ROOM_SEATS);
+    expect(state.rooms[0]!.seats[0]).toMatchObject({
+      seatIndex: 0,
+      presence: "seated",
+      card: { memberName: "w14" },
+    });
+    expect(state.rooms[0]!.seats.slice(1)).toEqual([null, null, null]);
+    expect(state.rooms[0]!.compact).toBe(false);
   });
 });
