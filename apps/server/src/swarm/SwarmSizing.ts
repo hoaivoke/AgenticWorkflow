@@ -279,15 +279,9 @@ export function splitAcrossAccounts(input: {
   const capable = input.accountOptions.filter(
     (option) => TIER_ORDER.indexOf(option.tier) >= lowestTier,
   );
-  const healthy = capable.filter(
-    (option) =>
-      option.remainingPercent === undefined || option.remainingPercent > LOW_QUOTA_THRESHOLD,
-  );
   const lastAssigned = (option: EligibleTierOption) =>
     input.assignedInstanceIds.lastIndexOf(option.selection.instanceId);
-  return (healthy.length > 0 ? healthy : capable).toSorted(
-    (a, b) => lastAssigned(a) - lastAssigned(b),
-  );
+  return capable.toSorted((a, b) => lastAssigned(a) - lastAssigned(b));
 }
 
 function pickOptionIndices(

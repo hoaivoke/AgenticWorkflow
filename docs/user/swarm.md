@@ -58,7 +58,7 @@ available for every account). If that primary becomes disabled, limited, or exha
 picks a new primary and persists it.
 
 When the primary has 15% or less of its usage left, new workers added with a `tier` are split evenly
-across your worker accounts with more than 15% left, or across all of them if every one is low. Workers
+across all your worker accounts that can run that tier, the primary included. Workers
 already running stay where they are, and new work returns to the primary once its usage resets.
 
 `add` with a `tier` routes the worker to the swarm's primary provider (falling back to the other

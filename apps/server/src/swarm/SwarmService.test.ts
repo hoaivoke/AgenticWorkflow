@@ -770,25 +770,14 @@ describe("Swarm mode MCP toolkit & service", () => {
       expected: ["claudeAgent", "claudeAgent"],
     },
     {
-      name: "alternates between the other accounts once the primary is at 15%, never Codex",
+      name: "alternates between every worker account once the primary is at 15%, never Codex",
       tier: "frontier",
       accounts: [
         [CLAUDE, 15],
-        [{ ...CLAUDE, instanceId: "claude-work" }, 85],
-        [ANTIGRAVITY, 16],
+        [ANTIGRAVITY, 85],
         [CODEX, 90],
       ],
-      expected: ["claude-work", "antigravity", "claude-work", "antigravity"],
-    },
-    {
-      name: "splits across every worker account, primary included, when all are low",
-      tier: "frontier",
-      accounts: [
-        [CLAUDE, 15],
-        [ANTIGRAVITY, 5],
-        [CODEX, 90],
-      ],
-      expected: ["claudeAgent", "antigravity", "claudeAgent"],
+      expected: ["claudeAgent", "antigravity", "claudeAgent", "antigravity"],
     },
     {
       name: "gives a `small` share to Antigravity, which only has stronger models",
