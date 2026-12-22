@@ -149,9 +149,6 @@ const wrapSql = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
     ),
   );
 
-/** Every client gets this list whole, so it keeps only the newest. */
-const IDLE_COORDINATOR_LIMIT = 100;
-
 export class SwarmStore extends Context.Service<
   SwarmStore,
   {
@@ -166,7 +163,7 @@ export class SwarmStore extends Context.Service<
     >;
     /** Marks a thread as a coordinator, before it has a swarm or workers. */
     readonly recordCoordinator: (threadId: string, at: string) => Effect.Effect<void, PmError>;
-    /** The newest recorded coordinators with no live worker, leaving out threads in a swarm. */
+    /** Recorded coordinators with no live worker, leaving out deleted threads and swarm members. */
     readonly listIdleCoordinators: () => Effect.Effect<ReadonlyArray<string>, PmError>;
     readonly findSwarmByCoordinator: (threadId: string) => Effect.Effect<SwarmRow | null, PmError>;
     readonly getMemberByThread: (threadId: string) => Effect.Effect<SwarmMemberRow | null, PmError>;
@@ -335,8 +332,11 @@ const make = Effect.gen(function* () {
             JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
             WHERE s.coordinator_thread_id = c.thread_id AND m.state != 'killed'
           )
+          AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_threads t
+            WHERE t.thread_id = c.thread_id AND t.deleted_at IS NOT NULL
+          )
         ORDER BY c.created_at DESC, c.thread_id
-        LIMIT ${IDLE_COORDINATOR_LIMIT}
       `.pipe(Effect.map((rows) => rows.map((row) => row.thread_id))),
     );
 
