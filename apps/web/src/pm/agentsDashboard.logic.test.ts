@@ -35,6 +35,11 @@ const PAGE_OPEN_ISO = "2026-04-01T12:00:00.000Z";
 const PAGE_OPEN_MS = Date.parse(PAGE_OPEN_ISO);
 const BEFORE_OPEN = DateTime.makeUnsafe("2026-04-01T11:58:00.000Z");
 const AFTER_OPEN = DateTime.makeUnsafe("2026-04-01T12:01:00.000Z");
+const OLD_FINISH = DateTime.makeUnsafe("2026-04-01T11:30:00.000Z");
+const RESTART_USER_MSG = DateTime.makeUnsafe("2026-04-01T12:05:00.000Z");
+const RECENT_FINISH = DateTime.makeUnsafe("2026-04-01T12:06:00.000Z");
+const WAKEUP_MSG = DateTime.makeUnsafe("2026-04-01T12:07:00.000Z");
+const NEXT_USER_MSG = DateTime.makeUnsafe("2026-04-01T12:10:00.000Z");
 
 const PROJECTS: ReadonlyArray<EnvironmentProject> = [
   {
@@ -141,6 +146,8 @@ describe("office room seats and presence transitions", () => {
 
     expect(state.rooms).toHaveLength(1);
     const room0 = state.rooms[0]!;
+    expect(room0.title).toBe("Agent Space");
+    expect(room0.chatTitle).toBe("Release");
     expect(room0.coordinator?.presence).toBe("seated");
     expect(room0.seats.length).toBeGreaterThanOrEqual(MIN_ROOM_SEATS);
     expect(room0.seats.slice(0, 4).map((seat) => seat?.card.memberName ?? null)).toEqual([
@@ -313,5 +320,101 @@ describe("office room seats and presence transitions", () => {
       soloTitle: "Solo agents",
     });
     expect(reduced.rooms).toHaveLength(0);
+  });
+
+  it("excludes workers completed or failed before the coordinator's latest user message and keeps the coordinator's room", () => {
+    const coord = makeShell({
+      id: "coord-r",
+      title: "Second round",
+      status: "running",
+      latestUserAuthoredMessageAt: RESTART_USER_MSG,
+      // A later agent wakeup bumps latestUserMessageAt but must not move the cutoff.
+      latestUserMessageAt: WAKEUP_MSG,
+    });
+    const oldDone = makeShell({
+      id: "w-old-done",
+      title: "Swarm: @old-done",
+      status: "completed",
+      latestRunCompletedAt: OLD_FINISH,
+      updatedAt: OLD_FINISH,
+    });
+    const oldFailed = makeShell({
+      id: "w-old-fail",
+      title: "Swarm: @old-fail",
+      status: "failed",
+      latestRunCompletedAt: OLD_FINISH,
+      updatedAt: OLD_FINISH,
+    });
+    const recentDone = makeShell({
+      id: "w-recent-done",
+      title: "Swarm: @recent-done",
+      status: "completed",
+      latestRunCompletedAt: RECENT_FINISH,
+      updatedAt: RECENT_FINISH,
+    });
+    const running = makeShell({
+      id: "w-live",
+      title: "Swarm: @live",
+      status: "running",
+      startedAfterOpen: true,
+    });
+
+    const pmIndex = makeSwarmIndex(coord, [oldDone, oldFailed, recentDone, running]);
+    const groups = toAgentGroups(
+      [coord, oldDone, oldFailed, recentDone, running],
+      PROJECTS,
+      pmIndex,
+    );
+
+    // Only the swarm room exists (no excluded workers leak into solo); only recentDone and running appear.
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toMatchObject({ kind: "swarm" });
+    const swarmGroup = groups[0] as Extract<(typeof groups)[number], { kind: "swarm" }>;
+    expect(swarmGroup.workers.map((worker) => worker.memberName)).toEqual(["recent-done", "live"]);
+
+    let state = reconcileOfficeRooms(createInitialOfficeRoomsState(PAGE_OPEN_MS), groups, {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+    });
+    expect(state.rooms).toHaveLength(1);
+    expect(state.rooms[0]!.title).toBe("Agent Space");
+    expect(state.rooms[0]!.chatTitle).toBe("Second round");
+    expect(
+      state.rooms[0]!.seats.filter((seat) => seat !== null).map((seat) => seat.card.memberName),
+    ).toEqual(["live"]);
+    expect(state.rooms[0]!.finished.map((card) => card.memberName)).toEqual(["recent-done"]);
+
+    // When a newer user message restarts the chat and no workers pass the cutoff,
+    // the coordinator keeps its own swarm room with empty desks and old finished workers drop immediately.
+    const coordNext = makeShell({
+      id: "coord-r",
+      title: "Second round",
+      status: "running",
+      latestUserAuthoredMessageAt: NEXT_USER_MSG,
+      latestUserMessageAt: NEXT_USER_MSG,
+    });
+    const runningNowOld = makeShell({
+      id: "w-live",
+      title: "Swarm: @live",
+      status: "completed",
+      latestRunCompletedAt: RECENT_FINISH,
+      updatedAt: RECENT_FINISH,
+    });
+    const nextGroups = toAgentGroups(
+      [coordNext, oldDone, oldFailed, recentDone, runningNowOld],
+      PROJECTS,
+      pmIndex,
+    );
+    expect(nextGroups).toHaveLength(1);
+    expect(nextGroups[0]).toMatchObject({ kind: "swarm", workers: [] });
+
+    state = reconcileOfficeRooms(state, nextGroups, {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+    });
+    expect(state.rooms).toHaveLength(1);
+    expect(state.rooms[0]!.coordinator?.card.title).toBe("Second round");
+    expect(state.rooms[0]!.seats.every((seat) => seat === null)).toBe(true);
+    expect(state.rooms[0]!.finished).toEqual([]);
   });
 });

@@ -240,28 +240,35 @@ function DeskStatsRow({
 }
 
 function DeskLocationTooltip({
+  title,
   projectName,
   branch,
   worktreePath,
 }: {
+  readonly title: string;
   readonly projectName: string;
   readonly branch: string | null;
   readonly worktreePath: string | null;
 }) {
   const worktreeName = formatWorktreeFolderName(worktreePath);
   const locationBranch = branch ?? worktreeName;
-  if (!projectName && !locationBranch) return null;
+  if (!title && !projectName && !locationBranch) return null;
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs">
-      {projectName ? <span className="font-medium">{projectName}</span> : null}
-      {locationBranch ? (
-        <span className="inline-flex items-center gap-1 font-mono text-2xs opacity-85">
-          {branch ? (
-            <GitBranchIcon aria-hidden="true" className="size-3 shrink-0" />
-          ) : (
-            <FolderGit2Icon aria-hidden="true" className="size-3 shrink-0" />
-          )}
-          {locationBranch}
+    <span className="flex flex-col gap-0.5 text-xs">
+      {title ? <span className="font-medium">{title}</span> : null}
+      {projectName || locationBranch ? (
+        <span className="inline-flex items-center gap-1.5 text-2xs opacity-85">
+          {projectName ? <span>{projectName}</span> : null}
+          {locationBranch ? (
+            <span className="inline-flex items-center gap-1 font-mono">
+              {branch ? (
+                <GitBranchIcon aria-hidden="true" className="size-3 shrink-0" />
+              ) : (
+                <FolderGit2Icon aria-hidden="true" className="size-3 shrink-0" />
+              )}
+              {locationBranch}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </span>
@@ -270,7 +277,6 @@ function DeskLocationTooltip({
 
 interface OccupiedDeskProps {
   readonly occupant: RoomOccupant;
-  readonly variant: "coordinator" | "worker";
   readonly subscribeLive: boolean;
   readonly nowMs: number;
   readonly onOpen: (threadKey: string) => void;
@@ -279,7 +285,6 @@ interface OccupiedDeskProps {
 
 const OccupiedDesk = memo(function OccupiedDesk({
   occupant,
-  variant,
   subscribeLive,
   nowMs,
   onOpen,
@@ -287,7 +292,8 @@ const OccupiedDesk = memo(function OccupiedDesk({
 }: OccupiedDeskProps) {
   const gt = useGT();
   const m = useMessages();
-  const { card, presence, leavingStage } = occupant;
+  const { card, presence, leavingStage, role } = occupant;
+  const isCoordinator = role === "coordinator";
   const threadRef = subscribeLive ? parseScopedThreadKey(card.threadKey) : null;
   const liveThread = useQuietThreadProjection(threadRef);
   const live = deriveAgentLiveSummary(
@@ -327,13 +333,19 @@ const OccupiedDesk = memo(function OccupiedDesk({
         : undefined;
 
   const screenState: ScreenState = isWalking ? "off" : isFinishing ? "done" : card.mood;
-  const displayName = card.memberName ? `@${card.memberName}` : card.title;
+  const displayName = isCoordinator
+    ? gt`Coordinator`
+    : role === "solo"
+      ? card.projectName.trim() || card.title
+      : card.memberName
+        ? `@${card.memberName}`
+        : card.title;
   const elapsed =
     !isFinishing && !isWalking && isAgentMoodActive(card.mood)
       ? formatAgentElapsed(card.activityStartedAt, nowMs)
       : null;
   const worktreeName = formatWorktreeFolderName(card.worktreePath);
-  const hasTooltip = Boolean(card.projectName || card.branch || worktreeName);
+  const hasTooltip = Boolean(card.title || card.projectName || card.branch || worktreeName);
   const showBubble = presence === "seated" && live.step !== null;
 
   const deskButton = (
@@ -355,14 +367,14 @@ const OccupiedDesk = memo(function OccupiedDesk({
 
       {/* Pixel-art desk + seated bot anchored directly at the chair */}
       <div className="relative inline-flex shrink-0">
-        {variant === "coordinator" ? (
+        {isCoordinator ? (
           <CoordinatorTableSprite screenState={screenState} />
         ) : (
           <DeskSprite screenState={screenState} />
         )}
         <span
           ref={(el) => onSeatEl(card.threadKey, el)}
-          data-pm-seat-anchor={variant}
+          data-pm-seat-anchor={isCoordinator ? "coordinator" : "worker"}
           className={cn("pointer-events-none absolute", isWalking && "invisible")}
         >
           <BotSprite skin={card.skin} mood={isFinishing ? "done" : card.mood} pose="seated" />
@@ -375,16 +387,13 @@ const OccupiedDesk = memo(function OccupiedDesk({
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {displayName}
           </span>
-          <div className="flex shrink-0 items-center gap-1">
-            {variant === "coordinator" ? (
-              <Badge variant="outline" size="sm">
-                <T>Coordinator</T>
-              </Badge>
-            ) : null}
-            <Badge variant={MOOD_BADGE_VARIANT[isFinishing ? "done" : card.mood]} size="sm">
-              {moodLabel(isFinishing ? "done" : card.mood, gt)}
-            </Badge>
-          </div>
+          <Badge
+            variant={MOOD_BADGE_VARIANT[isFinishing ? "done" : card.mood]}
+            size="sm"
+            className="shrink-0"
+          >
+            {moodLabel(isFinishing ? "done" : card.mood, gt)}
+          </Badge>
         </div>
         <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
           {card.model}
@@ -401,6 +410,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
       render={deskButton}
       label={
         <DeskLocationTooltip
+          title={card.title}
           projectName={card.projectName}
           branch={card.branch}
           worktreePath={card.worktreePath}
@@ -628,7 +638,17 @@ const OfficeRoom = memo(function OfficeRoom({
           ) : (
             <BotIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           )}
-          <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{room.title}</h2>
+          {room.chatTitle ? (
+            <SharedTooltipTrigger
+              render={<h2 className="min-w-0 truncate text-sm font-semibold text-foreground" />}
+              label={room.chatTitle}
+              side="bottom"
+            >
+              {room.title}
+            </SharedTooltipTrigger>
+          ) : (
+            <h2 className="min-w-0 truncate text-sm font-semibold text-foreground">{room.title}</h2>
+          )}
         </div>
         <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
           {room.kind === "swarm"
@@ -657,7 +677,6 @@ const OfficeRoom = memo(function OfficeRoom({
                 <div className="w-full max-w-72">
                   <OccupiedDesk
                     occupant={room.coordinator}
-                    variant="coordinator"
                     subscribeLive={liveKeys.has(room.coordinator.card.threadKey)}
                     nowMs={nowMs}
                     onOpen={onOpen}
@@ -676,7 +695,6 @@ const OfficeRoom = memo(function OfficeRoom({
                   <OccupiedDesk
                     key={slot.key}
                     occupant={slot.occupant}
-                    variant="worker"
                     subscribeLive={liveKeys.has(slot.occupant.card.threadKey)}
                     nowMs={nowMs}
                     onOpen={onOpen}
@@ -714,15 +732,28 @@ const OfficeRoom = memo(function OfficeRoom({
             <T>Finished</T>
           </span>
           {room.finished.map((worker) => (
-            <Button
+            <SharedTooltipTrigger
               key={worker.threadKey}
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() => onOpen(worker.threadKey)}
+              render={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  onClick={() => onOpen(worker.threadKey)}
+                />
+              }
+              label={
+                <DeskLocationTooltip
+                  title={worker.title}
+                  projectName={worker.projectName}
+                  branch={worker.branch}
+                  worktreePath={worker.worktreePath}
+                />
+              }
+              side="top"
             >
               {worker.memberName ? `@${worker.memberName}` : worker.title}
-            </Button>
+            </SharedTooltipTrigger>
           ))}
         </div>
       ) : null}

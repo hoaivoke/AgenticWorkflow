@@ -109,6 +109,7 @@ export interface OfficeRoomState {
   readonly roomId: string;
   readonly kind: "swarm" | "solo";
   readonly title: string;
+  readonly chatTitle?: string;
   readonly coordinator: RoomOccupant | null;
   readonly seats: ReadonlyArray<RoomOccupant | null>;
   readonly finished: ReadonlyArray<AgentCard>;
@@ -308,6 +309,15 @@ export function createInitialOfficeRoomsState(pageOpenedAtMs: number): OfficeRoo
   };
 }
 
+function movedToAnotherRoom(
+  threadKey: string,
+  currentRoomId: string,
+  nextActiveRoomByAgent: ReadonlyMap<string, string>,
+): boolean {
+  const targetRoomId = nextActiveRoomByAgent.get(threadKey);
+  return targetRoomId !== undefined && targetRoomId !== currentRoomId;
+}
+
 export function reconcileOfficeRooms(
   prev: OfficeRoomsState,
   groups: ReadonlyArray<AgentGroup>,
@@ -315,6 +325,22 @@ export function reconcileOfficeRooms(
 ): OfficeRoomsState {
   const prevById = new Map<string, OfficeRoomState>(prev.rooms.map((room) => [room.roomId, room]));
   const activeRoomIds = new Set<string>();
+  const nextActiveRoomByAgent = new Map<string, string>();
+  for (const group of groups) {
+    if (group.kind === "swarm") {
+      const roomId = group.coordinator.threadKey;
+      if (group.coordinator.mood !== "done") {
+        nextActiveRoomByAgent.set(group.coordinator.threadKey, roomId);
+      }
+      for (const worker of group.workers) {
+        if (worker.mood !== "done") {
+          nextActiveRoomByAgent.set(worker.threadKey, roomId);
+        }
+      }
+    } else if (group.agent.mood !== "done") {
+      nextActiveRoomByAgent.set(group.agent.threadKey, SOLO_ROOM_ID);
+    }
+  }
   const nextRooms: Array<OfficeRoomState> = [];
   const soloCards: Array<AgentCard> = [];
 
@@ -333,7 +359,11 @@ export function reconcileOfficeRooms(
     let nextCoordinator: RoomOccupant | null;
     const prevCoord = prevRoom?.coordinator ?? null;
     if (group.coordinator.mood === "done") {
-      if (options.reducedMotion || prevCoord === null) {
+      if (
+        options.reducedMotion ||
+        prevCoord === null ||
+        movedToAnotherRoom(prevCoord.card.threadKey, roomId, nextActiveRoomByAgent)
+      ) {
         nextCoordinator = null;
       } else {
         nextCoordinator = transitionToLeaving(prevCoord, group.coordinator);
@@ -384,10 +414,17 @@ export function reconcileOfficeRooms(
           : resumeOccupantWithCard(occupant, activeCard);
         continue;
       }
-      if (options.reducedMotion) {
+      const doneCard = doneByKey.get(key);
+      // Workers dropped entirely from the swarm (e.g. old failed workers after a restart) or moved
+      // to another room clear immediately without playing a finish walk-out into Finished.
+      if (
+        options.reducedMotion ||
+        doneCard === undefined ||
+        movedToAnotherRoom(key, roomId, nextActiveRoomByAgent)
+      ) {
         seats[index] = null;
       } else {
-        seats[index] = transitionToLeaving(occupant, doneByKey.get(key));
+        seats[index] = transitionToLeaving(occupant, doneCard);
       }
     }
 
@@ -423,7 +460,8 @@ export function reconcileOfficeRooms(
     nextRooms.push({
       roomId,
       kind: "swarm",
-      title: group.coordinator.title,
+      title: group.coordinator.projectName.trim() || group.coordinator.title,
+      chatTitle: group.coordinator.title,
       coordinator: nextCoordinator,
       seats: normalizedSeats,
       finished,
@@ -456,7 +494,10 @@ export function reconcileOfficeRooms(
               staggerIndex: 0,
             }
           : resumeOccupantWithCard(occupant, liveCard);
-      } else if (options.reducedMotion) {
+      } else if (
+        options.reducedMotion ||
+        movedToAnotherRoom(key, SOLO_ROOM_ID, nextActiveRoomByAgent)
+      ) {
         seats[index] = null;
       } else {
         seats[index] = transitionToLeaving(occupant, liveCard);
@@ -492,14 +533,26 @@ export function reconcileOfficeRooms(
     });
   }
 
-  // Retain vanished rooms until every remaining occupant finishes walking out the door.
+  // Retain vanished rooms until every remaining occupant not present in another room walks out.
   if (!options.reducedMotion) {
     for (const prevRoom of prev.rooms) {
       if (activeRoomIds.has(prevRoom.roomId)) continue;
       const nextCoordinator =
-        prevRoom.coordinator !== null ? transitionToLeaving(prevRoom.coordinator) : null;
+        prevRoom.coordinator !== null &&
+        !movedToAnotherRoom(
+          prevRoom.coordinator.card.threadKey,
+          prevRoom.roomId,
+          nextActiveRoomByAgent,
+        )
+          ? transitionToLeaving(prevRoom.coordinator)
+          : null;
       const nextSeats = normalizeSeats(
-        prevRoom.seats.map((seat) => (seat !== null ? transitionToLeaving(seat) : null)),
+        prevRoom.seats.map((seat) =>
+          seat !== null &&
+          !movedToAnotherRoom(seat.card.threadKey, prevRoom.roomId, nextActiveRoomByAgent)
+            ? transitionToLeaving(seat)
+            : null,
+        ),
       );
       const vanished: OfficeRoomState = {
         ...prevRoom,
@@ -816,6 +869,31 @@ function compareCreatedDesc(left: EnvironmentThreadShell, right: EnvironmentThre
   return right.createdAt.localeCompare(left.createdAt);
 }
 
+function coordinatorWorkerCutoffMs(shell: EnvironmentThreadShell): number | null {
+  const iso = shell.latestUserAuthoredMessageAt ?? shell.latestUserMessageAt;
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function workerCompletedAtMs(shell: EnvironmentThreadShell): number | null {
+  const iso = shell.latestRun?.completedAt ?? null;
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+function shouldIncludeSwarmWorker(
+  workerShell: EnvironmentThreadShell,
+  isWorkerActive: boolean,
+  cutoffMs: number | null,
+): boolean {
+  if (isWorkerActive) return true;
+  if (cutoffMs === null) return true;
+  const completedMs = workerCompletedAtMs(workerShell);
+  return completedMs !== null && completedMs >= cutoffMs;
+}
+
 export function toAgentGroups(
   shells: ReadonlyArray<EnvironmentThreadShell>,
   projects: ReadonlyArray<EnvironmentProject>,
@@ -847,30 +925,33 @@ export function toAgentGroups(
     const coordinatorShell = shellsByKey.get(coordinatorKey);
     if (!coordinatorShell) continue;
 
+    const cutoffMs = coordinatorWorkerCutoffMs(coordinatorShell);
     const workerShells: Array<EnvironmentThreadShell> = [];
+    const allSwarmWorkerKeys: Array<string> = [];
     let anyWorkerActive = false;
     for (const workerId of workerIds) {
       const workerKey = scopedThreadKey({
         environmentId: coordinatorShell.environmentId,
         threadId: workerId,
       });
+      allSwarmWorkerKeys.push(workerKey);
       const workerShell = shellsByKey.get(workerKey);
       if (!workerShell) continue;
+      const workerActive = activeShellKeys.has(workerKey);
+      if (!shouldIncludeSwarmWorker(workerShell, workerActive, cutoffMs)) continue;
       workerShells.push(workerShell);
-      if (activeShellKeys.has(workerKey)) {
+      if (workerActive) {
         anyWorkerActive = true;
       }
     }
 
     const coordinatorActive = activeShellKeys.has(coordinatorKey);
     if (!coordinatorActive && !anyWorkerActive) continue;
-    if (workerShells.length === 0) continue;
 
+    // Claim the coordinator and all of its historical workers so excluded workers never appear solo.
     claimedKeys.add(coordinatorKey);
-    for (const workerShell of workerShells) {
-      claimedKeys.add(
-        scopedThreadKey({ environmentId: workerShell.environmentId, threadId: workerShell.id }),
-      );
+    for (const workerKey of allSwarmWorkerKeys) {
+      claimedKeys.add(workerKey);
     }
 
     const workerCards = workerShells.map((workerShell) =>
