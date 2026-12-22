@@ -2,6 +2,7 @@ import type { ThreadId } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, UsersRoundIcon } from "lucide-react";
@@ -9,7 +10,7 @@ import { useState } from "react";
 
 import { cn } from "../lib/utils";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
-import { formatRelativeTime } from "../timestampFormat";
+import { m } from "./i18n/m";
 import { pmKey, usePmIndex } from "./state";
 import { useThreadShells } from "./threadShells";
 
@@ -71,7 +72,7 @@ function workerStatus(
       className: "text-info-foreground",
     };
   return {
-    label: formatRelativeTime(shell.updatedAt)?.value ?? "",
+    label: formatCompactRelativeTime(shell.updatedAt, m),
     className: "text-muted-foreground",
   };
 }
