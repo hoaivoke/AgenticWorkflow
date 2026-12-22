@@ -333,7 +333,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
 }: OccupiedDeskProps) {
   const gt = useGT();
   const m = useMessages();
-  const { card, presence, leavingStage, role } = occupant;
+  const { card, presence, leavingStage, role, seatIndex } = occupant;
   const isCoordinator = role === "coordinator";
   const threadRef = subscribeLive ? parseScopedThreadKey(card.threadKey) : null;
   const liveThread = useQuietThreadProjection(threadRef);
@@ -376,13 +376,15 @@ const OccupiedDesk = memo(function OccupiedDesk({
         : undefined;
 
   const screenState: ScreenState = isWalking ? "off" : isFinishing ? "done" : card.mood;
-  const displayName = isCoordinator
-    ? gt`Coordinator`
-    : role === "solo"
-      ? card.projectName.trim() || card.title
-      : card.memberName
-        ? `@${card.memberName}`
-        : card.title;
+  // Seat -1 is a swarm room's own coordinator; shared rooms name each agent's project instead.
+  const displayName =
+    seatIndex < 0
+      ? gt`Coordinator`
+      : role !== "worker"
+        ? card.projectName.trim() || card.title
+        : card.memberName
+          ? `@${card.memberName}`
+          : card.title;
   const elapsed =
     !isFinishing && !isWalking && isAgentMoodActive(card.mood)
       ? formatAgentElapsed(card.activityStartedAt, nowMs)
@@ -507,7 +509,13 @@ const OccupiedDesk = memo(function OccupiedDesk({
   );
 });
 
-const EmptyDeskSlot = memo(function EmptyDeskSlot({ compact }: { readonly compact: boolean }) {
+const EmptyDeskSlot = memo(function EmptyDeskSlot({
+  compact,
+  coordinator,
+}: {
+  readonly compact: boolean;
+  readonly coordinator: boolean;
+}) {
   return (
     <div
       aria-hidden="true"
@@ -518,7 +526,11 @@ const EmptyDeskSlot = memo(function EmptyDeskSlot({ compact }: { readonly compac
       )}
     >
       <div className={cn("w-full", compact ? "h-7" : "h-14")} />
-      <DeskSprite screenState="off" />
+      {coordinator ? (
+        <CoordinatorTableSprite screenState="off" />
+      ) : (
+        <DeskSprite screenState="off" />
+      )}
     </div>
   );
 });
@@ -801,7 +813,7 @@ const OfficeRoom = memo(function OfficeRoom({
       {/* Room header bar */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-card/80 px-3 py-2 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
-          {room.kind === "swarm" ? (
+          {room.kind !== "solo" ? (
             <UsersRoundIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
           ) : (
             <BotIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
@@ -868,18 +880,26 @@ const OfficeRoom = memo(function OfficeRoom({
               </div>
             ) : null}
 
-            {/* Wrapping grid of identical worker/solo desks */}
+            {/* Wrapping grid of identical seats: coordinator tables are wider, so they get fewer columns */}
             <div
               className={cn(
                 "grid min-w-0",
-                room.compact
-                  ? "grid-cols-3 gap-1 @[34rem]:grid-cols-4 @[34rem]:gap-1.5 @[54rem]:grid-cols-5 @[72rem]:grid-cols-6"
-                  : "grid-cols-2 gap-1.5 @[34rem]:grid-cols-3 @[34rem]:gap-2.5 @[54rem]:grid-cols-4 @[72rem]:grid-cols-5",
+                room.kind === "coordinators"
+                  ? room.compact
+                    ? "grid-cols-2 gap-1 @[34rem]:gap-1.5 @[40rem]:grid-cols-3 @[54rem]:grid-cols-4"
+                    : "grid-cols-1 gap-1.5 @[34rem]:grid-cols-2 @[34rem]:gap-2.5 @[60rem]:grid-cols-3"
+                  : room.compact
+                    ? "grid-cols-3 gap-1 @[34rem]:grid-cols-4 @[34rem]:gap-1.5 @[54rem]:grid-cols-5 @[72rem]:grid-cols-6"
+                    : "grid-cols-2 gap-1.5 @[34rem]:grid-cols-3 @[34rem]:gap-2.5 @[54rem]:grid-cols-4 @[72rem]:grid-cols-5",
               )}
             >
               {seatSlots.map((slot) =>
                 slot.occupant === null ? (
-                  <EmptyDeskSlot key={slot.key} compact={room.compact} />
+                  <EmptyDeskSlot
+                    key={slot.key}
+                    compact={room.compact}
+                    coordinator={room.kind === "coordinators"}
+                  />
                 ) : (
                   <OccupiedDesk
                     key={slot.key}

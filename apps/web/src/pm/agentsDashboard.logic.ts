@@ -58,6 +58,7 @@ interface AgentCard {
 
 export type AgentGroup =
   | { kind: "swarm"; coordinator: AgentCard; workers: AgentCard[] }
+  | { kind: "coordinator"; agent: AgentCard }
   | { kind: "solo"; agent: AgentCard };
 
 export interface ProviderDriverRef {
@@ -100,7 +101,7 @@ type LeavingStage = "finishing" | "walking";
 export interface RoomOccupant {
   readonly card: AgentCard;
   readonly role: "coordinator" | "worker" | "solo";
-  /** -1 for the coordinator table; 0+ for a desk seat in the grid. */
+  /** -1 for a swarm room's own coordinator table; 0+ for a seat in the grid. */
   readonly seatIndex: number;
   readonly presence: AgentPresence;
   readonly leavingStage?: LeavingStage;
@@ -110,7 +111,7 @@ export interface RoomOccupant {
 
 export interface OfficeRoomState {
   readonly roomId: string;
-  readonly kind: "swarm" | "solo";
+  readonly kind: "swarm" | "coordinators" | "solo";
   readonly title: string;
   readonly chatTitle?: string;
   readonly coordinator: RoomOccupant | null;
@@ -126,6 +127,7 @@ export interface OfficeRoomsState {
 }
 
 export const SOLO_ROOM_ID = "solo";
+export const COORDINATORS_ROOM_ID = "coordinators";
 export const MIN_ROOM_SEATS = 4;
 export const MAX_LIVE_AGENT_PROJECTIONS = 16;
 const ENTER_STAGGER_MS = 350;
@@ -147,6 +149,7 @@ const REQUEST_KIND_LABELS: Record<OrchestrationV2PendingRuntimeRequestSummary["k
   auth_refresh: msg("Needs sign-in to continue"),
 };
 
+const LABEL_COORDINATORS = msg("Coordinators");
 const LABEL_NEEDS_APPROVAL = msg("Needs approval");
 const LABEL_WAITING_FOR_INPUT = msg("Waiting for input");
 const LABEL_PREPARING = msg("Preparing workspace");
@@ -299,15 +302,17 @@ function deriveRoomCompact(prevCompact: boolean, occupiedSeats: number, walking:
 }
 
 /**
- * Keeps tables = max(MIN_ROOM_SEATS, occupied seats), relocating only occupants past the target
- * bound into the earliest free slots so existing seats barely shift. Never removes seats while
- * anyone in the room is walking (walks target measured seat rects).
+ * Keeps tables = max(MIN_ROOM_SEATS, occupied seats), or just the occupied ones in the coordinators
+ * room, relocating only occupants past the target bound into the earliest free slots so existing
+ * seats barely shift. Never removes seats while anyone in the room is walking (walks target measured
+ * seat rects).
  */
 function compactSeats(
   seats: ReadonlyArray<RoomOccupant | null>,
   allowShrink: boolean,
-  minSeats = MIN_ROOM_SEATS,
+  kind: OfficeRoomState["kind"],
 ): Array<RoomOccupant | null> {
+  const minSeats = kind === "coordinators" ? 0 : MIN_ROOM_SEATS;
   const result: Array<RoomOccupant | null> = [...seats];
   if (!allowShrink) {
     while (result.length < minSeats) {
@@ -485,23 +490,27 @@ export function reconcileOfficeRooms(
         nextActiveRoomByAgent.set(worker.threadKey, roomId);
       }
     } else if (group.agent.mood !== "done") {
-      nextActiveRoomByAgent.set(group.agent.threadKey, SOLO_ROOM_ID);
+      nextActiveRoomByAgent.set(
+        group.agent.threadKey,
+        group.kind === "coordinator" ? COORDINATORS_ROOM_ID : SOLO_ROOM_ID,
+      );
     }
   }
-  const nextSwarmRoomsById = new Map<string, OfficeRoomState>();
-  const newSwarmRoomOrder: Array<string> = [];
+  const nextRoomsById = new Map<string, OfficeRoomState>();
+  const newRoomOrder: Array<string> = [];
+  const coordinatorCards: Array<AgentCard> = [];
   const soloCards: Array<AgentCard> = [];
 
   for (const group of groups) {
-    if (group.kind === "solo") {
-      soloCards.push(group.agent);
+    if (group.kind !== "swarm") {
+      (group.kind === "solo" ? soloCards : coordinatorCards).push(group.agent);
       continue;
     }
 
     const roomId = group.coordinator.threadKey;
     activeRoomIds.add(roomId);
     const prevRoom = prevById.get(roomId) ?? null;
-    if (prevRoom === null) newSwarmRoomOrder.push(roomId);
+    if (prevRoom === null) newRoomOrder.push(roomId);
     let enterStagger = 0;
     const newEnterKeys = new Set<string>();
 
@@ -611,7 +620,7 @@ export function reconcileOfficeRooms(
 
     const withDelays = applyEnterBatchDelays(nextCoordinator, seats, newEnterKeys, enterStagger);
     const walking = roomHasWalkingOccupant(withDelays.coordinator, withDelays.seats);
-    const compactedSeats = compactSeats(withDelays.seats, !walking);
+    const compactedSeats = compactSeats(withDelays.seats, !walking, "swarm");
     const seatedKeys = new Set<string>();
     for (const seat of compactedSeats) {
       if (seat !== null) seatedKeys.add(seat.card.threadKey);
@@ -620,7 +629,7 @@ export function reconcileOfficeRooms(
       (worker) => worker.mood === "done" && !seatedKeys.has(worker.threadKey),
     );
 
-    nextSwarmRoomsById.set(roomId, {
+    nextRoomsById.set(roomId, {
       roomId,
       kind: "swarm",
       title: group.coordinator.projectName.trim() || group.coordinator.title,
@@ -637,14 +646,18 @@ export function reconcileOfficeRooms(
     });
   }
 
-  // Reconcile the shared Solo agents room (no coordinator table).
-  let nextSoloRoom: OfficeRoomState | null = null;
-  const prevSolo = prevById.get(SOLO_ROOM_ID) ?? null;
-  if (soloCards.length > 0) {
-    activeRoomIds.add(SOLO_ROOM_ID);
-    const soloByKey = new Map(soloCards.map((card) => [card.threadKey, card]));
+  const reconcileSharedRoom = (
+    room: Pick<OfficeRoomState, "roomId" | "title"> & { readonly kind: "solo" | "coordinators" },
+    role: "solo" | "coordinator",
+    cards: ReadonlyArray<AgentCard>,
+  ): void => {
+    if (cards.length === 0) return;
+    const { roomId } = room;
+    activeRoomIds.add(roomId);
+    const prevRoom = prevById.get(roomId) ?? null;
+    const cardByKey = new Map(cards.map((card) => [card.threadKey, card]));
     const placedKeys = new Set<string>();
-    const seats: Array<RoomOccupant | null> = [...(prevSolo?.seats ?? [])];
+    const seats: Array<RoomOccupant | null> = [...(prevRoom?.seats ?? [])];
     let enterStagger = 0;
     const newEnterKeys = new Set<string>();
 
@@ -652,27 +665,27 @@ export function reconcileOfficeRooms(
       const occupant = seats[index];
       if (!occupant) continue;
       const key = occupant.card.threadKey;
-      const liveCard = soloByKey.get(key);
+      const liveCard = cardByKey.get(key);
       if (liveCard && liveCard.mood !== "done") {
         placedKeys.add(key);
         seats[index] = options.reducedMotion
           ? {
               card: liveCard,
-              role: "solo",
+              role,
               seatIndex: index,
               presence: "seated",
               staggerIndex: 0,
               enterDelayMs: 0,
             }
           : resumeOccupantWithCard(occupant, liveCard);
-      } else if (movedToAnotherRoom(key, SOLO_ROOM_ID, nextActiveRoomByAgent)) {
+      } else if (movedToAnotherRoom(key, roomId, nextActiveRoomByAgent)) {
         seats[index] = null;
       } else {
         seats[index] = resolveMissingOccupant(occupant, shellByKey, resolve, options.reducedMotion);
       }
     }
 
-    for (const card of soloCards) {
+    for (const card of cards) {
       if (card.mood === "done" || placedKeys.has(card.threadKey)) continue;
       let freeIndex = seats.indexOf(null);
       if (freeIndex === -1) {
@@ -684,7 +697,7 @@ export function reconcileOfficeRooms(
       if (shouldWalkIn) newEnterKeys.add(card.threadKey);
       seats[freeIndex] = {
         card,
-        role: "solo",
+        role,
         seatIndex: freeIndex,
         presence: shouldWalkIn ? "entering" : "seated",
         staggerIndex: shouldWalkIn ? enterStagger++ : 0,
@@ -694,28 +707,39 @@ export function reconcileOfficeRooms(
 
     const withDelays = applyEnterBatchDelays(null, seats, newEnterKeys, enterStagger);
     const walking = roomHasWalkingOccupant(null, withDelays.seats);
-    const compactedSeats = compactSeats(withDelays.seats, !walking);
+    const compactedSeats = compactSeats(withDelays.seats, !walking, room.kind);
 
-    nextSoloRoom = {
-      roomId: SOLO_ROOM_ID,
-      kind: "solo",
-      title: options.soloTitle,
+    nextRoomsById.set(roomId, {
+      ...room,
       coordinator: null,
       seats: compactedSeats,
       finished: [],
       vanishing: false,
       compact: deriveRoomCompact(
-        prevSolo?.compact ?? false,
+        prevRoom?.compact ?? false,
         countOccupiedSeats(compactedSeats),
         walking,
       ),
-    };
-  }
+    });
+  };
+  reconcileSharedRoom(
+    { roomId: COORDINATORS_ROOM_ID, kind: "coordinators", title: resolve(LABEL_COORDINATORS) },
+    "coordinator",
+    coordinatorCards,
+  );
+  reconcileSharedRoom(
+    { roomId: SOLO_ROOM_ID, kind: "solo", title: options.soloTitle },
+    "solo",
+    soloCards,
+  );
 
   // Retain vanished rooms in place while any occupant is still leaving or seated in a failed state.
   const vanishedById = new Map<string, OfficeRoomState>();
   for (const prevRoom of prev.rooms) {
     if (activeRoomIds.has(prevRoom.roomId)) continue;
+    // A swarm room's id is its coordinator's key. Once that coordinator sits in another room, its
+    // old workers were dropped, so they clear without a walk-out, as in a room that stays.
+    if (movedToAnotherRoom(prevRoom.roomId, prevRoom.roomId, nextActiveRoomByAgent)) continue;
     const nextCoordinator =
       prevRoom.coordinator !== null &&
       !movedToAnotherRoom(
@@ -732,7 +756,7 @@ export function reconcileOfficeRooms(
         : null,
     );
     const walking = roomHasWalkingOccupant(nextCoordinator, rawSeats);
-    const nextSeats = compactSeats(rawSeats, !walking);
+    const nextSeats = compactSeats(rawSeats, !walking, prevRoom.kind);
     const vanished: OfficeRoomState = {
       ...prevRoom,
       coordinator: nextCoordinator,
@@ -748,23 +772,22 @@ export function reconcileOfficeRooms(
   // Keep existing and vanishing rooms in their previous positions so leaving rooms never jump.
   const nextRooms: Array<OfficeRoomState> = [];
   const placedRoomIds = new Set<string>();
-  for (const roomId of newSwarmRoomOrder) {
-    const room = nextSwarmRoomsById.get(roomId);
+  if (!prevById.has(COORDINATORS_ROOM_ID)) newRoomOrder.push(COORDINATORS_ROOM_ID);
+  for (const roomId of newRoomOrder) {
+    const room = nextRoomsById.get(roomId);
     if (room) {
       nextRooms.push(room);
       placedRoomIds.add(roomId);
     }
   }
   for (const prevRoom of prev.rooms) {
-    const nextRoom =
-      prevRoom.roomId === SOLO_ROOM_ID
-        ? (nextSoloRoom ?? vanishedById.get(SOLO_ROOM_ID))
-        : (nextSwarmRoomsById.get(prevRoom.roomId) ?? vanishedById.get(prevRoom.roomId));
+    const nextRoom = nextRoomsById.get(prevRoom.roomId) ?? vanishedById.get(prevRoom.roomId);
     if (nextRoom && !placedRoomIds.has(nextRoom.roomId)) {
       nextRooms.push(nextRoom);
       placedRoomIds.add(nextRoom.roomId);
     }
   }
+  const nextSoloRoom = nextRoomsById.get(SOLO_ROOM_ID);
   if (nextSoloRoom && !placedRoomIds.has(SOLO_ROOM_ID)) {
     nextRooms.push(nextSoloRoom);
   }
@@ -815,7 +838,7 @@ export function completeAgentEnter(
     });
     if (!changed) return room;
     const walking = roomHasWalkingOccupant(coordinator, rawSeats);
-    const seats = compactSeats(rawSeats, !walking);
+    const seats = compactSeats(rawSeats, !walking, room.kind);
     return {
       ...room,
       coordinator,
@@ -888,7 +911,7 @@ export function completeAgentExit(
       return seat;
     });
     const walking = roomHasWalkingOccupant(coordinator, rawSeats);
-    const seats = compactSeats(rawSeats, !walking);
+    const seats = compactSeats(rawSeats, !walking, room.kind);
     const finished =
       exitedWorker !== null &&
       !room.vanishing &&
@@ -1149,7 +1172,7 @@ export function toAgentGroups(
   const claimedKeys = new Set<string>();
   const swarmEntries: Array<{
     readonly coordinatorShell: EnvironmentThreadShell;
-    readonly group: Extract<AgentGroup, { kind: "swarm" }>;
+    readonly group: Extract<AgentGroup, { kind: "swarm" | "coordinator" }>;
   }> = [];
 
   for (const [coordinatorKey, workerIds] of pmIndex.swarmWorkersByCoordinator) {
@@ -1204,11 +1227,10 @@ export function toAgentGroups(
 
     swarmEntries.push({
       coordinatorShell,
-      group: {
-        kind: "swarm",
-        coordinator: coordinatorCard,
-        workers: workerCards,
-      },
+      group:
+        workerCards.length === 0
+          ? { kind: "coordinator", agent: coordinatorCard }
+          : { kind: "swarm", coordinator: coordinatorCard, workers: workerCards },
     });
   }
 

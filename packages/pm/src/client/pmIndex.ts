@@ -6,7 +6,7 @@ export const pmKey = (environmentId: EnvironmentId, threadId: ThreadId | string)
   scopedThreadKey({ environmentId, threadId: threadId as ThreadId });
 
 export interface PmIndex {
-  /** Swarm worker thread IDs grouped by their coordinator thread key. */
+  /** Worker thread IDs by coordinator thread key; empty for a coordinator with no workers yet. */
   readonly swarmWorkersByCoordinator: ReadonlyMap<string, ReadonlyArray<ThreadId>>;
   /** Every swarm worker's scoped thread key, so thread lists hide them under their coordinator. */
   readonly swarmWorkerKeys: ReadonlyArray<string>;
