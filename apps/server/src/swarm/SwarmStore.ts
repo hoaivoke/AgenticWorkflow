@@ -163,7 +163,7 @@ export class SwarmStore extends Context.Service<
     >;
     /** Marks a thread as a coordinator, before it has a swarm or workers. */
     readonly recordCoordinator: (threadId: string, at: string) => Effect.Effect<void, PmError>;
-    /** Recorded coordinators with no live worker, leaving out deleted threads and swarm members. */
+    /** Recorded coordinators with no worker, leaving out deleted threads and swarm members. */
     readonly listIdleCoordinators: () => Effect.Effect<ReadonlyArray<string>, PmError>;
     readonly findSwarmByCoordinator: (threadId: string) => Effect.Effect<SwarmRow | null, PmError>;
     readonly getMemberByThread: (threadId: string) => Effect.Effect<SwarmMemberRow | null, PmError>;
@@ -291,7 +291,6 @@ const make = Effect.gen(function* () {
         SELECT s.coordinator_thread_id, m.thread_id
         FROM pm_swarms s
         JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
-        WHERE m.state != 'killed'
         ORDER BY s.created_at DESC, m.created_at ASC
       `.pipe(
         Effect.map((rows) => {
@@ -330,7 +329,7 @@ const make = Effect.gen(function* () {
             SELECT 1
             FROM pm_swarms s
             JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
-            WHERE s.coordinator_thread_id = c.thread_id AND m.state != 'killed'
+            WHERE s.coordinator_thread_id = c.thread_id
           )
           AND NOT EXISTS (
             SELECT 1 FROM orchestration_v2_projection_threads t

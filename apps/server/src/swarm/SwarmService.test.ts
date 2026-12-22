@@ -626,7 +626,7 @@ describe("Swarm mode MCP toolkit & service", () => {
   });
 
   it.effect(
-    "subscribeSidebarSummaries lists coordinators before they have workers, loses no worker added during the first read, and skips posts that change nothing",
+    "subscribeSidebarSummaries lists coordinators before they have workers, loses no worker added during the first read, skips posts that change nothing, and keeps killed workers under their coordinator",
     () => {
       const world = makeWorld();
       const coordId = ThreadId.make("coord-sub-race");
@@ -679,8 +679,10 @@ describe("Swarm mode MCP toolkit & service", () => {
         expect(second).toHaveLength(1);
         expect(second[0]?.workerThreadIds).toHaveLength(1);
 
-        // The post sends nothing, so the next value is the one with the new coordinator.
+        // Neither the post nor killing worker-a changes the list, so the next value is the one with the new coordinator.
         yield* swarm.postFromUser(coordId, "carry on");
+        yield* TestClock.adjust("100 millis");
+        yield* callAs(world, coordId, "swarm", { action: "kill", name: "worker-a" });
         yield* TestClock.adjust("100 millis");
         const idleId = ThreadId.make("coord-idle");
         yield* coordinatorSink.record(idleId);
