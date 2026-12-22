@@ -16,6 +16,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import { coordinatorSink } from "../agentspace/AgentSpacePrompt.ts";
 import { pstack } from "../agentspace/Pstack.ts";
@@ -691,6 +692,50 @@ describe("Swarm mode MCP toolkit & service", () => {
         yield* Fiber.interrupt(collector);
       }).pipe(Effect.scoped, Effect.provide(harness(world)));
     },
+  );
+
+  it.effect("the coordinators migration seeds only threads that started as coordinators", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-10-01T00:00:00.000Z";
+      const seed = Effect.fnUntraced(function* (
+        id: string,
+        text: string,
+        lineage: object = {},
+        message: object = {},
+      ) {
+        const thread = JSON.stringify({
+          lineage: { parentThreadId: null, ...lineage },
+          delegatedFrom: null,
+        });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads
+            (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+             created_at, updated_at, payload_json)
+          VALUES (${id}, 'p', ${id}, 'codex', 'full-access', 'default', ${at}, ${at}, ${thread})
+        `;
+        const first = JSON.stringify({ text, createdBy: "user", ...message });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES (${`${id}:first`}, ${id}, 'user', 0, ${at}, ${at}, ${first})
+        `;
+      });
+      yield* seed("a-plain", "Add dark mode");
+      yield* seed("b-path", "/Users/x fix this");
+      yield* seed("c-swarm", "/swarm ship it");
+      yield* seed("solo", "/solo fix the typo");
+      yield* seed("provider-command", "/compact");
+      yield* seed("child", "Add dark mode", { parentThreadId: "a-plain" });
+      yield* seed("side-chat", "Add dark mode", { sideChat: true });
+      yield* seed("agent-created", "Add dark mode", {}, { createdBy: "agent" });
+      yield* seed("scheduled", "Add dark mode", {}, { scheduledTaskId: "task" });
+
+      const seeded = yield* SwarmStore.SwarmStore.use((store) => store.listIdleCoordinators()).pipe(
+        Effect.provide(SwarmStore.layer),
+      );
+      expect(seeded).toEqual(["a-plain", "b-path", "c-swarm"]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
   );
 
   it.effect(
