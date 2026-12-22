@@ -29,6 +29,7 @@ import {
   advanceAgentLeavingToWalking,
   completeAgentEnter,
   completeAgentExit,
+  COORDINATORS_ROOM_ID,
   countRoomActiveOccupants,
   createInitialOfficeRoomsState,
   deriveAgentLiveSummary,
@@ -338,10 +339,10 @@ describe("toAgentGroups", () => {
       { providersByEnvironment },
     );
     const skinsByKey = new Map(
-      groups.map((group) => [
-        group.kind === "solo" ? group.agent.threadKey : group.coordinator.threadKey,
-        group.kind === "solo" ? group.agent.skin : group.coordinator.skin,
-      ]),
+      groups.map((group) => {
+        const card = group.kind === "swarm" ? group.coordinator : group.agent;
+        return [card.threadKey, card.skin];
+      }),
     );
 
     expect(
@@ -1139,7 +1140,7 @@ describe("office room seats and presence transitions", () => {
     expect(reducedFail.rooms[1]!.seats[0]?.card.mood).toBe("failed");
   });
 
-  it("excludes workers completed or failed before the coordinator's latest user message and keeps the coordinator's room", () => {
+  it("excludes workers completed or failed before the coordinator's latest user message, then seats the coordinator with the others", () => {
     const coord = makeShell({
       id: "coord-r",
       title: "Second round",
@@ -1220,16 +1221,81 @@ describe("office room seats and presence transitions", () => {
       pmIndex,
     );
     expect(nextGroups).toHaveLength(1);
-    expect(nextGroups[0]).toMatchObject({ kind: "swarm", workers: [] });
+    expect(nextGroups[0]).toMatchObject({ kind: "coordinator" });
 
     state = reconcileOfficeRooms(state, nextGroups, {
       reducedMotion: false,
       soloTitle: "Solo agents",
     });
-    expect(state.rooms).toHaveLength(1);
-    expect(state.rooms[0]!.coordinator?.card.title).toBe("Second round");
-    expect(state.rooms[0]!.seats.every((seat) => seat === null)).toBe(true);
+    expect(state.rooms.map((room) => room.roomId)).toEqual([COORDINATORS_ROOM_ID]);
+    expect(state.rooms[0]!.seats.map((seat) => seat?.card.title)).toEqual(["Second round"]);
     expect(state.rooms[0]!.finished).toEqual([]);
+  });
+
+  it("seats coordinators without workers together, apart from solo agents, until one gets a worker", () => {
+    const first = makeShell({ id: "coord-1", title: "First" });
+    const second = makeShell({ id: "coord-2", title: "Second" });
+    const solo = makeShell({ id: "solo-1", title: "Solo" });
+    const worker = makeShell({ id: "w-new", title: "Swarm: @new", startedAfterOpen: true });
+    const keyOf = (shell: EnvironmentThreadShell) =>
+      scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id });
+    const layout = (state: ReturnType<typeof createInitialOfficeRoomsState>) =>
+      state.rooms.map((room) => ({
+        roomId: room.roomId,
+        coordinator: room.coordinator?.card.title,
+        seats: room.seats.map((seat) => (seat === null ? null : `${seat.role}:${seat.card.title}`)),
+      }));
+    const options = { reducedMotion: false, soloTitle: "Solo agents" };
+
+    let state = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      toAgentGroups([first, second, solo], PROJECTS, {
+        swarmWorkersByCoordinator: new Map([
+          [keyOf(first), []],
+          [keyOf(second), []],
+        ]),
+        swarmWorkerKeys: [],
+      }),
+      options,
+    );
+    const soloRoom = {
+      roomId: SOLO_ROOM_ID,
+      coordinator: undefined,
+      seats: ["solo:Solo", null, null, null],
+    };
+    expect(layout(state)).toEqual([
+      {
+        roomId: COORDINATORS_ROOM_ID,
+        coordinator: undefined,
+        seats: ["coordinator:First", "coordinator:Second"],
+      },
+      soloRoom,
+    ]);
+
+    state = reconcileOfficeRooms(
+      state,
+      toAgentGroups([first, second, solo, worker], PROJECTS, {
+        swarmWorkersByCoordinator: new Map([
+          [keyOf(first), [worker.id]],
+          [keyOf(second), []],
+        ]),
+        swarmWorkerKeys: [keyOf(worker)],
+      }),
+      options,
+    );
+    expect(layout(state)).toEqual([
+      {
+        roomId: keyOf(first),
+        coordinator: "First",
+        seats: ["worker:Swarm: @new", null, null, null],
+      },
+      {
+        roomId: COORDINATORS_ROOM_ID,
+        coordinator: undefined,
+        seats: ["coordinator:Second"],
+      },
+      soloRoom,
+    ]);
   });
 
   it("finishes a mid-entrance walk before starting the green check, and drops the solo room when late swarm index claims its agents", () => {

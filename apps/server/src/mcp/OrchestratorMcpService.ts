@@ -2001,7 +2001,9 @@ const make = Effect.gen(function* () {
       tiers: pipelines.value.tiers,
       tier: tierForTaskRole(input.role),
       providers:
-        input.role === "review" ? candidates : workerAccounts(candidates, pipelines.value.tiers),
+        input.role === "review"
+          ? candidates
+          : workerAccounts(candidates, pipelines.value.tiers, tierForTaskRole(input.role)),
       avoidDrivers: input.role === "review" && driver ? [driver] : [],
       avoidFamilies: input.role === "review" && family ? [family] : [],
     });

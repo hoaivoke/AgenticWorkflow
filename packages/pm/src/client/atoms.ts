@@ -84,7 +84,6 @@ export function createPmClient<R, ER>(
       const event = AsyncResult.getOrElse(get(summaries({ environmentId, input: {} })), () => null);
       if (event === null) continue;
       for (const swarm of event.swarms ?? []) {
-        if (swarm.workerThreadIds.length === 0) continue;
         const coordKey = pmKey(environmentId, swarm.coordinatorThreadId);
         swarmWorkersByCoordinator.set(coordKey, swarm.workerThreadIds);
         for (const workerId of swarm.workerThreadIds) {

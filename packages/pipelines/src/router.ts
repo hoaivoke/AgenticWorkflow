@@ -1,4 +1,4 @@
-import { PROVIDER_ALIASES, REVIEW_ONLY_DRIVERS } from "./tiers.ts";
+import { PROVIDER_ALIASES, RESERVED_DRIVERS } from "./tiers.ts";
 import {
   EFFORT_ORDER,
   TIER_ORDER,
@@ -344,27 +344,29 @@ export function accountQuotaFor(
 }
 
 /**
- * The accounts that may take worker jobs: all but the review-only ones. When no other enabled
- * account can run a tier model, review-only accounts count too, so a Codex-only setup still works.
+ * The accounts that may take a worker job on `tier`: all but the reserved ones, which join only for
+ * `small`. When no other enabled account can run a tier model, reserved accounts count for every
+ * tier, so a Codex-only setup still works.
  */
 export function workerAccounts(
   providers: ReadonlyArray<ProviderSnapshot>,
   tiers: TierMap,
+  tier?: Tier,
 ): ReadonlyArray<ProviderSnapshot> {
+  const canRun = (provider: ProviderSnapshot, candidates: ReadonlyArray<Candidate>) =>
+    provider.enabled &&
+    candidates.some(
+      (candidate) =>
+        matchProviders([provider], candidate.provider).length > 0 &&
+        matchModel(provider.models, candidate.model) !== undefined,
+    );
   const workers = providers.filter(
-    (provider) => !REVIEW_ONLY_DRIVERS.includes(provider.driver.toLowerCase()),
-  );
-  const candidates = TIER_ORDER.flatMap((tier) => tiers[tier]);
-  const canWork = workers.some(
     (provider) =>
-      provider.enabled &&
-      candidates.some(
-        (candidate) =>
-          matchProviders([provider], candidate.provider).length > 0 &&
-          matchModel(provider.models, candidate.model) !== undefined,
-      ),
+      !RESERVED_DRIVERS.includes(provider.driver.toLowerCase()) ||
+      (tier === "small" && canRun(provider, tiers.small)),
   );
-  return canWork ? workers : providers;
+  const candidates = TIER_ORDER.flatMap((name) => tiers[name]);
+  return workers.some((provider) => canRun(provider, candidates)) ? workers : providers;
 }
 
 /**
@@ -474,10 +476,14 @@ export function selectedTier(
 
 const tierIndex = (tier: Tier) => TIER_ORDER.indexOf(tier);
 
+/** The tier `escalate` steps above `tier`, stopping at the top one. */
+export const escalateTier = (tier: Tier, escalate = 0): Tier =>
+  TIER_ORDER[Math.min(tierIndex(tier) + Math.max(0, escalate), TIER_ORDER.length - 1)]!;
+
 /** Tiers to try, in order: the target tier, higher ones, then lower ones. */
 const tierWalk = (tier: Tier, escalate: number): ReadonlyArray<Tier> => {
   const cap = TIER_ORDER.length - 1;
-  const start = Math.min(tierIndex(tier) + Math.max(0, escalate), cap);
+  const start = tierIndex(escalateTier(tier, escalate));
   const walk: Array<Tier> = [];
   for (let index = start; index <= cap; index++) walk.push(TIER_ORDER[index]!);
   for (let index = start - 1; index >= 0; index--) walk.push(TIER_ORDER[index]!);

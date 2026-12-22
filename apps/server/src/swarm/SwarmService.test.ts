@@ -16,7 +16,9 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as SqlClient from "effect/sql/SqlClient";
 
+import { coordinatorSink } from "../agentspace/AgentSpacePrompt.ts";
 import { pstack } from "../agentspace/Pstack.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -624,7 +626,7 @@ describe("Swarm mode MCP toolkit & service", () => {
   });
 
   it.effect(
-    "subscribeSidebarSummaries attaches before the first read so worker additions before the update stream runs are not lost",
+    "subscribeSidebarSummaries lists coordinators before they have workers, loses no worker added during the first read, and skips posts that change nothing",
     () => {
       const world = makeWorld();
       const coordId = ThreadId.make("coord-sub-race");
@@ -638,11 +640,14 @@ describe("Swarm mode MCP toolkit & service", () => {
       );
       return Effect.gen(function* () {
         const swarm = yield* SwarmService.SwarmService;
+        yield* coordinatorSink.record(coordId);
         const firstReadHeld = yield* gate;
-        const events =
-          yield* Queue.unbounded<
-            ReadonlyArray<{ readonly workerThreadIds: ReadonlyArray<ThreadId> }>
-          >();
+        const events = yield* Queue.unbounded<
+          ReadonlyArray<{
+            readonly coordinatorThreadId: ThreadId;
+            readonly workerThreadIds: ReadonlyArray<ThreadId>;
+          }>
+        >();
         let seen = 0;
         const collector = yield* swarm.subscribeSidebarSummaries().pipe(
           Stream.runForEach((summaries) =>
@@ -657,7 +662,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         );
 
         const first = yield* Queue.take(events);
-        expect(first).toEqual([]);
+        expect(first).toEqual([{ coordinatorThreadId: coordId, workerThreadIds: [] }]);
         yield* firstReadHeld.reached;
 
         // Publish while the consumer is still on the initial snapshot (before the update stream pulls).
@@ -673,13 +678,68 @@ describe("Swarm mode MCP toolkit & service", () => {
         const second = yield* Queue.take(events);
         expect(second).toHaveLength(1);
         expect(second[0]?.workerThreadIds).toHaveLength(1);
+
+        // The post sends nothing, so the next value is the one with the new coordinator.
+        yield* swarm.postFromUser(coordId, "carry on");
+        yield* TestClock.adjust("100 millis");
+        const idleId = ThreadId.make("coord-idle");
+        yield* coordinatorSink.record(idleId);
+        yield* TestClock.adjust("100 millis");
+        expect(yield* Queue.take(events)).toEqual([
+          ...second,
+          { coordinatorThreadId: idleId, workerThreadIds: [] },
+        ]);
         yield* Fiber.interrupt(collector);
       }).pipe(Effect.scoped, Effect.provide(harness(world)));
     },
   );
 
+  it.effect("the coordinators migration seeds only threads that started as coordinators", () =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-10-01T00:00:00.000Z";
+      const seed = Effect.fnUntraced(function* (
+        id: string,
+        text: string,
+        lineage: object = {},
+        message: object = {},
+      ) {
+        const thread = JSON.stringify({
+          lineage: { parentThreadId: null, ...lineage },
+          delegatedFrom: null,
+        });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_threads
+            (thread_id, project_id, title, default_provider, runtime_mode, interaction_mode,
+             created_at, updated_at, payload_json)
+          VALUES (${id}, 'p', ${id}, 'codex', 'full-access', 'default', ${at}, ${at}, ${thread})
+        `;
+        const first = JSON.stringify({ text, createdBy: "user", ...message });
+        yield* sql`
+          INSERT INTO orchestration_v2_projection_messages
+            (message_id, thread_id, role, streaming, created_at, updated_at, payload_json)
+          VALUES (${`${id}:first`}, ${id}, 'user', 0, ${at}, ${at}, ${first})
+        `;
+      });
+      yield* seed("a-plain", "Add dark mode");
+      yield* seed("b-path", "/Users/x fix this");
+      yield* seed("c-swarm", "/swarm ship it");
+      yield* seed("solo", "/solo fix the typo");
+      yield* seed("provider-command", "/compact");
+      yield* seed("child", "Add dark mode", { parentThreadId: "a-plain" });
+      yield* seed("side-chat", "Add dark mode", { sideChat: true });
+      yield* seed("agent-created", "Add dark mode", {}, { createdBy: "agent" });
+      yield* seed("scheduled", "Add dark mode", {}, { scheduledTaskId: "task" });
+
+      const seeded = yield* SwarmStore.SwarmStore.use((store) => store.listIdleCoordinators()).pipe(
+        Effect.provide(SwarmStore.layer),
+      );
+      expect(seeded).toEqual(["a-plain", "b-path", "c-swarm"]);
+    }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
+  );
+
   it.effect(
-    "keeps Codex for review: worker jobs and failover skip it, crossCheck uses it first",
+    "keeps Codex for review and small jobs: other jobs and failover skip it, crossCheck uses it first",
     () => {
       const world = makeWorld();
       const coordId = coordinatorOn(world, "thread:coord-review-only", "codex");
@@ -697,9 +757,9 @@ describe("Swarm mode MCP toolkit & service", () => {
         const service = yield* SwarmService.SwarmService;
         const models = yield* callAs(world, coordId, "swarm", { action: "models" });
         expect(models.result).toContain("Primary: claudeAgent");
-        expect(models.result).toContain("codex (codex, reviews only)");
+        expect(models.result).toContain("codex (codex, reviews and small tier only)");
 
-        // A Codex primary stored before Codex became review-only is replaced.
+        // A Codex primary stored before Codex was kept for review is replaced.
         yield* callAs(world, coordId, "swarm", { action: "title", title: "Review only" });
         const store = yield* SwarmStore.SwarmStore;
         const { swarm } = (yield* store.findSwarmForThread(coordId))!;
@@ -735,9 +795,13 @@ describe("Swarm mode MCP toolkit & service", () => {
         const launches = world.launches.length;
         for (const params of [{ name: "late", tier: "mid" }, { name: "later" }]) {
           const refused = yield* add(params);
-          expect(refused.message).toContain("Codex is kept for coordinating and review");
+          expect(refused.message).toContain(
+            "Codex is kept for coordinating, review and small jobs",
+          );
         }
         expect(world.launches).toHaveLength(launches);
+        yield* add({ name: "scout", tier: "small" });
+        expect(world.launches.at(-1)?.modelSelection?.model).toBe("gpt-6.2-sol");
         yield* add({
           name: "pinned",
           modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
@@ -753,7 +817,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   );
 
-  const lowPrimaryCases: ReadonlyArray<{
+  const sharingCases: ReadonlyArray<{
     readonly name: string;
     readonly tier: "small" | "frontier";
     /** Most dollars left first, so the first account is the primary. */
@@ -780,13 +844,32 @@ describe("Swarm mode MCP toolkit & service", () => {
       expected: ["claudeAgent", "antigravity", "claudeAgent", "antigravity"],
     },
     {
-      name: "gives a `small` share to Antigravity, which only has stronger models",
+      name: "gives a `small` share to an account that only has stronger models",
       tier: "small",
       accounts: [
         [CLAUDE, 10],
-        [ANTIGRAVITY, 12],
+        [PROVIDERS[0]!, 12],
       ],
       expected: ["claudeAgent", "antigravity", "claudeAgent"],
+    },
+    {
+      name: "shares `small` jobs with Codex while the primary has plenty left",
+      tier: "small",
+      accounts: [
+        [CLAUDE, 80],
+        [ANTIGRAVITY, 85],
+        [CODEX, 16],
+      ],
+      expected: ["claudeAgent", "codex", "claudeAgent", "codex"],
+    },
+    {
+      name: "keeps the last 15% of Codex for reviews",
+      tier: "small",
+      accounts: [
+        [CLAUDE, 80],
+        [CODEX, 15],
+      ],
+      expected: ["claudeAgent", "claudeAgent"],
     },
     {
       name: "gives no share to an account that could only run a weaker tier",
@@ -805,7 +888,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   ];
 
-  it.effect.each(lowPrimaryCases)("low primary: $name", ({ tier, accounts, expected }) => {
+  it.effect.each(sharingCases)("account sharing: $name", ({ tier, accounts, expected }) => {
     const world = makeWorld();
     const coordId = coordinatorOn(world, "thread:coord-low-primary", accounts[0]![0].instanceId);
     const providers = accounts.map(([provider, remainingPercent], index) =>

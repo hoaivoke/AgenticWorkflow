@@ -9,23 +9,24 @@ export const BUILTIN_TIERS: TierMap = {
   // Light research and small tasks.
   small: [
     { provider: "codex", model: "sol", effort: "medium" },
+    { provider: "antigravity", model: "helium", effort: "high" },
     { provider: "claude", model: "sonnet", effort: "medium" },
   ],
   // Normal work.
   mid: [
-    { provider: "antigravity", model: "helium", effort: "high" },
+    { provider: "antigravity", model: "helium", effort: "xhigh" },
     { provider: "claude", model: "opus", effort: "medium" },
   ],
   // Heavy-duty work.
   frontier: [
     { provider: "codex", model: "astra", effort: "medium" },
-    { provider: "antigravity", model: "neon", effort: "medium" },
-    { provider: "claude", model: "opus", effort: "xhigh" },
+    { provider: "antigravity", model: "neon", effort: "high" },
+    { provider: "claude", model: "opus", effort: "high" },
   ],
 };
 
-/** Drivers kept for coordinating and code review. `workerAccounts` leaves them out of worker jobs. */
-export const REVIEW_ONLY_DRIVERS: ReadonlyArray<string> = ["codex"];
+/** Drivers kept for coordinating and code review. The only worker jobs they take are `small` ones. */
+export const RESERVED_DRIVERS: ReadonlyArray<string> = ["codex"];
 
 /** Words a candidate's `provider` may use for a driver kind. */
 export const PROVIDER_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {

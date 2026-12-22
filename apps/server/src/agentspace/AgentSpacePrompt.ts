@@ -4,6 +4,7 @@
 // thread out, and `/swarm` starts a swarm in any thread. `/boost`, `/grill-me` and `/learn` are
 // small prompt templates. Every command works on every provider because it becomes plain text.
 import type { AgentSpaceDefaultMode } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import { AGENT_SPACE_HARNESS, POTETO_MODE_SKILL, pstack } from "./Pstack.ts";
 
@@ -15,6 +16,17 @@ export const agentSpaceMode = {
   get: (): AgentSpaceDefaultMode => state.defaultMode,
   set: (mode: AgentSpaceDefaultMode) => {
     state.defaultMode = mode;
+  },
+};
+
+type RecordCoordinator = (threadId: string) => Effect.Effect<void>;
+const sink: { record: RecordCoordinator } = { record: () => Effect.void };
+
+/** Told of each thread that receives the coordinator brief. SwarmService's layer sets it. */
+export const coordinatorSink = {
+  record: (threadId: string): Effect.Effect<void> => sink.record(threadId),
+  set: (record: RecordCoordinator) => {
+    sink.record = record;
   },
 };
 
@@ -38,13 +50,20 @@ const AGENT_SPACE_COMMANDS = [
 export const isAgentSpaceCommand = (text: string): boolean =>
   AGENT_SPACE_COMMANDS.some((pattern) => pattern.test(text.trim()));
 
+const COORDINATOR_BRIEF_HEADING =
+  "[Agent Space: you are this thread's coordinator. Run pstack's poteto-mode.]";
+
+/** Whether a prompt from `expandAgentSpacePrompt` makes its thread a Swarm coordinator. */
+export const isCoordinatorBrief = (prompt: string): boolean =>
+  prompt.startsWith(COORDINATOR_BRIEF_HEADING);
+
 /**
  * The coordinator brief: pstack's poteto-mode runs the loop, and Agent Space's harness file maps
  * its Cursor tool names to `swarm`. Short on purpose: both files carry the details.
  */
 function renderCoordinatorBrief(goal: string): string {
   return [
-    "[Agent Space: you are this thread's coordinator. Run pstack's poteto-mode.]",
+    COORDINATOR_BRIEF_HEADING,
     `Read ${pstack.file(POTETO_MODE_SKILL)} in full, including its Principles section, then ${pstack.file(AGENT_SPACE_HARNESS)}, and follow them. Start workers with \`swarm\` action "add"; if your tools are deferred, search for \`swarm\` first.`,
     "Workers keep this thread's permissions and plan mode.",
     "",
@@ -59,9 +78,9 @@ const template =
 
 const boost = template(
   "[Boost]",
-  "Apply maximum rigor: think through the design from several angles, challenge your own assumptions, find edge cases and failure modes up front, and verify every change before you finish.",
+  "Before you settle on a design or an answer, compare at least two approaches and say why you chose one. List the edge cases and failure modes that could break it, and say how each is handled. If you change code, run the checks that cover it and report what they showed.",
   "User request:",
-  "Analyze and carry out this task with deep reasoning and verification.",
+  "Continue the work already under way in this thread. If there is none, ask what to work on.",
 );
 const grillMe = template(
   "[Grill me]",

@@ -2,6 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { expandAgentSpacePrompt, isCoordinatorBrief } from "../agentspace/AgentSpacePrompt.ts";
+
 // The fork keeps its own ledger so upstream's `effect_sql_migrations` never sees a fork id: an
 // upstream build opens a fork database unchanged, and the fork opens an upstream one by adding
 // these tables. Only `CREATE ... IF NOT EXISTS pm_*`; never touch an upstream table, and no
@@ -204,6 +206,72 @@ const addSwarmPrimaryInstanceColumn = Effect.gen(function* () {
   yield* sql`ALTER TABLE pm_swarms ADD COLUMN primary_instance_id TEXT`;
 });
 
+/**
+ * Threads that began as coordinators before `pm_coordinators` existed. The SQL mirrors
+ * `startsSwarmByDefault`; json_extract reads JSON null and a missing field alike.
+ */
+const seedCoordinators = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const single = yield* sql`
+    SELECT 1 FROM pm_settings WHERE key = 'default_mode' AND value_json = '"single"'
+  `;
+  const threads = yield* sql<{
+    readonly thread_id: string;
+    readonly created_at: string;
+    readonly text: string | null;
+  }>`
+    WITH threads AS (
+      SELECT thread_id, created_at,
+        CASE WHEN json_valid(payload_json) THEN payload_json END AS payload
+      FROM orchestration_v2_projection_threads
+      WHERE archived_at IS NULL AND deleted_at IS NULL
+    ), first_messages AS (
+      SELECT t.thread_id, t.created_at,
+        CASE WHEN json_valid(m.payload_json) THEN m.payload_json END AS payload
+      FROM threads t
+      JOIN orchestration_v2_projection_messages m ON m.message_id = (
+        SELECT message_id FROM orchestration_v2_projection_messages
+        WHERE thread_id = t.thread_id AND role = 'user'
+        ORDER BY created_at, message_id
+        LIMIT 1
+      )
+      WHERE t.payload IS NOT NULL
+        AND json_extract(t.payload, '$.lineage.parentThreadId') IS NULL
+        AND json_extract(t.payload, '$.lineage.sideChat') IS NOT 1
+        AND json_extract(t.payload, '$.lineage.workflowStep') IS NOT 1
+        AND json_extract(t.payload, '$.delegatedFrom') IS NULL
+        AND json_extract(t.payload, '$.workflowRun') IS NULL
+    )
+    SELECT thread_id, created_at, json_extract(payload, '$.text') AS text
+    FROM first_messages
+    WHERE json_extract(payload, '$.createdBy') = 'user'
+      AND json_extract(payload, '$.scheduledTaskId') IS NULL
+  `;
+  for (const thread of threads) {
+    const prompt = expandAgentSpacePrompt({
+      text: thread.text ?? "",
+      startsSwarm: single.length === 0,
+    });
+    if (prompt === null || !isCoordinatorBrief(prompt)) continue;
+    yield* sql`
+      INSERT OR IGNORE INTO pm_coordinators (thread_id, created_at)
+      VALUES (${thread.thread_id}, ${thread.created_at})
+    `;
+  }
+});
+
+const createCoordinatorsTable = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE IF NOT EXISTS pm_coordinators (
+      thread_id TEXT PRIMARY KEY,
+      created_at TEXT NOT NULL
+    ) WITHOUT ROWID
+  `;
+  // Old threads only lose their seat in the Coordinators room, so this never blocks startup.
+  yield* seedCoordinators.pipe(Effect.ignore({ log: true }));
+});
+
 const pmMigrationEntries = [
   // High ids keep Agent Space migrations compatible with databases migrated by earlier fork builds.
   [100, "PmSwarm", createSwarmTables],
@@ -212,6 +280,7 @@ const pmMigrationEntries = [
   [103, "PmSwarmProgress", createSwarmProgressTable],
   [104, "AgentSpaceSettings", createAgentSpaceSettingsTable],
   [105, "PmSwarmPrimaryInstance", addSwarmPrimaryInstanceColumn],
+  [106, "PmCoordinators", createCoordinatorsTable],
 ] as const;
 
 const run = Migrator.make({});

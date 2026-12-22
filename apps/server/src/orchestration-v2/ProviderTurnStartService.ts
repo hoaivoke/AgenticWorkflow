@@ -127,7 +127,9 @@ import {
 import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
 import {
   agentSpaceMode,
+  coordinatorSink,
   expandAgentSpacePrompt,
+  isCoordinatorBrief,
   startsSwarmByDefault,
 } from "../agentspace/AgentSpacePrompt.ts"; // agentspace:
 
@@ -1886,6 +1888,7 @@ export const layer: Layer.Layer<
                 ? { ...item, text: promptMessage.text }
                 : item,
             );
+      let becomesCoordinator = false; // agentspace:
       const { promptText, promptAttachments, carriedSteerMessageIds } = yield* restartSteerPrompt({
         attempt,
         attempts: projection.attempts,
@@ -1893,8 +1896,8 @@ export const layer: Layer.Layer<
         manualResume,
         session,
         // agentspace: Agent Space commands, and Swarm by default on a thread's first message.
-        expandMessageText: (projectedPrompt) =>
-          expandAgentSpacePrompt({
+        expandMessageText: (projectedPrompt) => {
+          const expanded = expandAgentSpacePrompt({
             text: projectedPrompt,
             startsSwarm: startsSwarmByDefault({
               defaultMode: agentSpaceMode.get(),
@@ -1904,8 +1907,15 @@ export const layer: Layer.Layer<
               message: providerMessage,
               thread: projection.thread,
             }),
-          }) ?? projectedPrompt,
+          });
+          becomesCoordinator = expanded !== null && isCoordinatorBrief(expanded);
+          return expanded ?? projectedPrompt;
+        },
       }).pipe(Effect.provideService(ProjectionStore.ProjectionStoreV2, projectionStore));
+      // agentspace: detached, so recording the coordinator never holds up its turn.
+      if (becomesCoordinator) {
+        yield* coordinatorSink.record(projection.thread.id).pipe(Effect.forkDetach);
+      }
       // Part of the user text, so every way a turn starts carries it, after the user's own words.
       const userText =
         run.outputSchema === undefined || goalCommand || isProviderCommand(providerMessage)

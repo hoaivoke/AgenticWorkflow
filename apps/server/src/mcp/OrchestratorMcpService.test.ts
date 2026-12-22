@@ -2972,22 +2972,22 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     });
     const options = [{ id: "reasoningEffort", value: "high" }];
     it.effect.each([
-      { name: "routes normal work to the mid tier", expected: gemini("gemini-helium", "high") },
+      { name: "routes normal work to the mid tier", expected: gemini("gemini-helium", "xhigh") },
       {
-        name: "climbs a tier for light research rather than using Codex, which is for review",
+        name: "routes light research to Codex when it has the most usage left",
         request: { role: "research" },
-        expected: gemini("gemini-helium", "high"),
+        expected: { ...parent, instanceId: peer },
       },
       {
         name: "routes design to the frontier tier",
         request: { role: "design" },
-        expected: gemini("gemini-4-neon", "medium"),
+        expected: gemini("gemini-4-neon", "high"),
       },
       {
         name: "keeps Gemini available when Antigravity third-party usage is exhausted",
         geminiUsed: 3,
         checkBuckets: true,
-        expected: gemini("gemini-helium", "high"),
+        expected: gemini("gemini-helium", "xhigh"),
       },
       {
         name: "honors an explicit model even with lower usage",
@@ -3055,6 +3055,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
                     options: [
                       { id: "medium", label: "Medium" },
                       { id: "high", label: "High" },
+                      { id: "xhigh", label: "XHigh" },
                     ],
                   },
                 ],
