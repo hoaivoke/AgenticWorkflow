@@ -1,7 +1,7 @@
 // agentspace: pstack (https://github.com/backnotprop/pstack, MIT) runs Agent Space's coordinator
 // loop and worker rules. The pinned copy ships inside the server and is written under the state
 // dir at startup, so every provider reads the same files by absolute path.
-import { BUILTIN_TIERS, REVIEW_ONLY_DRIVERS, type Candidate } from "@t3tools/pipelines";
+import { BUILTIN_TIERS, RESERVED_DRIVERS, type Tier } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -28,9 +28,9 @@ export const pstack = {
 export const POTETO_MODE_SKILL = "skills/poteto-mode/SKILL.md";
 export const AGENT_SPACE_HARNESS = HARNESS_DOC;
 
-const describeTier = (candidates: ReadonlyArray<Candidate>) =>
-  candidates
-    .filter((candidate) => !REVIEW_ONLY_DRIVERS.includes(candidate.provider))
+const describeTier = (tier: Tier) =>
+  BUILTIN_TIERS[tier]
+    .filter((candidate) => tier === "small" || !RESERVED_DRIVERS.includes(candidate.provider))
     .map((candidate) =>
       [candidate.provider, candidate.model, candidate.effort].filter(Boolean).join(" "),
     )
@@ -75,13 +75,13 @@ const renderAgentSpaceHarness = (root: string): string =>
     "",
     "## Models",
     "",
-    "Agent Space routes each worker by tier to this swarm's primary provider (the Claude or Antigravity account with the most dollars of usage left) and skips accounts at their usage limit. Codex is kept for coordinating and code review: it takes no worker jobs unless it is the only account that can, or you pin it with `modelSelection`. Pass `tier`, not a Cursor slug. Use `crossCheck: true` for a review or second opinion: it runs on Codex while Codex has usage left, then on a different model family than the primary provider.",
+    "Agent Space routes each worker by tier to this swarm's primary provider (the Claude or Antigravity account with the most dollars of usage left) and skips accounts at their usage limit. Codex is kept for coordinating and code review: the only worker jobs it takes are `small` ones, in turns with the primary while it has more than 15% of its usage left, unless it is the only account that can work or you pin it with `modelSelection`. Pass `tier`, not a Cursor slug. Use `crossCheck: true` for a review or second opinion: it runs on Codex while Codex has usage left, then on a different model family than the primary provider.",
     "",
     "| Cursor | Agent Space |",
     "| --- | --- |",
-    `| \`swarm workers\`, trivial mechanical edits, verification, light research | \`tier: "small"\` (${describeTier(BUILTIN_TIERS.small)}) |`,
-    `| Code, prose and judgment: \`feature, refactoring\`, \`bug-fix\`, \`perf-issue\`, \`hillclimb\`, \`judgment and prose\` | \`tier: "mid"\` (${describeTier(BUILTIN_TIERS.mid)}) |`,
-    `| A role raised for the hardest or subtlest work, and Fable's two-failed-runs exception | \`tier: "frontier"\` (${describeTier(BUILTIN_TIERS.frontier)}) |`,
+    `| \`swarm workers\`, trivial mechanical edits, verification, light research | \`tier: "small"\` (${describeTier("small")}) |`,
+    `| Code, prose and judgment: \`feature, refactoring\`, \`bug-fix\`, \`perf-issue\`, \`hillclimb\`, \`judgment and prose\` | \`tier: "mid"\` (${describeTier("mid")}) |`,
+    `| A role raised for the hardest or subtlest work, and Fable's two-failed-runs exception | \`tier: "frontier"\` (${describeTier("frontier")}) |`,
     '| A diverse review or design panel | Pass `tier: "frontier"` with `crossCheck: true`. For one seat per vendor, call `swarm` action `"models"` and pass `modelSelection` (`instanceId`, `model`) per seat. |',
     "| A second opinion | The same brief with `tier` and `crossCheck: true`. |",
     "| `auto`, `inherit-parent` | Omit `tier` and `modelSelection`. The worker runs on your model, or on the `mid` tier if you are on Codex. |",

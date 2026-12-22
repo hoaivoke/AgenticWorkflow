@@ -48,9 +48,10 @@ Parallel writers get their own worktrees, or serialize on one worker with `works
 
 ## How a model is picked
 
-Codex is kept for coordinating and code review, so worker jobs go to your Claude and Antigravity
-accounts. If Codex is the only account that can run workers, it takes worker jobs too. Pin a worker to
-any account, Codex included, with `modelSelection`.
+Codex is kept for coordinating and code review, so `mid` and `frontier` jobs go to your Claude and
+Antigravity accounts. Codex shares `small` jobs, taking turns with the primary provider until it has
+15% of its usage left; the rest stays free for reviews. If Codex is the only account that can run
+workers, it takes every job. Pin a worker to any account, Codex included, with `modelSelection`.
 
 Each swarm picks a primary provider when it starts work: the signed-in worker account with the most
 estimated dollars of usage left (falling back to remaining percent when dollar estimates are not
@@ -65,16 +66,16 @@ already running stay where they are, and new work returns to the primary once it
 worker accounts if the primary has no eligible model). Pass `crossCheck: true` for reviews, second
 opinions, and judges: it uses Codex while Codex has usage left, then a different model family than the
 primary provider. Without `tier` or `modelSelection`, the worker runs on the coordinator's model, or on
-the `mid` tier when the coordinator is on Codex. If no worker account has usage left, a coordinator on
-Codex gets an error instead of a Codex worker.
+the `mid` tier when the coordinator is on Codex. If your Claude and Antigravity accounts have no usage
+left, a coordinator on Codex can still add `small` workers, and gets an error for the other tiers.
 
-| Tier       | Used for                                     | Models tried                                               |
-| ---------- | -------------------------------------------- | ---------------------------------------------------------- |
-| `small`    | Light research, small tasks and verification | GPT Sol (medium), Claude Sonnet (medium)                   |
-| `mid`      | Normal code, prose and judgment              | Gemini Helium (xhigh), Claude Opus (medium)                |
-| `frontier` | Heavy-duty work                              | GPT Astra (medium), Gemini Neon (high), Claude Opus (high) |
+| Tier       | Used for                                     | Models tried                                                   |
+| ---------- | -------------------------------------------- | -------------------------------------------------------------- |
+| `small`    | Light research, small tasks and verification | GPT Sol (medium), Gemini Helium (high), Claude Sonnet (medium) |
+| `mid`      | Normal code, prose and judgment              | Gemini Helium (xhigh), Claude Opus (medium)                    |
+| `frontier` | Heavy-duty work                              | GPT Astra (medium), Gemini Neon (high), Claude Opus (high)     |
 
-- The GPT models in the table run only for reviews, unless Codex is your only worker account.
+- GPT Astra runs only for reviews, unless Codex is your only worker account.
 - Each name matches the newest installed version, so `astra` follows OpenAI's releases.
 - Every signed-in account of a vendor counts, so a second Claude account takes over when the
   first runs out.

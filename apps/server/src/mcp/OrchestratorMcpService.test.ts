@@ -2974,9 +2974,9 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     it.effect.each([
       { name: "routes normal work to the mid tier", expected: gemini("gemini-helium", "xhigh") },
       {
-        name: "climbs a tier for light research rather than using Codex, which is for review",
+        name: "routes light research to Codex when it has the most usage left",
         request: { role: "research" },
-        expected: gemini("gemini-helium", "xhigh"),
+        expected: { ...parent, instanceId: peer },
       },
       {
         name: "routes design to the frontier tier",

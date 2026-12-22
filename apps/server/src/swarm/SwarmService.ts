@@ -26,6 +26,7 @@ import {
 import {
   accountQuotaFor,
   detectModelFamily,
+  escalateTier,
   rankAccounts,
   remainingQuotaFor,
   resolveTier,
@@ -788,22 +789,27 @@ const make = Effect.gen(function* () {
       yield* pipelines.providers,
       input.stopped,
     );
-    const tier =
-      decodeProfile(input.member.role).tier ??
-      selectedTier(pipelines.tiers, providers, input.current, "mid");
+    const profile = decodeProfile(input.member.role);
+    const tier = profile.tier ?? selectedTier(pipelines.tiers, providers, input.current, "mid");
     const currentDriver = providers.find((p) => p.instanceId === input.current.instanceId)?.driver;
     const preferDifferentDriver =
       input.escalate === undefined &&
       currentDriver !== undefined &&
       input.stopped === undefined &&
       !limited.has(input.current.instanceId);
-    const workers = workerAccounts(providers, pipelines.tiers);
-    const onWorkerAccount = workers.some((p) => p.instanceId === input.current.instanceId);
+    const onWorkerAccount = workerAccounts(
+      providers,
+      pipelines.tiers,
+      profile.review ? undefined : (profile.tier ?? undefined),
+    ).some((p) => p.instanceId === input.current.instanceId);
+    const accounts = onWorkerAccount
+      ? workerAccounts(providers, pipelines.tiers, escalateTier(tier, input.escalate))
+      : providers;
     const route = (avoidDrivers: ReadonlyArray<string>) =>
       resolveTier({
         tiers: pipelines.tiers,
         tier,
-        providers: onWorkerAccount ? workers : providers,
+        providers: accounts,
         limited,
         escalate: input.escalate,
         avoidDrivers,
@@ -905,6 +911,7 @@ const make = Effect.gen(function* () {
         .findSwarmForThread(callerThreadId)
         .pipe(Effect.orElseSucceed(() => null));
       const workers = workerAccounts(providers, pipelines.tiers);
+      const smallWorkers = workerAccounts(providers, pipelines.tiers, "small");
       const ranked = rankAccounts(workers, pipelines.tiers, limited);
       const storedPrimary = existing?.swarm.primaryInstanceId ?? null;
       const primary =
@@ -927,7 +934,7 @@ const make = Effect.gen(function* () {
       const header = `Primary: ${primary ?? "none"} (${enabled.map((p) => `${p.instanceId}: ${formatAccountQuota(p)}`).join(", ")})`;
       const lines = enabled.map(
         (p) =>
-          `- ${p.instanceId} (${p.driver}${workers.includes(p) ? "" : ", reviews only"}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
+          `- ${p.instanceId} (${p.driver}${workers.includes(p) ? "" : smallWorkers.includes(p) ? ", reviews and small tier only" : ", reviews only"}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
       );
       return {
         result: [header, ...lines].join("\n"),
@@ -1393,7 +1400,7 @@ const make = Effect.gen(function* () {
     let splitReason: string | null = null;
     if (tier !== input.tier) {
       routingNotes.push(
-        `Codex is kept for coordinating and review, so this used the ${tier} tier instead of your model.`,
+        `Codex is kept for coordinating, review and small jobs, so this used the ${tier} tier instead of your model.`,
       );
     }
     if (input.modelSelection !== undefined) {
@@ -1411,6 +1418,11 @@ const make = Effect.gen(function* () {
       ];
     } else if (tier !== undefined || input.crossCheck === true) {
       const targetTier: Tier = tier ?? "mid";
+      const jobAccounts = workerAccounts(
+        routableProviders,
+        pipelines.tiers,
+        escalateTier(targetTier, input.escalate),
+      );
       const resolvePool = (
         providers: ReadonlyArray<ProviderSnapshot>,
         avoidFamilies?: ReadonlyArray<ModelFamily>,
@@ -1448,35 +1460,42 @@ const make = Effect.gen(function* () {
         }
       } else if (primaryInstanceId !== null) {
         const resolveAccount = (instanceId: string) =>
-          resolvePool(workers.filter((p) => p.instanceId === instanceId));
+          resolvePool(jobAccounts.filter((p) => p.instanceId === instanceId));
+        // Each account resolves alone: a shared pool keeps only the best tier's accounts, which
+        // drops one that has to climb because it has no model on this tier.
+        const optionsFor = (accounts: ReadonlyArray<ProviderSnapshot>) =>
+          accounts.flatMap((account) => {
+            const resolved = resolveAccount(account.instanceId);
+            return resolved.ok ? resolved.options.slice(0, 1) : [];
+          });
         pool = resolveAccount(primaryInstanceId);
         const primaryOption = pool.ok ? pool.options[0] : undefined;
-        const primaryPercent = primaryOption?.remainingPercent;
-        if (
-          pool.ok &&
-          primaryOption !== undefined &&
-          primaryPercent !== undefined &&
-          primaryPercent <= LOW_QUOTA_THRESHOLD
-        ) {
-          // Each account resolves alone: a shared pool keeps only the best tier's accounts, which
-          // drops one that has to climb, such as Antigravity for `small`.
+        if (pool.ok && primaryOption !== undefined) {
+          const isLow = (option: EligibleTierOption) =>
+            option.remainingPercent !== undefined && option.remainingPercent <= LOW_QUOTA_THRESHOLD;
+          // Codex takes turns on `small` jobs until it is low, which leaves it room for reviews.
+          const sharing = optionsFor(jobAccounts.filter((p) => !workers.includes(p))).filter(
+            (option) => !isLow(option),
+          );
           const options = splitAcrossAccounts({
             primaryOption,
-            accountOptions: rankedAccounts.flatMap((account) => {
-              const resolved = resolveAccount(account.instanceId);
-              return resolved.ok ? resolved.options.slice(0, 1) : [];
-            }),
+            accountOptions: [
+              ...(isLow(primaryOption) ? optionsFor(rankedAccounts) : [primaryOption]),
+              ...sharing,
+            ],
             tier: targetTier,
             escalate: input.escalate ?? 0,
             assignedInstanceIds,
           });
           if (options.some((option) => option.selection.instanceId !== primaryInstanceId)) {
             pool = { ...pool, options };
-            splitReason = `Primary provider ${primaryInstanceId} has ${Math.round(primaryPercent)}% left, so new workers are split across accounts`;
+            splitReason = isLow(primaryOption)
+              ? `Primary provider ${primaryInstanceId} has ${Math.round(primaryOption.remainingPercent!)}% left, so new workers are split across accounts`
+              : `Codex shares ${targetTier} jobs with ${primaryInstanceId}`;
           }
         }
         if (!pool.ok) {
-          pool = resolvePool(workers);
+          pool = resolvePool(jobAccounts);
           if (pool.ok) {
             routingNotes.push(
               `Primary provider ${primaryInstanceId} had no eligible ${targetTier} option; routed across full pool.`,
@@ -1484,12 +1503,12 @@ const make = Effect.gen(function* () {
           }
         }
       } else {
-        pool = resolvePool(workers);
+        pool = resolvePool(jobAccounts);
       }
       if (!pool.ok && callerIsReviewOnly && input.crossCheck !== true) {
         return yield* new PmError({
           code: "unavailable",
-          message: `No worker account has usage left. Codex is kept for coordinating and review; pass \`modelSelection\` to run this worker on it anyway.`,
+          message: `No worker account has usage left. Codex is kept for coordinating, review and small jobs; pass \`modelSelection\` to run this worker on it anyway.`,
         });
       }
       if (pool.ok) {

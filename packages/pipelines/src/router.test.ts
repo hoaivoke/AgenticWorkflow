@@ -77,12 +77,13 @@ describe("pickEffort", () => {
 });
 
 describe("resolveTier", () => {
-  it("runs light work on Sol or Sonnet, normal work on Helium or Opus, heavy work on Astra, Neon or Opus high", () => {
+  it("runs light work on Sol, Helium or Sonnet, normal work on Helium or Opus, heavy work on Astra, Neon or Opus high", () => {
     const pick = (tier: "small" | "mid" | "frontier", providers = all) => {
       const result = resolveTier({ tiers, tier, providers });
       return result.ok ? [result.selection.model, result.selection.options[0]?.value] : null;
     };
     expect(pick("small")).toEqual(["gpt-6.2-sol", "medium"]);
+    expect(pick("small", [antigravity])).toEqual(["gemini-helium", "high"]);
     expect(pick("small", [claude])).toEqual(["claude-sonnet-5-5", "medium"]);
     expect(pick("mid")).toEqual(["gemini-helium", "xhigh"]);
     expect(pick("mid", [claude])).toEqual(["claude-opus-5-5", "medium"]);
@@ -94,7 +95,7 @@ describe("resolveTier", () => {
   it("falls over to another vendor in the tier when an account is at its usage limit", () => {
     const limited = new Map([["codex", later]]);
     const result = resolveTier({ tiers, tier: "small", providers: all, limited });
-    expect(result.ok && result.selection.model).toBe("claude-sonnet-5-5");
+    expect(result.ok && result.selection.model).toBe("gemini-helium");
     expect(result.ok && result.notes.join(" ")).toContain("usage limit");
   });
 
@@ -244,9 +245,10 @@ describe("resolveTier", () => {
   });
 
   it("climbs a tier when its own tier has nothing, and says so", () => {
-    const result = resolveTier({ tiers, tier: "small", providers: [antigravity] });
-    expect(result.ok && result.selection.model).toBe("gemini-helium");
-    expect(result.ok && result.notes[0]).toContain("mid tier");
+    const neonOnly = { ...antigravity, models: antigravity.models.slice(1) };
+    const result = resolveTier({ tiers, tier: "small", providers: [neonOnly] });
+    expect(result.ok && result.selection.model).toBe("gemini-4-neon");
+    expect(result.ok && result.notes[0]).toContain("frontier tier");
   });
 
   it("explains when nothing can run", () => {

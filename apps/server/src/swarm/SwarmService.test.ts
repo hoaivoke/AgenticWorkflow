@@ -679,7 +679,7 @@ describe("Swarm mode MCP toolkit & service", () => {
   );
 
   it.effect(
-    "keeps Codex for review: worker jobs and failover skip it, crossCheck uses it first",
+    "keeps Codex for review and small jobs: other jobs and failover skip it, crossCheck uses it first",
     () => {
       const world = makeWorld();
       const coordId = coordinatorOn(world, "thread:coord-review-only", "codex");
@@ -697,9 +697,9 @@ describe("Swarm mode MCP toolkit & service", () => {
         const service = yield* SwarmService.SwarmService;
         const models = yield* callAs(world, coordId, "swarm", { action: "models" });
         expect(models.result).toContain("Primary: claudeAgent");
-        expect(models.result).toContain("codex (codex, reviews only)");
+        expect(models.result).toContain("codex (codex, reviews and small tier only)");
 
-        // A Codex primary stored before Codex became review-only is replaced.
+        // A Codex primary stored before Codex was kept for review is replaced.
         yield* callAs(world, coordId, "swarm", { action: "title", title: "Review only" });
         const store = yield* SwarmStore.SwarmStore;
         const { swarm } = (yield* store.findSwarmForThread(coordId))!;
@@ -735,9 +735,13 @@ describe("Swarm mode MCP toolkit & service", () => {
         const launches = world.launches.length;
         for (const params of [{ name: "late", tier: "mid" }, { name: "later" }]) {
           const refused = yield* add(params);
-          expect(refused.message).toContain("Codex is kept for coordinating and review");
+          expect(refused.message).toContain(
+            "Codex is kept for coordinating, review and small jobs",
+          );
         }
         expect(world.launches).toHaveLength(launches);
+        yield* add({ name: "scout", tier: "small" });
+        expect(world.launches.at(-1)?.modelSelection?.model).toBe("gpt-6.2-sol");
         yield* add({
           name: "pinned",
           modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
@@ -753,7 +757,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   );
 
-  const lowPrimaryCases: ReadonlyArray<{
+  const sharingCases: ReadonlyArray<{
     readonly name: string;
     readonly tier: "small" | "frontier";
     /** Most dollars left first, so the first account is the primary. */
@@ -780,13 +784,32 @@ describe("Swarm mode MCP toolkit & service", () => {
       expected: ["claudeAgent", "antigravity", "claudeAgent", "antigravity"],
     },
     {
-      name: "gives a `small` share to Antigravity, which only has stronger models",
+      name: "gives a `small` share to an account that only has stronger models",
       tier: "small",
       accounts: [
         [CLAUDE, 10],
-        [ANTIGRAVITY, 12],
+        [PROVIDERS[0]!, 12],
       ],
       expected: ["claudeAgent", "antigravity", "claudeAgent"],
+    },
+    {
+      name: "shares `small` jobs with Codex while the primary has plenty left",
+      tier: "small",
+      accounts: [
+        [CLAUDE, 80],
+        [ANTIGRAVITY, 85],
+        [CODEX, 16],
+      ],
+      expected: ["claudeAgent", "codex", "claudeAgent", "codex"],
+    },
+    {
+      name: "keeps the last 15% of Codex for reviews",
+      tier: "small",
+      accounts: [
+        [CLAUDE, 80],
+        [CODEX, 15],
+      ],
+      expected: ["claudeAgent", "claudeAgent"],
     },
     {
       name: "gives no share to an account that could only run a weaker tier",
@@ -805,7 +828,7 @@ describe("Swarm mode MCP toolkit & service", () => {
     },
   ];
 
-  it.effect.each(lowPrimaryCases)("low primary: $name", ({ tier, accounts, expected }) => {
+  it.effect.each(sharingCases)("account sharing: $name", ({ tier, accounts, expected }) => {
     const world = makeWorld();
     const coordId = coordinatorOn(world, "thread:coord-low-primary", accounts[0]![0].instanceId);
     const providers = accounts.map(([provider, remainingPercent], index) =>
