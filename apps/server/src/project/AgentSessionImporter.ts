@@ -266,23 +266,20 @@ const make = Effect.gen(function* () {
           // Pi resumes by session file path; its session UUID only names the thread.
           const nativeThreadId =
             thread.source === "pi" ? source.filePath : thread.providerSessionId;
-          const persistRuntime = runtimes.upsert(
-            {
-              threadId,
-              providerName: driver,
-              providerInstanceId: thread.providerInstanceId,
-              adapterKey: driver,
-              runtimeMode,
-              status: "stopped",
-              lastSeenAt: thread.updatedAt,
-              resumeCursor:
-                thread.source === "claudeAgent"
-                  ? { threadId, resume: thread.providerSessionId }
-                  : { threadId: nativeThreadId },
-              runtimePayload: { cwd: outcome.worktree?.path ?? project.workspaceRoot },
-            },
-            { onConflict: "ignore" },
-          );
+          const persistRuntime = runtimes.upsert({
+            threadId,
+            providerName: driver,
+            providerInstanceId: thread.providerInstanceId,
+            adapterKey: driver,
+            runtimeMode,
+            status: "stopped",
+            lastSeenAt: thread.updatedAt,
+            resumeCursor:
+              thread.source === "claudeAgent"
+                ? { threadId, resume: thread.providerSessionId }
+                : { threadId: nativeThreadId },
+            runtimePayload: { cwd: outcome.worktree?.path ?? project.workspaceRoot },
+          });
           const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
           if (Option.isSome(existing)) {
             if (existing.value.thread.projectId !== input.projectId) {
@@ -303,16 +300,24 @@ const make = Effect.gen(function* () {
             const current = yield* threadCommands.withLock(
               threadId,
               Effect.gen(function* () {
-                const { messages: stored, runs } = yield* orchestrator.getThreadRecords(threadId, [
-                  "messages",
-                  "runs",
-                ]);
+                const {
+                  thread: lockedThread,
+                  messages: stored,
+                  runs,
+                } = yield* orchestrator.getThreadRecords(threadId, ["messages", "runs"]);
+                if (lockedThread.deletedAt !== null || lockedThread.historyOrigin !== "v1_import") {
+                  return false;
+                }
                 const changed = thread.messages.flatMap((message, index) =>
                   stored[index]?.role === message.role && stored[index]?.text === message.text
                     ? []
                     : messageEvents({ threadId, index, message }),
                 );
-                if (changed.length === 0 && stored.length === thread.messages.length) return true;
+                if (changed.length === 0 && stored.length === thread.messages.length) {
+                  yield* persistRuntime;
+                  yield* runtimes.recordImportedTranscript({ threadId, source });
+                  return true;
+                }
                 if (runs.length > 0) {
                   // Turns run here shift positions against a capped transcript window, so match
                   // by content: only a transcript message the thread lacks counts as skipped.
@@ -335,7 +340,7 @@ const make = Effect.gen(function* () {
                     ? [
                         historyTruncatedEvent({
                           threadId,
-                          at: existing.value.thread.createdAt,
+                          at: lockedThread.createdAt,
                           omittedMessageCount: thread.omittedMessageCount,
                         }),
                       ]
@@ -351,12 +356,12 @@ const make = Effect.gen(function* () {
                     })),
                   ),
                 });
+                yield* persistRuntime;
+                yield* runtimes.recordImportedTranscript({ threadId, source });
                 return true;
               }),
             );
             if (current !== true) return current;
-            yield* persistRuntime;
-            yield* runtimes.recordImportedTranscript({ threadId, source });
             importedThreadIds.add(threadId);
             return null;
           }
@@ -531,6 +536,7 @@ const make = Effect.gen(function* () {
     const pendingThread = Effect.map(
       orchestrator.getThreadRecords(input.threadId, ["providerThreads", "runs"]),
       (records) =>
+        records.thread.deletedAt === null &&
         isNativeHistoryPending({
           historyOrigin: records.thread.historyOrigin,
           hasRun: records.runs.length > 0,

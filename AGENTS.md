@@ -22,7 +22,8 @@ Open-source GUI for coding agents: a Node WebSocket server (`t3`) wrapping provi
 Before calling feature/frontend work done, walk this list and state which applied:
 
 - **Entry points:** chat view, Settings, command palette, keybindings.
-- **Clients:** web, desktop (Electron shell/IPC), `apps/mobile`, `apps/mobile-nitro`; shared logic in `packages/client-runtime`.
+- **Clients:** web, desktop (Electron shell/IPC), `apps/mobile`, `apps/mobile-nitro`; ship user-visible changes on all of them.
+- **Shared logic:** non-rendering logic goes in `packages/client-runtime`, never a new copy in an app; fix every existing copy.
 - **Providers:** explicit decision per adapter (including "not supported here").
 - **Agents:** user-triggered capabilities belong in service methods reachable by MCP tools and scheduled tasks, not inline handlers.
 - **Contracts:** wire changes in `packages/contracts`.
@@ -59,7 +60,7 @@ Most code changes need no internal doc change (agents read code).
 
 - `apps/server` (WebSocket, `Orchestrator` → `EventSink` → `EffectWorker`, providers, checkpointing), `apps/{web,desktop,mobile,mobile-nitro,marketing}`, `packages/contracts` (wire schemas), `packages/shared` (subpath utils, no barrel), `packages/client-runtime` (shared client state).
 - `.repos/` is vendored read-only reference; never edit or import (`vpr sync:repos`, or `git show origin/main:.repos/<path>` if sparse).
-- **Before changing code in an area, read its doc** ([docs/README.md](docs/README.md#internals-in-reading-order); enforced in review): `00_glossary`/`01_architecture`, `02_effect-services` (+ `.repos/effect/LLMS.md`), `03_providers`, `04_environment-auth` (+ [SECURITY.md](SECURITY.md)), `05_remote`, `06_t3-connect`, `07_server-updates`, `08_product-analytics`, `09_connection-runtime`, `10_web-ui`, `11_mobile-layout`/`12_mobile-navigation`/`13_mobile-development`, `14_i18n`, `15_testing`, `16_performance-regressions`, `17_scripts`.
+- **Before changing code in an area, read its doc** ([docs/README.md](docs/README.md#internals-in-reading-order); enforced in review): `00_glossary`/`01_architecture`, `02_effect-services` (+ `.repos/effect/LLMS.md`), `03_providers`, `04_environment-auth` (+ [SECURITY.md](SECURITY.md)), `05_remote`, `06_t3-connect`, `07_server-updates`, `08_product-analytics`, `09_connection-runtime`, `10_web-ui`, `11_mobile-layout`/`12_mobile-navigation`/`13_mobile-development`, `14_i18n`, `15_testing`, `16_performance-regressions`, `17_scripts`, `18_client-parity`.
 
 ## Taste
 

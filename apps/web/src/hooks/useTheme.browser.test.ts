@@ -56,6 +56,22 @@ describe("system appearance before the first subscriber", () => {
       unsubscribe();
     },
   );
+
+  it("tells a listener that read the appearance before subscribing about the change", async () => {
+    using system = await loadThemeModuleWithSystemDark(true);
+    const { mq, theme } = system;
+    expect(theme.getRenderedAppearance()).toBe("dark");
+
+    mq.flip(false);
+    const seen = theme.getRenderedAppearance();
+    const listener = vi.fn();
+    const unsubscribe = theme.subscribeRenderedAppearance(listener);
+
+    expect(seen).toBe("dark");
+    expect(theme.getRenderedAppearance()).toBe("light");
+    expect(listener).toHaveBeenCalled();
+    unsubscribe();
+  });
 });
 
 describe("clean-profile default theme", () => {

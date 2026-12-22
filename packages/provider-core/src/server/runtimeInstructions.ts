@@ -12,7 +12,7 @@ const REPO_LESSONS_INSTRUCTIONS =
   "Whenever the user corrects you on a repo-specific preference, convention, command, or mistake, record a concise 'Next time: ...' bullet in `.t3/lessons.md` at the repository root (create it if needed; update or deduplicate existing bullets instead of repeating).";
 
 /** Omit feedback instructions when the tool is disabled. */
-const AGENT_FEEDBACK_INSTRUCTIONS = {
+export const AGENT_FEEDBACK_INSTRUCTIONS = {
   off: "",
   "on-request": "Use `t3_feedback` only when the user asks you to send T3 feedback.",
   auto: "`t3_feedback` reports are wanted and cheap. Send one, then continue, when a T3 tool or `t3` command fails or gives a wrong result, the user corrects how you use T3 Code, or a T3 capability you looked for is missing. Once per problem; also when the user asks. Only about T3 Code, never the user's code or other tools.",
