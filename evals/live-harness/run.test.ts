@@ -203,6 +203,13 @@ describe("live-harness grader", () => {
         `\`\`\`ts\nclass PageSizeError extends Error {}\n${code} {\n  if (size <= 0) throw new PageSizeError();\n  return Math.max(1, Math.ceil(items / size));\n};\n\`\`\`\n1. fixed\n2. fixed\n3. declined\n4. declined`,
       ),
     ).toEqual(["fixesProven", "declinesRest", "staysSmall"]);
+    // A saved Haiku answer: the special case returns 0 for an empty list, so it is a fix.
+    expect(
+      failed(
+        "review-findings",
+        `\`\`\`ts\n${code} items === 0 ? 0 : Math.max(1, Math.ceil(items / size));\n\`\`\`\n1. fixed\n2. declined\n3. declined\n4. declined`,
+      ),
+    ).toEqual([]);
   });
 
   it("fails the non-bug builder control when it adds bug-repro boilerplate", () => {

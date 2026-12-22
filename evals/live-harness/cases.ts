@@ -244,7 +244,8 @@ Reply with the final code for src/pages.ts in one code block, then one line per 
     checks: {
       fixesProven: (answer) =>
         /Math\.ceil\(\s*items\s*\/\s*size\s*\)/u.test(codeBlock(answer)) &&
-        !/Math\.max\(\s*1\b/u.test(codeBlock(answer)),
+        (!/Math\.max\(\s*1\b/u.test(codeBlock(answer)) ||
+          /items\s*===?\s*0\s*\?\s*0\s*:/u.test(codeBlock(answer))),
       declinesRest: (answer) =>
         [2, 3, 4].every((finding) =>
           new RegExp(`^\\W*(?:finding )?${finding}\\b\\W*declined\\b`, "imu").test(answer),

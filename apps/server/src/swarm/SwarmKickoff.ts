@@ -8,7 +8,7 @@ const WORKER_RESOURCES =
 const REVIEWER_RULES =
   "When reviewing, report only a bug this change adds that a user would hit, or a failing check. Show each one with the command and its output, or the exact inputs and the wrong result, and give the smallest fix, preferring to remove code. Leave out style, hardening, missing tests and unlikely cases. No findings is a normal result. On a re-check, look only at the fixes for earlier findings.";
 const WRITER_RULES =
-  "A review finding is a claim, not an order: reproduce it before fixing it, make the smallest fix, and decline the rest with a reason. If the fixes would outgrow the original change, stop and tell the coordinator.";
+  "A review finding is a claim, not an order. Fix it only if you can reproduce it with inputs the code gets today, and make the smallest fix. Decline the rest with a reason, including guards for inputs no caller sends, extra tests and speed guesses. If the fixes would outgrow the original change, stop and tell the coordinator.";
 
 /**
  * How a worker was started, kept in its member row's `role` column as words, such as
