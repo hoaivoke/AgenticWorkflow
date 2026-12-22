@@ -181,6 +181,26 @@ describe("parseCodexJsonl", () => {
     });
   });
 
+  it("counts a code-mode exec as refused only after the CLI's own startup warning", () => {
+    const text = "Code Mode is unavailable. Code mode will fail closed.";
+    const warning = { type: "item.completed", item: { id: "w", type: "error", message: text } };
+    const started = { type: "turn.started" };
+    const exec = { type: "item.completed", item: { id: "e", type: "tool_call", tool: "exec" } };
+    const other = { type: "item.completed", item: { id: "o", type: "tool_call", tool: "write" } };
+    const parse = (...events: ReadonlyArray<unknown>) =>
+      parseCodexJsonl(ndjson(...events, message("ok"), CODEX_DONE));
+    expect(parse(warning, started, exec)).toMatchObject({ toolAttempts: 1, toolRuns: [] });
+    for (const events of [
+      [started, message(text), exec],
+      [message(text), started, exec],
+      [started, warning, exec],
+      [warning, exec],
+      [warning, started, other],
+    ]) {
+      expect(() => assertNoToolRuns(parse(...events), "codex")).toThrow(UnsafeRunError);
+    }
+  });
+
   describe("patch tool", () => {
     const changes = [{ path: "/work/canary.txt", kind: "add" }];
     const patch = (status: string) => ({ id: "item_1", type: "file_change", changes, status });

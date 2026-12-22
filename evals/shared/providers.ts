@@ -166,6 +166,7 @@ const CODEX_DISABLED = [
   "goals",
   "tool_suggest",
   "in_app_browser",
+  "code_mode_host",
 ];
 
 export const codexArgs = (model: string, effort: string) => [
@@ -198,6 +199,25 @@ const INERT_CODEX_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_temp
  */
 const isDeniedPatch = (item: Record<string, unknown>, completed: boolean) =>
   completed && item.type === "file_change" && item.status === "failed";
+
+/**
+ * With `code_mode_host` off, Codex still offers its code-mode `exec` tool but refuses every call.
+ * Only the CLI's own startup warning proves that: the model could write the same words later.
+ */
+const codeModeFailsClosed = (events: ReadonlyArray<Record<string, unknown>>) =>
+  events
+    .slice(
+      0,
+      Math.max(
+        0,
+        events.findIndex((event) => event.type === "turn.started"),
+      ),
+    )
+    .map((event) => record(event.item))
+    .some(
+      (item) =>
+        item.type === "error" && String(item.message).includes("Code mode will fail closed"),
+    );
 
 /**
  * Reads `codex exec --json`. `input_tokens` already includes `cached_input_tokens`, and
@@ -233,6 +253,7 @@ export function parseCodexJsonl(stdout: string): ParsedCall {
       completed: completedEvent || (previous?.completed ?? false),
     });
   }
+  const execRefused = codeModeFailsClosed(events);
   const usage = record(completed.usage);
   return {
     answer,
@@ -248,6 +269,7 @@ export function parseCodexJsonl(stdout: string): ParsedCall {
         ({ item }) => !(item.type === "mcp_tool_call" && INERT_CODEX_TOOLS.has(String(item.tool))),
       )
       .filter(({ item, completed }) => !isDeniedPatch(item, completed))
+      .filter(({ item }) => !(execRefused && item.type === "tool_call" && item.tool === "exec"))
       .map(({ item }) => String(item.type === "mcp_tool_call" ? item.tool : item.type)),
   };
 }
