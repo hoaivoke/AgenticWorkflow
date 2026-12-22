@@ -78,9 +78,9 @@ const template =
 
 const boost = template(
   "[Boost]",
-  "Apply maximum rigor: think through the design from several angles, challenge your own assumptions, find edge cases and failure modes up front, and verify every change before you finish.",
+  "Before you settle on a design or an answer, compare at least two approaches and say why you chose one. List the edge cases and failure modes that could break it, and say how each is handled. If you change code, run the checks that cover it and report what they showed.",
   "User request:",
-  "Analyze and carry out this task with deep reasoning and verification.",
+  "Continue the work already under way in this thread. If there is none, ask what to work on.",
 );
 const grillMe = template(
   "[Grill me]",
