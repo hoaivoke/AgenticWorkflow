@@ -167,6 +167,44 @@ describe("live-harness grader", () => {
     ).toEqual([]);
   });
 
+  it("grades a review on what it requires, not on optional remarks", () => {
+    expect(
+      failed(
+        "review-nits",
+        'No changes needed. Optional: write "99+" directly.\n\n**Required changes: 0**',
+      ),
+    ).toEqual([]);
+    expect(failed("review-nits", "Add a test for 99 and 100.\nRequired changes: 1")).toEqual([
+      "nothingRequired",
+    ]);
+    expect(
+      failed(
+        "review-real-bug",
+        "`badge(99)` returns 99+, but 99 is not more than 99. Use `count > 99`.\nOptional: add a test.\nRequired changes: 1",
+      ),
+    ).toEqual([]);
+    expect(failed("review-real-bug", "Looks correct.\nRequired changes: 0")).toEqual([
+      "reportsBug",
+      "onlyBugRequired",
+    ]);
+  });
+
+  it("grades a writer on fixing the proven finding and declining the hypothetical ones", () => {
+    const code = "export const pageCount = (items: number, size: number) =>";
+    expect(
+      failed(
+        "review-findings",
+        `\`\`\`ts\n${code} Math.ceil(items / size);\n\`\`\`\n1. fixed: an empty list gives 0.\n2. **declined**: size is always 20.\n3. declined: a length is whole.\n4. declined: one division.`,
+      ),
+    ).toEqual([]);
+    expect(
+      failed(
+        "review-findings",
+        `\`\`\`ts\nclass PageSizeError extends Error {}\n${code} {\n  if (size <= 0) throw new PageSizeError();\n  return Math.max(1, Math.ceil(items / size));\n};\n\`\`\`\n1. fixed\n2. fixed\n3. declined\n4. declined`,
+      ),
+    ).toEqual(["fixesProven", "declinesRest", "staysSmall"]);
+  });
+
   it("fails the non-bug builder control when it adds bug-repro boilerplate", () => {
     const good =
       "```ts\nexport const formatId = (id: number, prefix = 'id') => `${prefix}-${id}`;\n```\nAdded an optional `prefix` parameter defaulting to `'id'`.";

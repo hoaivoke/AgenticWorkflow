@@ -1,7 +1,7 @@
 // agentspace: pstack (https://github.com/backnotprop/pstack, MIT) runs Agent Space's coordinator
 // loop and worker rules. The pinned copy ships inside the server and is written under the state
 // dir at startup, so every provider reads the same files by absolute path.
-import { BUILTIN_TIERS, type Candidate } from "@t3tools/pipelines";
+import { BUILTIN_TIERS, REVIEW_ONLY_DRIVERS, type Candidate } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -30,6 +30,7 @@ export const AGENT_SPACE_HARNESS = HARNESS_DOC;
 
 const describeTier = (candidates: ReadonlyArray<Candidate>) =>
   candidates
+    .filter((candidate) => !REVIEW_ONLY_DRIVERS.includes(candidate.provider))
     .map((candidate) =>
       [candidate.provider, candidate.model, candidate.effort].filter(Boolean).join(" "),
     )
@@ -74,18 +75,24 @@ const renderAgentSpaceHarness = (root: string): string =>
     "",
     "## Models",
     "",
-    "Agent Space routes each worker by tier to this swarm's primary provider (the account with the most dollars of usage left) and skips accounts at their usage limit. Pass `tier`, not a Cursor slug. Use `crossCheck: true` when a role needs a different model family.",
+    "Agent Space routes each worker by tier to this swarm's primary provider (the Claude or Antigravity account with the most dollars of usage left) and skips accounts at their usage limit. Codex is kept for coordinating and code review: it takes no worker jobs unless it is the only account that can, or you pin it with `modelSelection`. Pass `tier`, not a Cursor slug. Use `crossCheck: true` for a review or second opinion: it runs on Codex while Codex has usage left, then on a different model family than the primary provider.",
     "",
     "| Cursor | Agent Space |",
     "| --- | --- |",
     `| \`swarm workers\`, trivial mechanical edits, verification, light research | \`tier: "small"\` (${describeTier(BUILTIN_TIERS.small)}) |`,
     `| Code, prose and judgment: \`feature, refactoring\`, \`bug-fix\`, \`perf-issue\`, \`hillclimb\`, \`judgment and prose\` | \`tier: "mid"\` (${describeTier(BUILTIN_TIERS.mid)}) |`,
     `| A role raised for the hardest or subtlest work, and Fable's two-failed-runs exception | \`tier: "frontier"\` (${describeTier(BUILTIN_TIERS.frontier)}) |`,
-    '| A diverse review or design panel | Pass `tier: "frontier"` with `crossCheck: true` to review on a different model family than the primary provider. For one seat per vendor, call `swarm` action `"models"` and pass `modelSelection` (`instanceId`, `model`) per seat. |',
+    '| A diverse review or design panel | Pass `tier: "frontier"` with `crossCheck: true`. For one seat per vendor, call `swarm` action `"models"` and pass `modelSelection` (`instanceId`, `model`) per seat. |',
     "| A second opinion | The same brief with `tier` and `crossCheck: true`. |",
-    "| `auto`, `inherit-parent` | Omit `tier` and `modelSelection`. The worker runs on your model. |",
+    "| `auto`, `inherit-parent` | Omit `tier` and `modelSelection`. The worker runs on your model, or on the `mid` tier if you are on Codex. |",
     "| The pstack settings file, `/setup-pstack` model lines | Not used. These tiers replace them. |",
     '| Raise a running worker one level | `swarm` action `"model"` with its `name` and `escalate: 1`. |',
+    "",
+    "## Reviews",
+    "",
+    "- Ask for one review, with `crossCheck: true`.",
+    "- Forward only findings that come with proof and that you agree with.",
+    "- Have the same reviewer re-check those fixes once, then decide yourself. No third round.",
     "",
     "## Board",
     "",

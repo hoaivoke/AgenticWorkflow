@@ -85,6 +85,10 @@ Codex gets an error instead of a Codex worker.
 - Reviews, second opinions, and judges use `crossCheck: true` (or pin one model per seat with
   `modelSelection` for a multi-vendor panel).
 
+A worker started with `crossCheck: true` is told to report only proven bugs that the change adds, and
+workers that edit are told to reproduce a finding before fixing it. When the coordinator sends work back
+to a worker that has already reported done twice, Agent Space reminds it to ship or cut scope.
+
 `delegate_task` subagents use the same tiers when no target is given: research runs on `small`,
 design on `frontier`, and everything else on `mid`. A review prefers another model family, and only a review is routed to Codex.
 

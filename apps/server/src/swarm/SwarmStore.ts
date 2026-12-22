@@ -239,6 +239,8 @@ export class SwarmStore extends Context.Service<
       readonly limit?: number | undefined;
       readonly newest?: boolean | undefined;
     }) => Effect.Effect<ReadonlyArray<SwarmPostRow>, PmError>;
+    /** How many times a member has reported `[done]` to the coordinator. */
+    readonly countDoneReports: (swarmId: string, sender: string) => Effect.Effect<number, PmError>;
     /** Remove a member whose worker thread never started. */
     readonly deleteMember: (swarmId: string, name: string) => Effect.Effect<void, PmError>;
     readonly getWorkerProgress: (
@@ -567,6 +569,15 @@ const make = Effect.gen(function* () {
     );
   };
 
+  const countDoneReports = (swarmId: string, sender: string) =>
+    wrapSql(
+      sql`
+        SELECT COUNT(*) AS count FROM pm_swarm_posts
+        WHERE swarm_id = ${swarmId} AND sender = ${sender}
+          AND (text LIKE '[done]%' OR text LIKE '%@coordinator [done]%')
+      `.pipe(Effect.map((rows) => Number((rows[0] as Row).count))),
+    );
+
   const deleteMember = (swarmId: string, name: string) =>
     wrapSql(
       sql`DELETE FROM pm_swarm_members WHERE swarm_id = ${swarmId} AND name = ${name}`.pipe(
@@ -646,6 +657,7 @@ const make = Effect.gen(function* () {
     archiveChannel,
     appendPost,
     listPosts,
+    countDoneReports,
     deleteMember,
     getWorkerProgress,
     listWorkerProgress,

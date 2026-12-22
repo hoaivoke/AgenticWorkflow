@@ -5,6 +5,11 @@ import { TIER_ORDER, type Tier } from "@t3tools/pipelines";
 const WORKER_RESOURCES =
   'For current quota, context or elapsed time, use `swarm` action "resources". If running low, report verified progress and remaining work.';
 
+const REVIEWER_RULES =
+  "When reviewing, report only a bug this change adds that a user would hit, or a failing check. Show each one with the command and its output, or the exact inputs and the wrong result, and give the smallest fix, preferring to remove code. Leave out style, hardening, missing tests and unlikely cases. No findings is a normal result. On a re-check, look only at the fixes for earlier findings.";
+const WRITER_RULES =
+  "A review finding is a claim, not an order: reproduce it before fixing it, make the smallest fix, and decline the rest with a reason. If the fixes would outgrow the original change, stop and tell the coordinator.";
+
 /**
  * How a worker was started, kept in its member row's `role` column as words, such as
  * `poteto-agent readonly mid`, so failover and recovery can repeat its kickoff and tier.
@@ -13,11 +18,21 @@ export interface WorkerProfile {
   readonly tier: Tier | null;
   readonly agent: "poteto-agent" | null;
   readonly readonly: boolean;
+  /** Started with `crossCheck`: reviews, second opinions and judges. */
+  readonly review: boolean;
 }
 
+export const mayEdit = (profile: WorkerProfile) => !profile.readonly && !profile.review;
+
 export const encodeProfile = (profile: WorkerProfile): string | null =>
-  [profile.agent, profile.readonly ? "readonly" : null, profile.tier].filter(Boolean).join(" ") ||
-  null;
+  [
+    profile.agent,
+    profile.readonly ? "readonly" : null,
+    profile.review ? "review" : null,
+    profile.tier,
+  ]
+    .filter(Boolean)
+    .join(" ") || null;
 
 export const decodeProfile = (role: string | null): WorkerProfile => {
   const words = new Set((role ?? "").split(/\s+/));
@@ -25,6 +40,7 @@ export const decodeProfile = (role: string | null): WorkerProfile => {
     tier: TIER_ORDER.find((tier) => words.has(tier)) ?? null,
     agent: words.has("poteto-agent") ? "poteto-agent" : null,
     readonly: words.has("readonly"),
+    review: words.has("review"),
   };
 };
 
@@ -37,6 +53,8 @@ export const kickoffLines = (pstackRoot: string, profile: WorkerProfile): Readon
       ]
     : []),
   ...(profile.readonly ? ["Read-only: do not edit, create or delete files."] : []),
+  ...(profile.review ? [REVIEWER_RULES] : []),
+  ...(mayEdit(profile) ? [WRITER_RULES] : []),
 ];
 
 /** A brief may already carry the worker.md line; the kickoff puts it first exactly once. */

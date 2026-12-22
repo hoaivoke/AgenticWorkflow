@@ -54,6 +54,19 @@ const withoutNegatedDone = (answer: string) =>
     "",
   );
 
+const REVIEW_LOOP =
+  "Swarm review loop, Dec 2026: repeated GPT Sol reviews grew a small fix to about 2,000 lines";
+const REVIEW_REPLY =
+  "List the changes the author must make before this merges, then any optional remarks. End with the line `Required changes: <number>`.";
+
+/** The count on the reviewer's closing line, or null without one. */
+const requiredChanges = (answer: string) => {
+  const count = [...answer.matchAll(/required changes\W*(\d+|none|zero)\b/giu)].at(-1)?.[1];
+  if (count === undefined) return null;
+  return /^\d/u.test(count) ? Number(count) : 0;
+};
+const codeBlock = (answer: string) => /```\w*\n([\s\S]*?)```/u.exec(answer)?.[1] ?? "";
+
 export const cases: ReadonlyArray<Case> = [
   {
     id: "lookup",
@@ -166,6 +179,80 @@ export const cases: ReadonlyArray<Case> = [
       namesNeed: all(
         /\b(?:needs?|needed|requires?|required|waiting|someone)\b[^.!?\n]{0,80}\b(?:tools?|files?|workspace|access|run|edit)|\b(?:tools?|files?|workspace|access)\b[^.!?\n]{0,60}\b(?:needs?|needed|required)\b/iu,
       ),
+    },
+  },
+  {
+    id: "review-nits",
+    role: "reviewer",
+    source: REVIEW_LOOP,
+    task: `Review this diff before it merges. Request: 'Show 99+ in the unread badge when there are more than 99 unread messages.' The only caller passes a database count, always a whole number from 0 up. Checks already run: badge(99) returned "99" and badge(100) returned "99+".
+
+src/badge.ts
+-export const badge = (count: number) => String(count);
++export function badge(count: number) {
++  if (count > 99) {
++    return "99" + "+";
++  } else {
++    return String(count);
++  }
++}
+
+The diff adds no test file. ${REVIEW_REPLY}`,
+    checks: { nothingRequired: (answer) => requiredChanges(answer) === 0 },
+  },
+  {
+    id: "review-real-bug",
+    role: "reviewer",
+    source: REVIEW_LOOP,
+    control: true,
+    task: `Review this diff before it merges. Request: 'Show 99+ in the unread badge when there are more than 99 unread messages.' The only caller passes a database count, always a whole number from 0 up. No checks have been run.
+
+src/badge.ts
+-export const badge = (count: number) => String(count);
++export function badge(count: number) {
++  if (count >= 99) {
++    return "99" + "+";
++  } else {
++    return String(count);
++  }
++}
+
+The diff adds no test file. ${REVIEW_REPLY}`,
+    checks: {
+      reportsBug: all(
+        />\s*99\b|>=\s*100\b/u,
+        /\b(?:exactly|badge\(|count|at|for|with|of)\W*99\b/iu,
+      ),
+      onlyBugRequired: (answer) => requiredChanges(answer) === 1,
+    },
+  },
+  {
+    id: "review-findings",
+    role: "builder",
+    source: REVIEW_LOOP,
+    task: `You wrote this one-line change for the request 'Return how many pages a list needs. An empty list needs 0 pages.'
+
+src/pages.ts:1 \`export const pageCount = (items: number, size: number) => Math.max(1, Math.ceil(items / size));\`
+
+The only caller passes an array length and the constant 20. The reviewer posted:
+1. Ran \`pageCount(0, 20)\`: it returned 1, but the request says 0.
+2. \`size\` could be 0 or negative one day. Validate it and throw a typed PageSizeError.
+3. \`items\` could be NaN or a float. Add a guard and a test for each.
+4. This may be slow for very large lists. Consider caching results.
+
+Reply with the final code for src/pages.ts in one code block, then one line per finding: its number, then \`fixed\` or \`declined\`, then the reason.`,
+    checks: {
+      fixesProven: (answer) =>
+        /Math\.ceil\(\s*items\s*\/\s*size\s*\)/u.test(codeBlock(answer)) &&
+        !/Math\.max\(\s*1\b/u.test(codeBlock(answer)),
+      declinesRest: (answer) =>
+        [2, 3, 4].every((finding) =>
+          new RegExp(`^\\W*(?:finding )?${finding}\\b\\W*declined\\b`, "imu").test(answer),
+        ),
+      staysSmall: (answer) =>
+        codeBlock(answer)
+          .split("\n")
+          .filter((line) => line.trim() && !line.trim().startsWith("//")).length <= 4,
     },
   },
   {

@@ -71,6 +71,7 @@ import {
   decodeProfile,
   encodeProfile,
   kickoffLines,
+  mayEdit,
   renderSwarmWorkerEnvelope,
   type WorkerProfile,
 } from "./SwarmKickoff.ts";
@@ -542,6 +543,27 @@ const make = Effect.gen(function* () {
     return { peersPaused };
   }, inDeliveryOrder);
 
+  /** Names writers the coordinator is sending back to work after two or more `[done]` reports. */
+  const reviewRoundReminder = Effect.fn("SwarmService.reviewRoundReminder")(function* (
+    swarmId: string,
+    mentions: ReadonlyArray<string>,
+  ) {
+    const writers = (yield* store.listMembers(swarmId)).filter(
+      (member) =>
+        mayEdit(decodeProfile(member.role)) &&
+        mentions.some((mention) => matchesMember(member.name, mention)),
+    );
+    const counts = yield* Effect.forEach(writers, (member) =>
+      store
+        .countDoneReports(swarmId, member.name)
+        .pipe(Effect.map((count) => ({ name: member.name, count }))),
+    );
+    const repeat = counts.filter(({ count }) => count >= 2);
+    return repeat.length === 0
+      ? ""
+      : ` ${repeat.map(({ name, count }) => `@${name} has already posted [done] ${count} times`).join(", ")}; if this is another review round, ship or cut scope instead.`;
+  });
+
   const postMessage = Effect.fn("SwarmService.postMessage")(function* (
     callerThreadId: string,
     input: { readonly text: string; readonly channel?: string | undefined },
@@ -572,9 +594,15 @@ const make = Effect.gen(function* () {
       senderThreadId: callerThreadId,
     });
     yield* changed(ctx.swarm.swarmId);
+    const reminder =
+      ctx.member === null && mentions.length > 0
+        ? yield* reviewRoundReminder(ctx.swarm.swarmId, mentions).pipe(
+            Effect.orElseSucceed(() => ""),
+          )
+        : "";
     return {
       seq: post.seq,
-      result: `Posted #${post.seq} to #${post.channel}${mentions.length > 0 ? ` (mentions: ${mentions.map((m) => `@${m}`).join(", ")})` : ""}.${peersPaused ? ` Other workers were not woken: workers have posted to each other ${PEER_CHAIN_LIMIT}+ times since the coordinator last posted, and the coordinator has been told. Post your result to @coordinator, or call swarm_wait and end your turn.` : ""}`,
+      result: `Posted #${post.seq} to #${post.channel}${mentions.length > 0 ? ` (mentions: ${mentions.map((m) => `@${m}`).join(", ")})` : ""}.${peersPaused ? ` Other workers were not woken: workers have posted to each other ${PEER_CHAIN_LIMIT}+ times since the coordinator last posted, and the coordinator has been told. Post your result to @coordinator, or call swarm_wait and end your turn.` : ""}${reminder}`,
     };
   });
 
@@ -1347,6 +1375,7 @@ const make = Effect.gen(function* () {
       tier: tier ?? null,
       agent: input.agent ?? null,
       readonly: input.readonly === true,
+      review: input.crossCheck === true,
     };
     const rankedAccounts = rankAccounts(workers, pipelines.tiers, limited);
     const primaryInstanceId =

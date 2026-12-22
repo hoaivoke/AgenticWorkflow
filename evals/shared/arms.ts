@@ -147,8 +147,13 @@ export async function loadArm(input: {
           coordinatorThreadId: "coordinator",
           primaryChannel: "main",
           profile: READ_ONLY_ROLES.has(roleName)
-            ? { agent: null, tier: "small", readonly: true }
-            : { agent: "poteto-agent", tier: "mid", readonly: false },
+            ? {
+                agent: null,
+                tier: "small",
+                readonly: true,
+                review: roleName === "reviewer",
+              }
+            : { agent: "poteto-agent", tier: "mid", readonly: false, review: false },
           brief,
         }),
     };

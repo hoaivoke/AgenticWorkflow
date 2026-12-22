@@ -485,6 +485,56 @@ describe("swarm coordinator tools", () => {
     },
   );
 
+  it.effect(
+    "limits the review loop: reviewer rules survive failover, repeat rounds are flagged",
+    () => {
+      const world = makeWorld();
+      const coordId = setupCoord(world, "thread:review-loop");
+      return Effect.gen(function* () {
+        const add = (name: string, extra: Record<string, unknown>) =>
+          callAs(world, coordId, "swarm", {
+            action: "add",
+            name,
+            tier: "frontier",
+            brief: "Do it",
+            ...extra,
+          });
+        const kickoff = () => world.launches.at(-1)?.initialMessage?.text ?? "";
+        yield* add("writer", {});
+        expect(kickoff()).toContain("A review finding is a claim, not an order");
+        expect(kickoff()).not.toContain("When reviewing");
+        yield* add("reviewer", { crossCheck: true });
+        expect(kickoff()).toContain("No findings is a normal result");
+        expect(kickoff()).not.toContain("not an order");
+        const [writer, reviewer] = [
+          yield* memberThread(coordId, "writer"),
+          yield* memberThread(coordId, "reviewer"),
+        ];
+        yield* callAs(world, coordId, "swarm", { action: "recover", name: "reviewer" });
+        expect(messagesTo(world, reviewer).at(-1)?.text).toContain(
+          "No findings is a normal result",
+        );
+
+        for (const id of [writer, reviewer]) {
+          world.shells.set(id, { ...world.shells.get(id)!, activeRunId: RunId.make(`run:${id}`) });
+        }
+        const report = (threadId: string) =>
+          callAs(world, threadId, "post_message", { text: "@coordinator [done] Finished." });
+        const sendBack = (name: string) =>
+          callAs(world, coordId, "post_message", { text: `@${name} One more thing.` });
+        yield* report(writer);
+        expect((yield* sendBack("writer")).result).not.toContain("review round");
+        yield* report(writer);
+        yield* report(reviewer);
+        yield* report(reviewer);
+        expect((yield* sendBack("reviewer")).result).not.toContain("review round");
+        const sent = messagesTo(world, writer).length;
+        expect((yield* sendBack("writer")).result).toContain("@writer has already posted [done] 2");
+        expect(messagesTo(world, writer).length).toBe(sent + 1);
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
+
   it.effect("a [blocked] report wakes a parked coordinator with or without a mention", () => {
     const world = makeWorld();
     const coordId = setupCoord(world, "thread:blocked-wake");
