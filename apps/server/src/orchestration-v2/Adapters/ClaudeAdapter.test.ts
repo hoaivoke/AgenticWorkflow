@@ -1093,7 +1093,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     };
     assert.equal(systemPrompt.type, "preset");
     assert.equal(systemPrompt.preset, "claude_code");
-    assert.include(systemPrompt.append ?? "", "Use `delegate_task`");
+    // agentspace: the fork words subagent routing as "For subagents use `delegate_task` with `role`".
+    assert.include(systemPrompt.append ?? "", "use `delegate_task` with `role`");
     assert.include(systemPrompt.append ?? "", "call `t3_background_wait`");
     assert.notInclude(systemPrompt.append ?? "", "## T3 Code devices");
 
