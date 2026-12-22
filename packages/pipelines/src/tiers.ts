@@ -13,14 +13,14 @@ export const BUILTIN_TIERS: TierMap = {
   ],
   // Normal work.
   mid: [
-    { provider: "antigravity", model: "helium", effort: "high" },
+    { provider: "antigravity", model: "helium", effort: "xhigh" },
     { provider: "claude", model: "opus", effort: "medium" },
   ],
   // Heavy-duty work.
   frontier: [
     { provider: "codex", model: "astra", effort: "medium" },
-    { provider: "antigravity", model: "neon", effort: "medium" },
-    { provider: "claude", model: "opus", effort: "xhigh" },
+    { provider: "antigravity", model: "neon", effort: "high" },
+    { provider: "claude", model: "opus", effort: "high" },
   ],
 };
 

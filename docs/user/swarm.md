@@ -68,11 +68,11 @@ primary provider. Without `tier` or `modelSelection`, the worker runs on the coo
 the `mid` tier when the coordinator is on Codex. If no worker account has usage left, a coordinator on
 Codex gets an error instead of a Codex worker.
 
-| Tier       | Used for                                     | Models tried                                                  |
-| ---------- | -------------------------------------------- | ------------------------------------------------------------- |
-| `small`    | Light research, small tasks and verification | GPT Sol (medium), Claude Sonnet (medium)                      |
-| `mid`      | Normal code, prose and judgment              | Gemini Helium (high), Claude Opus (medium)                    |
-| `frontier` | Heavy-duty work                              | GPT Astra (medium), Gemini Neon (medium), Claude Opus (xhigh) |
+| Tier       | Used for                                     | Models tried                                               |
+| ---------- | -------------------------------------------- | ---------------------------------------------------------- |
+| `small`    | Light research, small tasks and verification | GPT Sol (medium), Claude Sonnet (medium)                   |
+| `mid`      | Normal code, prose and judgment              | Gemini Helium (xhigh), Claude Opus (medium)                |
+| `frontier` | Heavy-duty work                              | GPT Astra (medium), Gemini Neon (high), Claude Opus (high) |
 
 - The GPT models in the table run only for reviews, unless Codex is your only worker account.
 - Each name matches the newest installed version, so `astra` follows OpenAI's releases.

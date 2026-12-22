@@ -77,18 +77,18 @@ describe("pickEffort", () => {
 });
 
 describe("resolveTier", () => {
-  it("runs light work on Sol or Sonnet, normal work on Helium or Opus, heavy work on Astra, Neon or Opus xhigh", () => {
+  it("runs light work on Sol or Sonnet, normal work on Helium or Opus, heavy work on Astra, Neon or Opus high", () => {
     const pick = (tier: "small" | "mid" | "frontier", providers = all) => {
       const result = resolveTier({ tiers, tier, providers });
       return result.ok ? [result.selection.model, result.selection.options[0]?.value] : null;
     };
     expect(pick("small")).toEqual(["gpt-6.2-sol", "medium"]);
     expect(pick("small", [claude])).toEqual(["claude-sonnet-5-5", "medium"]);
-    expect(pick("mid")).toEqual(["gemini-helium", "high"]);
+    expect(pick("mid")).toEqual(["gemini-helium", "xhigh"]);
     expect(pick("mid", [claude])).toEqual(["claude-opus-5-5", "medium"]);
     expect(pick("frontier")).toEqual(["gpt-6.3-astra", "medium"]);
-    expect(pick("frontier", [antigravity])).toEqual(["gemini-4-neon", "medium"]);
-    expect(pick("frontier", [claude])).toEqual(["claude-opus-5-5", "xhigh"]);
+    expect(pick("frontier", [antigravity])).toEqual(["gemini-4-neon", "high"]);
+    expect(pick("frontier", [claude])).toEqual(["claude-opus-5-5", "high"]);
   });
 
   it("falls over to another vendor in the tier when an account is at its usage limit", () => {
