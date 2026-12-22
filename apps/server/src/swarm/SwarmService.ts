@@ -39,6 +39,7 @@ import {
   type Tier,
 } from "@t3tools/pipelines";
 
+import { coordinatorSink } from "../agentspace/AgentSpacePrompt.ts";
 import { pstack } from "../agentspace/Pstack.ts";
 
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
@@ -1749,11 +1750,24 @@ const make = Effect.gen(function* () {
 
   const listSidebarSummaries = Effect.fn("SwarmService.listSidebarSummaries")(function* () {
     const groups = yield* store.listAllSwarmWorkers().pipe(Effect.orElseSucceed(() => []));
-    return groups.map((group) => ({
+    const idle = yield* store.listIdleCoordinators().pipe(Effect.orElseSucceed(() => []));
+    return [
+      ...groups,
+      ...idle.map((coordinatorThreadId) => ({ coordinatorThreadId, workerThreadIds: [] })),
+    ].map((group) => ({
       coordinatorThreadId: ThreadId.make(group.coordinatorThreadId),
       workerThreadIds: group.workerThreadIds.map((id) => ThreadId.make(id)),
     }));
   });
+
+  const recordCoordinator = Effect.fn("SwarmService.recordCoordinator")(function* (
+    threadId: string,
+  ) {
+    yield* store.recordCoordinator(threadId, yield* nowIso);
+    // No swarm has this id, so only the summaries and boards without an active swarm read again.
+    yield* changed(threadId);
+  });
+  coordinatorSink.set((threadId) => recordCoordinator(threadId).pipe(Effect.ignore({ log: true })));
 
   /** The newest `limit` posts before `beforeSeq`, and whether older ones exist. */
   const newestPosts = (swarmId: string, limit: number, beforeSeq?: number) =>
@@ -1917,7 +1931,8 @@ const make = Effect.gen(function* () {
             Stream.debounce("100 millis"),
             Stream.mapEffect(() => read),
           ),
-        );
+          // Every board post publishes a change, and most leave this list as it was.
+        ).pipe(Stream.changesWith((a, b) => NodeUtil.isDeepStrictEqual(a, b)));
       }),
     );
 

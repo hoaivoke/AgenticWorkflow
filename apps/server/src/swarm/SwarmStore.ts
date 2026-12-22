@@ -149,6 +149,9 @@ const wrapSql = <A, R>(effect: Effect.Effect<A, SqlError.SqlError, R>) =>
     ),
   );
 
+/** Every client gets this list whole, so it keeps only the newest. */
+const IDLE_COORDINATOR_LIMIT = 100;
+
 export class SwarmStore extends Context.Service<
   SwarmStore,
   {
@@ -161,6 +164,10 @@ export class SwarmStore extends Context.Service<
       }>,
       PmError
     >;
+    /** Marks a thread as a coordinator, before it has a swarm or workers. */
+    readonly recordCoordinator: (threadId: string, at: string) => Effect.Effect<void, PmError>;
+    /** The newest recorded coordinators with no live worker, leaving out threads in a swarm. */
+    readonly listIdleCoordinators: () => Effect.Effect<ReadonlyArray<string>, PmError>;
     readonly findSwarmByCoordinator: (threadId: string) => Effect.Effect<SwarmRow | null, PmError>;
     readonly getMemberByThread: (threadId: string) => Effect.Effect<SwarmMemberRow | null, PmError>;
     readonly findSwarmForThread: (threadId: string) => Effect.Effect<
@@ -288,7 +295,7 @@ const make = Effect.gen(function* () {
         FROM pm_swarms s
         JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
         WHERE m.state != 'killed'
-        ORDER BY s.updated_at DESC, m.created_at ASC
+        ORDER BY s.created_at DESC, m.created_at ASC
       `.pipe(
         Effect.map((rows) => {
           const byCoordinator = new Map<string, Array<string>>();
@@ -306,6 +313,31 @@ const make = Effect.gen(function* () {
           }));
         }),
       ),
+    );
+
+  const recordCoordinator = (threadId: string, at: string) =>
+    wrapSql(
+      sql`
+        INSERT INTO pm_coordinators (thread_id, created_at) VALUES (${threadId}, ${at})
+        ON CONFLICT(thread_id) DO NOTHING
+      `.pipe(Effect.asVoid),
+    );
+
+  const listIdleCoordinators = () =>
+    wrapSql(
+      sql<{ readonly thread_id: string }>`
+        SELECT c.thread_id
+        FROM pm_coordinators c
+        WHERE NOT EXISTS (SELECT 1 FROM pm_swarm_members m WHERE m.thread_id = c.thread_id)
+          AND NOT EXISTS (
+            SELECT 1
+            FROM pm_swarms s
+            JOIN pm_swarm_members m ON m.swarm_id = s.swarm_id
+            WHERE s.coordinator_thread_id = c.thread_id AND m.state != 'killed'
+          )
+        ORDER BY c.created_at DESC, c.thread_id
+        LIMIT ${IDLE_COORDINATOR_LIMIT}
+      `.pipe(Effect.map((rows) => rows.map((row) => row.thread_id))),
     );
 
   const findSwarmByCoordinator = (threadId: string) =>
@@ -640,6 +672,8 @@ const make = Effect.gen(function* () {
     getSwarm,
     listActiveSwarms,
     listAllSwarmWorkers,
+    recordCoordinator,
+    listIdleCoordinators,
     findSwarmByCoordinator,
     getMemberByThread,
     findSwarmForThread,

@@ -17,6 +17,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import { coordinatorSink } from "../agentspace/AgentSpacePrompt.ts";
 import { pstack } from "../agentspace/Pstack.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
@@ -624,7 +625,7 @@ describe("Swarm mode MCP toolkit & service", () => {
   });
 
   it.effect(
-    "subscribeSidebarSummaries attaches before the first read so worker additions before the update stream runs are not lost",
+    "subscribeSidebarSummaries lists coordinators before they have workers, loses no worker added during the first read, and skips posts that change nothing",
     () => {
       const world = makeWorld();
       const coordId = ThreadId.make("coord-sub-race");
@@ -638,11 +639,14 @@ describe("Swarm mode MCP toolkit & service", () => {
       );
       return Effect.gen(function* () {
         const swarm = yield* SwarmService.SwarmService;
+        yield* coordinatorSink.record(coordId);
         const firstReadHeld = yield* gate;
-        const events =
-          yield* Queue.unbounded<
-            ReadonlyArray<{ readonly workerThreadIds: ReadonlyArray<ThreadId> }>
-          >();
+        const events = yield* Queue.unbounded<
+          ReadonlyArray<{
+            readonly coordinatorThreadId: ThreadId;
+            readonly workerThreadIds: ReadonlyArray<ThreadId>;
+          }>
+        >();
         let seen = 0;
         const collector = yield* swarm.subscribeSidebarSummaries().pipe(
           Stream.runForEach((summaries) =>
@@ -657,7 +661,7 @@ describe("Swarm mode MCP toolkit & service", () => {
         );
 
         const first = yield* Queue.take(events);
-        expect(first).toEqual([]);
+        expect(first).toEqual([{ coordinatorThreadId: coordId, workerThreadIds: [] }]);
         yield* firstReadHeld.reached;
 
         // Publish while the consumer is still on the initial snapshot (before the update stream pulls).
@@ -673,6 +677,17 @@ describe("Swarm mode MCP toolkit & service", () => {
         const second = yield* Queue.take(events);
         expect(second).toHaveLength(1);
         expect(second[0]?.workerThreadIds).toHaveLength(1);
+
+        // The post sends nothing, so the next value is the one with the new coordinator.
+        yield* swarm.postFromUser(coordId, "carry on");
+        yield* TestClock.adjust("100 millis");
+        const idleId = ThreadId.make("coord-idle");
+        yield* coordinatorSink.record(idleId);
+        yield* TestClock.adjust("100 millis");
+        expect(yield* Queue.take(events)).toEqual([
+          ...second,
+          { coordinatorThreadId: idleId, workerThreadIds: [] },
+        ]);
         yield* Fiber.interrupt(collector);
       }).pipe(Effect.scoped, Effect.provide(harness(world)));
     },
