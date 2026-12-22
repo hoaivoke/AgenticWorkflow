@@ -9,6 +9,7 @@
       }
     ]
   ],
+  "22e18a62399d020f": "Coordenador",
   "19148258c68b5c9c": [["active"], "/", ["total"], " ativos"],
   "66c20b263c2283d8": [["active"], " ativos"],
   "5524194367491fd5": "Agentes individuais",
@@ -30,7 +31,6 @@
   "8ed8eb41366962b4": "Precisa de entrada",
   "9bdd244649fd4016": "Concluído",
   "aa70e4da87f79ef6": "Falhou",
-  "6e72b92e66f4b7a5": "Coordenador",
   "3d41cc1139ee6de7": "Concluídos",
   "3a38d8a4f875951a": "Agentes",
   "de50015b1ed2d093": "Nenhum agente ativo",

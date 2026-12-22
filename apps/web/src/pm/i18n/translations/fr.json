@@ -9,6 +9,7 @@
       }
     ]
   ],
+  "22e18a62399d020f": "Coordinateur",
   "19148258c68b5c9c": [["active"], "/", ["total"], " actifs"],
   "66c20b263c2283d8": [["active"], " actifs"],
   "5524194367491fd5": "Agents seuls",
@@ -30,7 +31,6 @@
   "8ed8eb41366962b4": "Action requise",
   "9bdd244649fd4016": "Terminé",
   "aa70e4da87f79ef6": "Échec",
-  "6e72b92e66f4b7a5": "Coordinateur",
   "3d41cc1139ee6de7": "Terminés",
   "3a38d8a4f875951a": "Agents",
   "de50015b1ed2d093": "Aucun agent actif",

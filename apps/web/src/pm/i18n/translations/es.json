@@ -9,6 +9,7 @@
       }
     ]
   ],
+  "22e18a62399d020f": "Coordinador",
   "19148258c68b5c9c": [["active"], "/", ["total"], " activos"],
   "66c20b263c2283d8": [["active"], " activos"],
   "5524194367491fd5": "Agentes individuales",
@@ -30,7 +31,6 @@
   "8ed8eb41366962b4": "Necesita entrada",
   "9bdd244649fd4016": "Listo",
   "aa70e4da87f79ef6": "Error",
-  "6e72b92e66f4b7a5": "Coordinador",
   "3d41cc1139ee6de7": "Finalizados",
   "3a38d8a4f875951a": "Agentes",
   "de50015b1ed2d093": "No hay agentes activos",
