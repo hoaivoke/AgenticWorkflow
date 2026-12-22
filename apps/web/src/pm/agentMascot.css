@@ -47,6 +47,10 @@
     --px: 4px;
   }
 
+  @container (min-width: 54rem) {
+    --px: 5px;
+  }
+
   @variant dark {
     --mascot-sleep: #94a3b8;
     --mascot-alert: #fbbf24;
@@ -150,6 +154,10 @@
 [data-pm-sprite="plant"] {
   width: calc(9 * var(--px));
   height: calc(14 * var(--px));
+}
+
+[data-pm-office-aisle] {
+  width: calc(14 * var(--px));
 }
 
 [data-pm-seat-anchor="worker"] {

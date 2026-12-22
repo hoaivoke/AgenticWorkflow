@@ -271,12 +271,20 @@ function roomHasAnyOccupants(room: OfficeRoomState): boolean {
 }
 
 function transitionToLeaving(occupant: RoomOccupant, doneCard?: AgentCard): RoomOccupant {
+  const nextCard = doneCard ?? { ...occupant.card, mood: "done" };
+  if (occupant.presence === "entering") {
+    // Finish walking to the desk first; completeAgentEnter transitions it into finishing.
+    return {
+      ...occupant,
+      card: nextCard,
+    };
+  }
   if (occupant.presence === "leaving") {
     return doneCard ? { ...occupant, card: doneCard } : occupant;
   }
   return {
     ...occupant,
-    card: doneCard ?? { ...occupant.card, mood: "done" },
+    card: nextCard,
     presence: "leaving",
     leavingStage: "finishing",
     staggerIndex: 0,
@@ -328,14 +336,18 @@ function resolveMissingOccupant(
   if (shell && shell.archivedAt === null && shell.deletedAt === null) {
     if (deriveAgentMood(shell) === "failed") {
       // Failed runs drop out of active groups, so keep them seated with red screen and error text.
+      const failedCard: AgentCard = {
+        ...occupant.card,
+        mood: "failed",
+        doing: resolveDoing(shell, "failed", resolve, false),
+        activityTick: shell.itemCount,
+        updatedAt: shell.updatedAt,
+      };
+      if (!reducedMotion && occupant.presence === "entering") {
+        return { ...occupant, card: failedCard };
+      }
       return {
-        card: {
-          ...occupant.card,
-          mood: "failed",
-          doing: resolveDoing(shell, "failed", resolve, false),
-          activityTick: shell.itemCount,
-          updatedAt: shell.updatedAt,
-        },
+        card: failedCard,
         role: occupant.role,
         seatIndex: occupant.seatIndex,
         presence: "seated",
@@ -374,13 +386,9 @@ export function reconcileOfficeRooms(
   for (const group of groups) {
     if (group.kind === "swarm") {
       const roomId = group.coordinator.threadKey;
-      if (group.coordinator.mood !== "done") {
-        nextActiveRoomByAgent.set(group.coordinator.threadKey, roomId);
-      }
+      nextActiveRoomByAgent.set(group.coordinator.threadKey, roomId);
       for (const worker of group.workers) {
-        if (worker.mood !== "done") {
-          nextActiveRoomByAgent.set(worker.threadKey, roomId);
-        }
+        nextActiveRoomByAgent.set(worker.threadKey, roomId);
       }
     } else if (group.agent.mood !== "done") {
       nextActiveRoomByAgent.set(group.agent.threadKey, SOLO_ROOM_ID);
@@ -640,6 +648,22 @@ export function reconcileOfficeRooms(
   };
 }
 
+function settleEnteredOccupant(occupant: RoomOccupant): RoomOccupant {
+  if (occupant.card.mood === "done") {
+    return {
+      ...occupant,
+      presence: "leaving",
+      leavingStage: "finishing",
+      staggerIndex: 0,
+    };
+  }
+  return {
+    ...occupant,
+    presence: "seated",
+    staggerIndex: 0,
+  };
+}
+
 export function completeAgentEnter(
   state: OfficeRoomsState,
   roomId: string,
@@ -651,12 +675,12 @@ export function completeAgentEnter(
     let coordinator = room.coordinator;
     if (coordinator?.card.threadKey === threadKey && coordinator.presence === "entering") {
       changed = true;
-      coordinator = { ...coordinator, presence: "seated", staggerIndex: 0 };
+      coordinator = settleEnteredOccupant(coordinator);
     }
     const seats = room.seats.map((seat) => {
       if (seat?.card.threadKey === threadKey && seat.presence === "entering") {
         changed = true;
-        return { ...seat, presence: "seated" as const, staggerIndex: 0 };
+        return settleEnteredOccupant(seat);
       }
       return seat;
     });

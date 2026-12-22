@@ -164,35 +164,51 @@ export function startOfficeBotWalk(input: {
     x: seatRect.left - roomRect.left,
     y: seatRect.top - roomRect.top,
   };
+  // Walk along the floor in front of the desks (above the caption plates), then step up into the chair.
+  const rowCorridorY = seatPoint.y + Math.round(botHeight * 0.42);
 
   let waypoints: ReadonlyArray<RoomPoint>;
   let fade: "in" | "out" | "none";
   if (direction === "enter") {
     if (startOverride !== null) {
-      // Mid-exit turn-back: walk from current position via aisle (if on another row) straight to seat.
-      waypoints =
-        Math.abs(startOverride.y - seatPoint.y) < 4
-          ? [startOverride, seatPoint]
-          : [
-              startOverride,
-              { x: aisleX, y: startOverride.y },
-              { x: aisleX, y: seatPoint.y },
-              seatPoint,
-            ];
+      // Mid-exit turn-back: return via the row floor corridor and step up into the chair.
+      if (Math.abs(startOverride.x - seatPoint.x) < 4) {
+        waypoints = [startOverride, seatPoint];
+      } else if (Math.abs(startOverride.y - rowCorridorY) < 4) {
+        waypoints = [startOverride, { x: seatPoint.x, y: rowCorridorY }, seatPoint];
+      } else {
+        waypoints = [
+          startOverride,
+          { x: aisleX, y: startOverride.y },
+          { x: aisleX, y: rowCorridorY },
+          { x: seatPoint.x, y: rowCorridorY },
+          seatPoint,
+        ];
+      }
       fade = "none";
     } else {
       waypoints = [
         doorPoint,
         { x: aisleX, y: doorPoint.y },
-        { x: aisleX, y: seatPoint.y },
+        { x: aisleX, y: rowCorridorY },
+        { x: seatPoint.x, y: rowCorridorY },
         seatPoint,
       ];
       fade = "in";
     }
+  } else if (startOverride !== null) {
+    waypoints = [
+      startOverride,
+      { x: aisleX, y: startOverride.y },
+      { x: aisleX, y: doorPoint.y },
+      doorPoint,
+    ];
+    fade = "out";
   } else {
     waypoints = [
-      startOverride ?? seatPoint,
-      { x: aisleX, y: (startOverride ?? seatPoint).y },
+      seatPoint,
+      { x: seatPoint.x, y: rowCorridorY },
+      { x: aisleX, y: rowCorridorY },
       { x: aisleX, y: doorPoint.y },
       doorPoint,
     ];

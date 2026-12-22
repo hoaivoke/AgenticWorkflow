@@ -11,6 +11,7 @@ interface BotSpriteProps {
   readonly mood: AgentMood;
   readonly pose: "seated" | "walking";
   readonly facing?: "left" | "right";
+  readonly hideAlertGlyph?: boolean;
   readonly className?: string;
 }
 
@@ -20,6 +21,7 @@ export const BotSprite = memo(function BotSprite({
   mood,
   pose,
   facing = "right",
+  hideAlertGlyph = false,
   className,
 }: BotSpriteProps) {
   const gradientId = useId();
@@ -196,7 +198,7 @@ export const BotSprite = memo(function BotSprite({
             <rect x="14" y="-2" width="1" height="1" fill="var(--mascot-sleep)" />
             <rect x="13" y="-1" width="3" height="1" fill="var(--mascot-sleep)" />
           </>
-        ) : !walking && mood === "needsInput" ? (
+        ) : !walking && mood === "needsInput" && !hideAlertGlyph ? (
           <>
             <rect x="14" y="-4" width="1" height="3" fill="var(--mascot-alert)" />
             <rect x="14" y="0" width="1" height="1" fill="var(--mascot-alert)" />

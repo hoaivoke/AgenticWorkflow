@@ -1119,4 +1119,68 @@ describe("office room seats and presence transitions", () => {
     expect(state.rooms[0]!.seats.every((seat) => seat === null)).toBe(true);
     expect(state.rooms[0]!.finished).toEqual([]);
   });
+
+  it("finishes a mid-entrance walk before starting the green check, and drops the solo room when late swarm index claims its agents", () => {
+    // 1. Late swarm index arrives after threads first loaded as solo agents -> no solo room remains.
+    const coord = makeShell({ id: "coord-late", title: "Late index swarm", status: "running" });
+    const worker = makeShell({ id: "worker-late", title: "Swarm: @late", status: "running" });
+    const pmIndex = makeSwarmIndex(coord, [worker]);
+
+    let state = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      toAgentGroups([coord, worker], PROJECTS, EMPTY_PM_INDEX),
+      { reducedMotion: false, soloTitle: "Solo agents", shells: [coord, worker] },
+    );
+    expect(state.rooms.map((room) => room.roomId)).toEqual([SOLO_ROOM_ID]);
+
+    const coordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coord.id });
+    state = reconcileOfficeRooms(state, toAgentGroups([coord, worker], PROJECTS, pmIndex), {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+      shells: [coord, worker],
+    });
+    expect(state.rooms.map((room) => room.roomId)).toEqual([coordKey]);
+    expect(state.rooms[0]!.coordinator?.presence).toBe("seated");
+    expect(state.rooms[0]!.seats[0]?.presence).toBe("seated");
+
+    // 2. A fast worker finishes while still walking in -> stays entering until arrival, then enters leaving/finishing.
+    const fastWorker = makeShell({
+      id: "w-fast",
+      title: "Swarm: @fast",
+      status: "running",
+      startedAfterOpen: true,
+    });
+    const pmWithFast = makeSwarmIndex(coord, [worker, fastWorker]);
+    state = reconcileOfficeRooms(
+      state,
+      toAgentGroups([coord, worker, fastWorker], PROJECTS, pmWithFast),
+      { reducedMotion: false, soloTitle: "Solo agents", shells: [coord, worker, fastWorker] },
+    );
+    expect(state.rooms[0]!.seats[1]).toMatchObject({ presence: "entering", seatIndex: 1 });
+
+    const fastDone = makeShell({
+      id: "w-fast",
+      title: "Swarm: @fast",
+      status: "completed",
+      startedAfterOpen: true,
+    });
+    state = reconcileOfficeRooms(
+      state,
+      toAgentGroups([coord, worker, fastDone], PROJECTS, pmWithFast),
+      { reducedMotion: false, soloTitle: "Solo agents", shells: [coord, worker, fastDone] },
+    );
+    // Must not teleport straight to finishing while still walking in.
+    expect(state.rooms[0]!.seats[1]).toMatchObject({
+      presence: "entering",
+      card: { mood: "done" },
+    });
+
+    const fastKey = scopedThreadKey({ environmentId: ENV_ID, threadId: fastWorker.id });
+    state = completeAgentEnter(state, coordKey, fastKey);
+    expect(state.rooms[0]!.seats[1]).toMatchObject({
+      presence: "leaving",
+      leavingStage: "finishing",
+      card: { mood: "done" },
+    });
+  });
 });

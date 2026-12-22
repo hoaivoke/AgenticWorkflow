@@ -355,7 +355,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
       data-agent-mood={card.mood}
       data-agent-presence={presence}
       className={cn(
-        "group flex w-full min-w-0 flex-col items-center gap-1 rounded-lg p-1.5 text-left transition-colors outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+        "group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg p-1.5 text-left transition-colors outline-none hover:bg-background/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         burstClass,
       )}
     >
@@ -376,7 +376,12 @@ const OccupiedDesk = memo(function OccupiedDesk({
           data-pm-seat-anchor={isCoordinator ? "coordinator" : "worker"}
           className={cn("pointer-events-none absolute", isWalking && "invisible")}
         >
-          <BotSprite skin={card.skin} mood={isFinishing ? "done" : card.mood} pose="seated" />
+          <BotSprite
+            skin={card.skin}
+            mood={isFinishing ? "done" : card.mood}
+            pose="seated"
+            hideAlertGlyph={showBubble}
+          />
         </span>
       </div>
 
@@ -425,7 +430,7 @@ const EmptyDeskSlot = memo(function EmptyDeskSlot() {
     <div
       aria-hidden="true"
       data-empty-desk=""
-      className="flex w-full min-w-0 flex-col items-center gap-1 p-1.5 opacity-80"
+      className="flex w-full min-w-0 flex-col items-center gap-1.5 p-1.5 opacity-80"
     >
       <div className="h-14 w-full" />
       <DeskSprite screenState="off" />
@@ -627,7 +632,7 @@ const OfficeRoom = memo(function OfficeRoom({
   return (
     <section
       aria-label={room.title}
-      className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-xs"
+      className="@container flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/80 bg-card/50 shadow-xs"
     >
       {/* Room header bar */}
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-card/80 px-3 py-2 sm:px-4">
@@ -660,20 +665,20 @@ const OfficeRoom = memo(function OfficeRoom({
       <div
         ref={roomRef}
         data-pm-office-room=""
-        className="@container relative flex min-w-0 flex-col overflow-hidden"
+        className="relative flex min-w-0 flex-col overflow-hidden"
       >
         <OfficeBackWall doorOpen={doorOpen} doorRef={doorRef} />
 
         {/* Plank floor with left aisle lane + coordinator zone + wrapping desk grid */}
         <div data-pm-office-floor="" className="relative flex min-w-0 px-1.5 pt-2 pb-3 sm:px-3">
           {/* Dedicated left aisle from the far-left door down past every row */}
-          <div ref={aisleRef} aria-hidden="true" className="w-8 shrink-0 @[34rem]:w-11" />
+          <div ref={aisleRef} aria-hidden="true" data-pm-office-aisle="" className="shrink-0" />
 
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            {/* Separate coordinator executive table on its rug near the back wall */}
+            {/* Separate coordinator executive table centered on wide rooms near the back wall */}
             {room.coordinator !== null ? (
-              <div className="flex min-w-0 justify-start border-b border-border/25 pb-2.5">
-                <div className="w-full max-w-72">
+              <div className="flex min-w-0 justify-start border-b border-border/25 pb-2.5 @[34rem]:justify-center">
+                <div className="w-full max-w-80">
                   <OccupiedDesk
                     occupant={room.coordinator}
                     subscribeLive={liveKeys.has(room.coordinator.card.threadKey)}
