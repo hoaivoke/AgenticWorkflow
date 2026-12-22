@@ -112,6 +112,13 @@ function resolveAppVariant(value: string | undefined): AppVariant {
 }
 
 const variant = VARIANT_CONFIG[APP_VARIANT];
+// t3code-pm: the fork's Android build (.github/workflows/fork-android-release.yml) installs beside
+// T3 Code under its own id and name, with a version code that rises every build.
+const androidPackage = repoEnv.T3CODE_ANDROID_PACKAGE?.trim() || variant.androidPackage;
+const appName = repoEnv.T3CODE_MOBILE_APP_NAME?.trim() || variant.appName;
+const androidVersionCode = repoEnv.T3CODE_ANDROID_VERSION_CODE?.trim()
+  ? Number(repoEnv.T3CODE_ANDROID_VERSION_CODE)
+  : undefined;
 // Copied thread links open the app. app.t3.codes/.well-known lists every variant's identifiers.
 const HOSTED_APP_HOST = "app.t3.codes";
 const iosBundleIdentifier = isIosPersonalTeamBuild
@@ -237,7 +244,7 @@ const microphonePermission =
   "Allow T3 Code to use your microphone for voice input and video recording.";
 
 const config: ExpoConfig = {
-  name: variant.appName,
+  name: appName,
   slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
@@ -303,7 +310,8 @@ const config: ExpoConfig = {
   },
   android: {
     icon: variant.assets.appIcon,
-    package: variant.androidPackage,
+    package: androidPackage,
+    ...(androidVersionCode !== undefined ? { versionCode: androidVersionCode } : {}),
     ...(repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE
       ? { googleServicesFile: repoEnv.T3CODE_ANDROID_GOOGLE_SERVICES_FILE }
       : {}),

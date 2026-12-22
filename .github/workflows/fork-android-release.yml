@@ -1,0 +1,150 @@
+name: Fork Android release
+
+# pipelines: builds the fork's Android app (apps/mobile) on every push to pm and publishes the APK
+# as a GitHub prerelease, to install outside the Play Store. It needs no Expo or Play account: the
+# native project comes from `expo prebuild` and Gradle builds it here. The app installs beside
+# T3 Code as com.t3codepm.mobile, with no relay or Clerk sign-in, so it pairs with Agent Space
+# directly (same network or tailnet), and over-the-air updates are off so T3's never replace it.
+#
+# Signing: with the ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and
+# ANDROID_KEY_PASSWORD secrets set, the APK is signed with that key. Without them it keeps the
+# Expo template's shared debug key. Android only installs an update signed by the same key as
+# the installed app, so moving to a new key once means uninstalling the app first.
+
+on:
+  push:
+    branches: [pm]
+  workflow_dispatch:
+
+concurrency:
+  group: fork-android-release
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    name: Build and publish (Android APK)
+    if: github.repository_owner == 'hoaivoke'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      APP_VARIANT: production
+      T3CODE_ANDROID_PACKAGE: com.t3codepm.mobile
+      T3CODE_MOBILE_APP_NAME: Agent Space
+      T3CODE_MOBILE_UPDATES_ENABLED: "0"
+      MOBILE_VERSION_POLICY: appVersion
+      EXPO_NO_GIT_STATUS: "1"
+      EXPO_NO_TELEMETRY: "1"
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      # The NDK build of every native module needs more room than the runner leaves free.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Setup dependencies
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/mobile... --filter=@t3tools/scripts...
+
+      - name: Expose pnpm
+        run: |
+          pnpm_version="$(node --print "require('./package.json').packageManager.split('@').pop()")"
+          vp_pnpm_bin="$HOME/.vite-plus/package_manager/pnpm/$pnpm_version/pnpm/bin"
+          echo "$vp_pnpm_bin" >> "$GITHUB_PATH"
+          "$vp_pnpm_bin/pnpm" --version
+
+      - name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Generate native project
+        working-directory: apps/mobile
+        run: |
+          set -euo pipefail
+          version="1.${{ github.run_number }}.0"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "T3CODE_MOBILE_VERSION=$version" >> "$GITHUB_ENV"
+          echo "T3CODE_ANDROID_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+          T3CODE_MOBILE_VERSION="$version" T3CODE_ANDROID_VERSION_CODE="${{ github.run_number }}" \
+            pnpm exec expo prebuild --clean --platform android --no-install
+
+      - name: Build APK
+        working-directory: apps/mobile/android
+        run: |
+          set -euo pipefail
+          ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a \
+            -x lintVitalAnalyzeRelease -x lintVitalRelease --no-daemon
+          apk=app/build/outputs/apk/release/app-release.apk
+          test -f "$apk"
+          cp "$apk" "$RUNNER_TEMP/agent-space-$VERSION.apk"
+          echo "APK=$RUNNER_TEMP/agent-space-$VERSION.apk" >> "$GITHUB_ENV"
+
+      - name: Sign with the fork's key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$KEYSTORE_BASE64" ]]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set, so this APK keeps the shared debug key."
+            exit 0
+          fi
+          keystore="$RUNNER_TEMP/release.keystore"
+          (umask 077; printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$keystore")
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$apksigner" sign --ks "$keystore" --ks-pass env:KEYSTORE_PASSWORD \
+            --ks-key-alias "$KEY_ALIAS" --key-pass env:KEY_PASSWORD "$APK"
+          rm "$keystore"
+
+      - name: Check APK
+        run: |
+          set -euo pipefail
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          "$tools/apksigner" verify --print-certs "$APK"
+          badging="$("$tools/aapt2" dump badging "$APK")"
+          echo "$badging" | head -n 3
+          grep -q "package: name='$T3CODE_ANDROID_PACKAGE'" <<<"$badging"
+          grep -q "versionCode='${{ github.run_number }}'" <<<"$badging"
+          grep -q "application-label:'$T3CODE_MOBILE_APP_NAME'" <<<"$badging"
+          unzip -l "$APK" | grep -q "assets/index.android.bundle"
+          ls -lh "$APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-space-android
+          path: ${{ env.APK }}
+          retention-days: 14
+
+      # A prerelease that is never "latest", so the desktop updater (pm-v* releases) never sees it.
+      - name: Publish release
+        if: github.ref == 'refs/heads/pm'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release create "android-v$VERSION" "$APK" \
+            --target "$GITHUB_SHA" \
+            --prerelease --latest=false \
+            --title "Agent Space for Android $VERSION" \
+            --notes "Built from $GITHUB_SHA. Open this page on your Android phone, download the .apk and open it to install. Android asks once to allow installs from your browser or Files app."

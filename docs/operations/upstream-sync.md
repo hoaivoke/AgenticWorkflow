@@ -10,7 +10,7 @@ Agent Space (`hoaivoke/AgenticWorkflow`) tracks upstream T3 Code (`pingdotgg/t3c
 2. runs `vp run check:changed upstream/main`, `node scripts/pm-i18n.ts check`, and the fork regression test suite;
 3. comments on the open "Upstream sync" issue (or opens one) and writes a Job Summary with recent upstream commits, check results, or conflicting files.
 
-It never changes `pm` on a schedule. To test-drive a big update before promoting, run the workflow with **build_preview** ticked to get a downloadable Apple Silicon `.dmg` artifact from `sync/upstream` without publishing a release. To take the update, run the workflow with **promote** ticked: it saves the old tip as `backup/pm-pre-sync-<timestamp>-<run_id>` and updates `pm`. Because workflow pushes with `GITHUB_TOKEN` do not trigger other workflows, run **Actions → Fork Mac release → Run workflow** on `pm` (or `gh workflow run fork-mac-release.yml --ref pm`) afterward to publish a Mac release.
+It never changes `pm` on a schedule. To test-drive a big update before promoting, run the workflow with **build_preview** ticked to get a downloadable Apple Silicon `.dmg` artifact from `sync/upstream` without publishing a release. To take the update, run the workflow with **promote** ticked: it saves the old tip as `backup/pm-pre-sync-<timestamp>-<run_id>` and updates `pm`. Because workflow pushes with `GITHUB_TOKEN` do not trigger other workflows, run **Actions → Fork Mac release → Run workflow** on `pm` (or `gh workflow run fork-mac-release.yml --ref pm`) afterward to publish a Mac release (and **Fork Android release** the same way for the Android APK).
 
 ## By hand
 
