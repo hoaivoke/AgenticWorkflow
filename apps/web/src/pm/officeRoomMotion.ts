@@ -14,11 +14,11 @@ export interface WalkHandle {
 }
 
 export const FINISH_HOLD_MS = 1_500;
-const ENTER_STAGGER_MS = 350;
 const WALK_SPEED_PX_PER_SEC = 140;
 const MIN_WALK_DURATION_MS = 1_200;
 const MAX_WALK_DURATION_MS = 4_500;
 const LEG_CYCLE_MS = 360;
+const DESK_SHIFT_DURATION_MS = 280;
 
 function compactWaypoints(raw: ReadonlyArray<RoomPoint>): Array<RoomPoint> {
   const result: Array<RoomPoint> = [];
@@ -125,7 +125,7 @@ export function startOfficeBotWalk(input: {
   readonly seatEl: HTMLElement;
   readonly direction: "enter" | "leave";
   readonly startOverride: RoomPoint | null;
-  readonly staggerIndex: number;
+  readonly enterDelayMs: number;
   readonly onFinish: () => void;
 }): WalkHandle {
   const {
@@ -136,7 +136,7 @@ export function startOfficeBotWalk(input: {
     seatEl,
     direction,
     startOverride,
-    staggerIndex,
+    enterDelayMs,
     onFinish,
   } = input;
   const reducedMotion = roomEl.ownerDocument.defaultView?.matchMedia(
@@ -216,8 +216,7 @@ export function startOfficeBotWalk(input: {
   }
 
   const plan = buildWalkPlan(waypoints, fade);
-  const delay =
-    direction === "enter" && startOverride === null ? staggerIndex * ENTER_STAGGER_MS : 0;
+  const delay = direction === "enter" && startOverride === null ? enterDelayMs : 0;
 
   let cancelled = false;
   const walkAnim = walkerEl.animate([...plan.keyframes], {
@@ -290,4 +289,24 @@ export function startOfficeBotWalk(input: {
       return measureRoomRelativePoint(roomEl, walkerEl);
     },
   };
+}
+
+/** One-shot FLIP transform animation when seated desks close up after empty tables are removed. */
+export function animateDeskShift(deskEl: HTMLElement, dx: number, dy: number): Animation | null {
+  const reducedMotion = deskEl.ownerDocument.defaultView?.matchMedia(
+    "(prefers-reduced-motion: reduce)",
+  );
+  if (reducedMotion?.matches || typeof deskEl.animate !== "function") {
+    return null;
+  }
+  return deskEl.animate(
+    [
+      { transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)` },
+      { transform: "translate3d(0, 0, 0)" },
+    ],
+    {
+      duration: DESK_SHIFT_DURATION_MS,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+    },
+  );
 }

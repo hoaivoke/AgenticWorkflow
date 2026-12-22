@@ -51,6 +51,14 @@
     --px: 5px;
   }
 
+  &[data-room-density="compact"] {
+    --px: 2px;
+
+    @container (min-width: 34rem) {
+      --px: 3px;
+    }
+  }
+
   @variant dark {
     --mascot-sleep: #94a3b8;
     --mascot-alert: #fbbf24;
