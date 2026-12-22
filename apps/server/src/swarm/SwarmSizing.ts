@@ -1,4 +1,5 @@
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
+import { TIER_ORDER, type EligibleTierOption, type Tier } from "@t3tools/pipelines";
 
 import type { SwarmWorkspaceMode } from "./SwarmStore.ts";
 
@@ -9,7 +10,8 @@ const SLOTS_HEALTHY_OR_UNKNOWN = 3;
 const SLOTS_MODERATE = 2;
 const SLOTS_LOW = 1;
 const MODERATE_QUOTA_THRESHOLD = 40;
-const LOW_QUOTA_THRESHOLD = 15;
+/** At or below this, an account gets one slot, and a primary shares its new workers. */
+export const LOW_QUOTA_THRESHOLD = 15;
 
 export interface EligibleCapacityOption {
   readonly instanceId: string;
@@ -256,6 +258,36 @@ function partitionEvenly(
     offset += size;
   }
   return buckets;
+}
+
+/**
+ * The accounts that share new workers once the primary is low, least recently assigned first.
+ * `accountOptions` holds each account's best option in rank order, the primary's included.
+ */
+export function splitAcrossAccounts(input: {
+  readonly primaryOption: EligibleTierOption;
+  readonly accountOptions: ReadonlyArray<EligibleTierOption>;
+  readonly tier: Tier;
+  readonly escalate: number;
+  /** The account of each earlier worker, oldest first. */
+  readonly assignedInstanceIds: ReadonlyArray<string>;
+}): ReadonlyArray<EligibleTierOption> {
+  const lowestTier = Math.min(
+    TIER_ORDER.indexOf(input.primaryOption.tier),
+    TIER_ORDER.indexOf(input.tier) + input.escalate,
+  );
+  const capable = input.accountOptions.filter(
+    (option) => TIER_ORDER.indexOf(option.tier) >= lowestTier,
+  );
+  const healthy = capable.filter(
+    (option) =>
+      option.remainingPercent === undefined || option.remainingPercent > LOW_QUOTA_THRESHOLD,
+  );
+  const lastAssigned = (option: EligibleTierOption) =>
+    input.assignedInstanceIds.lastIndexOf(option.selection.instanceId);
+  return (healthy.length > 0 ? healthy : capable).toSorted(
+    (a, b) => lastAssigned(a) - lastAssigned(b),
+  );
 }
 
 function pickOptionIndices(

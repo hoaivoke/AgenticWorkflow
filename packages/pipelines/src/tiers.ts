@@ -24,6 +24,9 @@ export const BUILTIN_TIERS: TierMap = {
   ],
 };
 
+/** Drivers kept for coordinating and code review. `workerAccounts` leaves them out of worker jobs. */
+export const REVIEW_ONLY_DRIVERS: ReadonlyArray<string> = ["codex"];
+
 /** Words a candidate's `provider` may use for a driver kind. */
 export const PROVIDER_ALIASES: Readonly<Record<string, ReadonlyArray<string>>> = {
   claude: ["claudeAgent", "claude", "claudeCode"],

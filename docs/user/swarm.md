@@ -48,15 +48,25 @@ Parallel writers get their own worktrees, or serialize on one worker with `works
 
 ## How a model is picked
 
-Each swarm picks a primary provider when it starts work: the signed-in account with the most
+Codex is kept for coordinating and code review, so worker jobs go to your Claude and Antigravity
+accounts. If Codex is the only account that can run workers, it takes worker jobs too. Pin a worker to
+any account, Codex included, with `modelSelection`.
+
+Each swarm picks a primary provider when it starts work: the signed-in worker account with the most
 estimated dollars of usage left (falling back to remaining percent when dollar estimates are not
 available for every account). If that primary becomes disabled, limited, or exhausted, the swarm
 picks a new primary and persists it.
 
-`add` with a `tier` routes the worker to the swarm's primary provider (falling back to the full pool
-if the primary has no eligible model). Pass `crossCheck: true` to route to a different model family
-than the primary provider, for reviews, second opinions, and judges. Without `tier` or
-`modelSelection`, the worker runs on the coordinator's model.
+When the primary has 15% or less of its usage left, new workers added with a `tier` are split evenly
+across your worker accounts with more than 15% left, or across all of them if every one is low. Workers
+already running stay where they are, and new work returns to the primary once its usage resets.
+
+`add` with a `tier` routes the worker to the swarm's primary provider (falling back to the other
+worker accounts if the primary has no eligible model). Pass `crossCheck: true` for reviews, second
+opinions, and judges: it uses Codex while Codex has usage left, then a different model family than the
+primary provider. Without `tier` or `modelSelection`, the worker runs on the coordinator's model, or on
+the `mid` tier when the coordinator is on Codex. If no worker account has usage left, a coordinator on
+Codex gets an error instead of a Codex worker.
 
 | Tier       | Used for                                     | Models tried                                                  |
 | ---------- | -------------------------------------------- | ------------------------------------------------------------- |
@@ -64,6 +74,7 @@ than the primary provider, for reviews, second opinions, and judges. Without `ti
 | `mid`      | Normal code, prose and judgment              | Gemini Helium (high), Claude Opus (medium)                    |
 | `frontier` | Heavy-duty work                              | GPT Astra (medium), Gemini Neon (medium), Claude Opus (xhigh) |
 
+- The GPT models in the table run only for reviews, unless Codex is your only worker account.
 - Each name matches the newest installed version, so `astra` follows OpenAI's releases.
 - Every signed-in account of a vendor counts, so a second Claude account takes over when the
   first runs out.
@@ -75,7 +86,7 @@ than the primary provider, for reviews, second opinions, and judges. Without `ti
   `modelSelection` for a multi-vendor panel).
 
 `delegate_task` subagents use the same tiers when no target is given: research runs on `small`,
-design on `frontier`, and everything else on `mid`. A review prefers another model family.
+design on `frontier`, and everything else on `mid`. A review prefers another model family, and only a review is routed to Codex.
 
 ## Installing and updating this fork
 

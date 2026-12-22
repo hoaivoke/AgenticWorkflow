@@ -31,7 +31,9 @@ import {
   resolveTier,
   resolveTierPool,
   selectedTier,
+  workerAccounts,
   type EligibleTierOption,
+  type ModelFamily,
   type ProviderSnapshot,
   type Tier,
 } from "@t3tools/pipelines";
@@ -72,7 +74,12 @@ import {
   renderSwarmWorkerEnvelope,
   type WorkerProfile,
 } from "./SwarmKickoff.ts";
-import { planSwarmSizing, type EligibleCapacityOption } from "./SwarmSizing.ts";
+import {
+  LOW_QUOTA_THRESHOLD,
+  planSwarmSizing,
+  splitAcrossAccounts,
+  type EligibleCapacityOption,
+} from "./SwarmSizing.ts";
 import {
   SwarmStore,
   type SwarmChannelRow,
@@ -762,11 +769,13 @@ const make = Effect.gen(function* () {
       currentDriver !== undefined &&
       input.stopped === undefined &&
       !limited.has(input.current.instanceId);
+    const workers = workerAccounts(providers, pipelines.tiers);
+    const onWorkerAccount = workers.some((p) => p.instanceId === input.current.instanceId);
     const route = (avoidDrivers: ReadonlyArray<string>) =>
       resolveTier({
         tiers: pipelines.tiers,
         tier,
-        providers,
+        providers: onWorkerAccount ? workers : providers,
         limited,
         escalate: input.escalate,
         avoidDrivers,
@@ -867,7 +876,8 @@ const make = Effect.gen(function* () {
       const existing = yield* store
         .findSwarmForThread(callerThreadId)
         .pipe(Effect.orElseSucceed(() => null));
-      const ranked = rankAccounts(providers, pipelines.tiers, limited);
+      const workers = workerAccounts(providers, pipelines.tiers);
+      const ranked = rankAccounts(workers, pipelines.tiers, limited);
       const storedPrimary = existing?.swarm.primaryInstanceId ?? null;
       const primary =
         storedPrimary !== null && ranked.some((p) => p.instanceId === storedPrimary)
@@ -889,7 +899,7 @@ const make = Effect.gen(function* () {
       const header = `Primary: ${primary ?? "none"} (${enabled.map((p) => `${p.instanceId}: ${formatAccountQuota(p)}`).join(", ")})`;
       const lines = enabled.map(
         (p) =>
-          `- ${p.instanceId} (${p.driver}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
+          `- ${p.instanceId} (${p.driver}${workers.includes(p) ? "" : ", reviews only"}): ${p.models.map((m) => m.slug).join(", ") || "no models"}`,
       );
       return {
         result: [header, ...lines].join("\n"),
@@ -1304,22 +1314,19 @@ const make = Effect.gen(function* () {
 
     const liveProviders = yield* pipelines.providers;
     const existingMembers = yield* store.listMembers(swarm.swarmId);
-    const profile: WorkerProfile = {
-      tier: input.tier ?? null,
-      agent: input.agent ?? null,
-      readonly: input.readonly === true,
-    };
 
     const activeWorkersByInstance = new Map<string, number>();
-    const workingMembers = existingMembers.filter((m) => m.state === "working");
-    const workingShells = yield* Effect.forEach(
-      workingMembers,
+    const assignedInstanceIds: Array<string> = [];
+    const memberShells = yield* Effect.forEach(
+      existingMembers,
       (member) => shellOf(member.threadId).pipe(Effect.orElseSucceed(() => null)),
       { concurrency: "unbounded" },
     );
-    for (const shell of workingShells) {
+    for (const [index, shell] of memberShells.entries()) {
       if (shell === null) continue;
       const instanceId = shell.modelSelection.instanceId;
+      assignedInstanceIds.push(instanceId);
+      if (existingMembers[index]!.state !== "working") continue;
       activeWorkersByInstance.set(instanceId, (activeWorkersByInstance.get(instanceId) ?? 0) + 1);
     }
 
@@ -1327,7 +1334,21 @@ const make = Effect.gen(function* () {
       existingMembers.map((m) => m.threadId),
       liveProviders,
     );
-    const rankedAccounts = rankAccounts(routableProviders, pipelines.tiers, limited);
+    const workers = workerAccounts(routableProviders, pipelines.tiers);
+    const callerIsReviewOnly = routableProviders.some(
+      (p) => p.instanceId === callerShell.modelSelection.instanceId && !workers.includes(p),
+    );
+    const tier =
+      input.tier ??
+      (callerIsReviewOnly && input.modelSelection === undefined && input.crossCheck !== true
+        ? "mid"
+        : undefined);
+    const profile: WorkerProfile = {
+      tier: tier ?? null,
+      agent: input.agent ?? null,
+      readonly: input.readonly === true,
+    };
+    const rankedAccounts = rankAccounts(workers, pipelines.tiers, limited);
     const primaryInstanceId =
       swarm.primaryInstanceId !== null &&
       rankedAccounts.some((p) => p.instanceId === swarm.primaryInstanceId)
@@ -1340,6 +1361,12 @@ const make = Effect.gen(function* () {
     let routedPool: ReadonlyArray<EligibleTierOption> = [];
     let eligibleOptions: ReadonlyArray<EligibleCapacityOption> = [];
     const routingNotes: Array<string> = [];
+    let splitReason: string | null = null;
+    if (tier !== input.tier) {
+      routingNotes.push(
+        `Codex is kept for coordinating and review, so this used the ${tier} tier instead of your model.`,
+      );
+    }
     if (input.modelSelection !== undefined) {
       const pinnedProvider = routableProviders.find(
         (p) => p.instanceId === input.modelSelection!.instanceId,
@@ -1353,59 +1380,74 @@ const make = Effect.gen(function* () {
             : undefined,
         },
       ];
-    } else if (input.tier !== undefined || input.crossCheck === true) {
-      const targetTier: Tier = input.tier ?? "mid";
-      let pool: ReturnType<typeof resolveTierPool>;
-      if (input.crossCheck === true) {
-        const primaryProvider = routableProviders.find((p) => p.instanceId === primaryInstanceId);
-        const primaryFamily = primaryProvider
-          ? (detectModelFamily(primaryProvider.driver) ??
-            detectModelFamily(primaryProvider.instanceId))
-          : null;
-        const avoidFamilies = primaryFamily !== null ? [primaryFamily] : undefined;
-        const otherProviders =
-          primaryInstanceId === null
-            ? routableProviders
-            : routableProviders.filter((p) => p.instanceId !== primaryInstanceId);
-        pool = resolveTierPool({
+    } else if (tier !== undefined || input.crossCheck === true) {
+      const targetTier: Tier = tier ?? "mid";
+      const resolvePool = (
+        providers: ReadonlyArray<ProviderSnapshot>,
+        avoidFamilies?: ReadonlyArray<ModelFamily>,
+      ) =>
+        resolveTierPool({
           tiers: pipelines.tiers,
           tier: targetTier,
-          providers: otherProviders,
+          providers,
           limited,
           escalate: input.escalate,
           avoidFamilies,
         });
-        if (!pool.ok && primaryInstanceId !== null) {
-          pool = resolveTierPool({
-            tiers: pipelines.tiers,
-            tier: targetTier,
-            providers: routableProviders,
-            limited,
-            escalate: input.escalate,
+      let pool: ReturnType<typeof resolveTierPool>;
+      if (input.crossCheck === true) {
+        pool = resolvePool(routableProviders.filter((p) => !workers.includes(p)));
+        if (!pool.ok) {
+          const primaryProvider = routableProviders.find((p) => p.instanceId === primaryInstanceId);
+          const primaryFamily = primaryProvider
+            ? (detectModelFamily(primaryProvider.driver) ??
+              detectModelFamily(primaryProvider.instanceId))
+            : null;
+          const avoidFamilies = primaryFamily !== null ? [primaryFamily] : undefined;
+          pool = resolvePool(
+            routableProviders.filter((p) => p.instanceId !== primaryInstanceId),
             avoidFamilies,
-          });
-          if (pool.ok) {
-            routingNotes.push(
-              `No other provider was available for crossCheck; fell back to full pool.`,
-            );
+          );
+          if (!pool.ok && primaryInstanceId !== null) {
+            pool = resolvePool(routableProviders, avoidFamilies);
+            if (pool.ok) {
+              routingNotes.push(
+                `No other provider was available for crossCheck; fell back to full pool.`,
+              );
+            }
           }
         }
       } else if (primaryInstanceId !== null) {
-        pool = resolveTierPool({
-          tiers: pipelines.tiers,
-          tier: targetTier,
-          providers: routableProviders.filter((p) => p.instanceId === primaryInstanceId),
-          limited,
-          escalate: input.escalate,
-        });
-        if (!pool.ok) {
-          pool = resolveTierPool({
-            tiers: pipelines.tiers,
+        const resolveAccount = (instanceId: string) =>
+          resolvePool(workers.filter((p) => p.instanceId === instanceId));
+        pool = resolveAccount(primaryInstanceId);
+        const primaryOption = pool.ok ? pool.options[0] : undefined;
+        const primaryPercent = primaryOption?.remainingPercent;
+        if (
+          pool.ok &&
+          primaryOption !== undefined &&
+          primaryPercent !== undefined &&
+          primaryPercent <= LOW_QUOTA_THRESHOLD
+        ) {
+          // Each account resolves alone: a shared pool keeps only the best tier's accounts, which
+          // drops one that has to climb, such as Antigravity for `small`.
+          const options = splitAcrossAccounts({
+            primaryOption,
+            accountOptions: rankedAccounts.flatMap((account) => {
+              const resolved = resolveAccount(account.instanceId);
+              return resolved.ok ? resolved.options.slice(0, 1) : [];
+            }),
             tier: targetTier,
-            providers: routableProviders,
-            limited,
-            escalate: input.escalate,
+            escalate: input.escalate ?? 0,
+            assignedInstanceIds,
           });
+          if (options.some((option) => option.selection.instanceId !== primaryInstanceId)) {
+            pool = { ...pool, options };
+            splitReason = `Primary provider ${primaryInstanceId} has ${Math.round(primaryPercent)}% left, so new workers are split across accounts`;
+          }
+        }
+        if (!pool.ok) {
+          pool = resolvePool(workers);
           if (pool.ok) {
             routingNotes.push(
               `Primary provider ${primaryInstanceId} had no eligible ${targetTier} option; routed across full pool.`,
@@ -1413,12 +1455,12 @@ const make = Effect.gen(function* () {
           }
         }
       } else {
-        pool = resolveTierPool({
-          tiers: pipelines.tiers,
-          tier: targetTier,
-          providers: routableProviders,
-          limited,
-          escalate: input.escalate,
+        pool = resolvePool(workers);
+      }
+      if (!pool.ok && callerIsReviewOnly && input.crossCheck !== true) {
+        return yield* new PmError({
+          code: "unavailable",
+          message: `No worker account has usage left. Codex is kept for coordinating and review; pass \`modelSelection\` to run this worker on it anyway.`,
         });
       }
       if (pool.ok) {
@@ -1478,6 +1520,12 @@ const make = Effect.gen(function* () {
           : callerShell.modelSelection)
       );
     };
+
+    if (splitReason !== null) {
+      routingNotes.push(
+        `${splitReason}: ${slices.map((slice) => `@${slice.workerName} on ${modelFor(slice).instanceId}`).join(", ")}.`,
+      );
+    }
 
     for (const slice of slices) {
       if (!WORKER_NAME_RE.test(slice.workerName)) {

@@ -58,6 +58,47 @@ const PROVIDERS: ReadonlyArray<ProviderSnapshot> = [
   },
 ];
 
+const CLAUDE = PROVIDERS[1]!;
+const ANTIGRAVITY: ProviderSnapshot = {
+  ...PROVIDERS[0]!,
+  models: [
+    ...PROVIDERS[0]!.models,
+    { slug: "gemini-4-helium", name: "Gemini 4 Helium", reasoning: effort("thinkingLevel") },
+  ],
+};
+const CODEX: ProviderSnapshot = {
+  instanceId: "codex",
+  driver: "codex",
+  enabled: true,
+  models: [
+    { slug: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: effort("reasoningEffort") },
+    { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", reasoning: effort("reasoningEffort") },
+  ],
+};
+
+const withUsage = (
+  provider: ProviderSnapshot,
+  remainingPercent: number,
+  remainingUsd: number,
+): ProviderSnapshot => ({
+  ...provider,
+  usageWindows: [{ id: "weekly", label: "Weekly", remainingPercent, remainingUsd }],
+});
+
+const coordinatorOn = (world: PmWorld, id: string, instanceId: string) => {
+  const coordId = ThreadId.make(id);
+  const shell = shellFor(coordId, {
+    projectId: ProjectId.make(PROJECT),
+    status: "running",
+    activeRunId: RunId.make(`run:${id}`),
+  });
+  world.shells.set(coordId, {
+    ...shell,
+    modelSelection: { ...shell.modelSelection, instanceId: ProviderInstanceId.make(instanceId) },
+  });
+  return coordId;
+};
+
 const scopeFor = (world: PmWorld, threadId: string) => {
   const shell = world.shells.get(threadId);
   return {
@@ -638,84 +679,178 @@ describe("Swarm mode MCP toolkit & service", () => {
   );
 
   it.effect(
-    "routes tier to the swarm's primary provider, crossCheck to another family, and re-picks a limited primary",
+    "keeps Codex for review: worker jobs and failover skip it, crossCheck uses it first",
     () => {
       const world = makeWorld();
-      const coordId = ThreadId.make("thread:coord-primary");
-      world.shells.set(
-        coordId,
-        shellFor(coordId, {
-          projectId: ProjectId.make(PROJECT),
-          title: "Primary routing",
-          status: "running",
-          activeRunId: RunId.make("run:coord-primary"),
-        }),
-      );
-      const codexProvider: ProviderSnapshot = {
-        instanceId: "codex",
-        driver: "codex",
-        enabled: true,
-        usageWindows: [{ id: "primary", label: "Weekly", remainingPercent: 40, remainingUsd: 90 }],
-        models: [
-          { slug: "gpt-6.3-astra", name: "GPT-6.3 Astra", reasoning: effort("reasoningEffort") },
-          { slug: "gpt-6.2-sol", name: "GPT-6.2 Sol", reasoning: effort("reasoningEffort") },
-        ],
-      };
-      const claudeProvider: ProviderSnapshot = {
-        ...PROVIDERS[1]!,
-        usageWindows: [{ id: "five_hour", label: "5h", remainingPercent: 85, remainingUsd: 20 }],
-      };
+      const coordId = coordinatorOn(world, "thread:coord-review-only", "codex");
+      const providers = [
+        withUsage(CODEX, 90, 90),
+        withUsage(CLAUDE, 85, 40),
+        withUsage(ANTIGRAVITY, 60, 20),
+      ];
+      const limited = new Map<string, string>();
+      const add = (params: Record<string, unknown>) =>
+        callAs(world, coordId, "swarm", { action: "add", brief: "Do one task", ...params });
+      const launchedOn = () => world.launches.at(-1)?.modelSelection?.instanceId;
 
       return Effect.gen(function* () {
+        const service = yield* SwarmService.SwarmService;
         const models = yield* callAs(world, coordId, "swarm", { action: "models" });
-        expect(models.result).toContain("Primary: codex");
-        expect(models.result).toContain("codex: $90.00 left");
-        expect(models.result).toContain("claudeAgent: $20.00 left");
+        expect(models.result).toContain("Primary: claudeAgent");
+        expect(models.result).toContain("codex (codex, reviews only)");
 
-        // 1. tier routes to the primary provider (codex has $90 left > claudeAgent's $20 left).
-        yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "builder",
-          tier: "frontier",
-          brief: "Implement feature",
-        });
-        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("codex");
-        const board1 = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
-        expect(board1?.swarm.primaryInstanceId).toBe("codex");
+        // A Codex primary stored before Codex became review-only is replaced.
+        yield* callAs(world, coordId, "swarm", { action: "title", title: "Review only" });
+        const store = yield* SwarmStore.SwarmStore;
+        const { swarm } = (yield* store.findSwarmForThread(coordId))!;
+        yield* store.setSwarmPrimaryInstance(swarm.swarmId, "codex", swarm.createdAt);
+        yield* add({ name: "builder", tier: "frontier" });
+        expect(launchedOn()).toBe("claudeAgent");
+        const builder = world.launches.at(-1)!;
+        const board = yield* service.getBoardForThread(coordId);
+        expect(board?.swarm.primaryInstanceId).toBe("claudeAgent");
 
-        // 2. crossCheck routes to another model family (claudeAgent, avoiding codex).
-        yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "reviewer",
-          tier: "frontier",
-          crossCheck: true,
-          brief: "Review the diff",
-        });
-        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("claudeAgent");
+        // With no tier, a worker would run on the caller's model, which is Codex here.
+        const untiered = yield* add({ name: "helper" });
+        expect(launchedOn()).toBe("claudeAgent");
+        expect(untiered.result).toContain("used the mid tier");
 
-        // 3. When the stored primary hits a usage limit, a new primary is picked and persisted.
-        const builderThreadId = board1!.members.find((m) => m.name === "builder")!.threadId;
-        world.shells.set(builderThreadId, {
-          ...world.shells.get(builderThreadId)!,
+        yield* add({ name: "reviewer", tier: "mid", crossCheck: true });
+        expect(launchedOn()).toBe("codex");
+
+        // Failover leaves Claude for Antigravity although Codex has more usage left.
+        yield* service.syncMemberOnThreadShell({
+          ...world.shells.get(builder.threadId!)!,
+          status: "failed",
           lastErrorClass: "usage_limit",
           usageLimitResetAt: IsoDateTime.make("2099-01-01T00:00:00Z"),
         });
-        yield* callAs(world, coordId, "swarm", {
-          action: "add",
-          name: "followup",
-          tier: "mid",
-          brief: "Continue work",
+        const switched = world.commands.findLast(
+          (command) => command.type === "thread.model-selection.set",
+        );
+        expect(switched?.modelSelection.instanceId).toBe("antigravity");
+
+        limited.set("claudeAgent", "2099-01-01T00:00:00Z");
+        limited.set("antigravity", "2099-01-01T00:00:00Z");
+        const launches = world.launches.length;
+        for (const params of [{ name: "late", tier: "mid" }, { name: "later" }]) {
+          const refused = yield* add(params);
+          expect(refused.message).toContain("Codex is kept for coordinating and review");
+        }
+        expect(world.launches).toHaveLength(launches);
+        yield* add({
+          name: "pinned",
+          modelSelection: { instanceId: "codex", model: "gpt-6.2-sol" },
         });
-        expect(world.launches.at(-1)?.modelSelection?.instanceId).toBe("claudeAgent");
-        const board2 = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
-        expect(board2?.swarm.primaryInstanceId).toBe("claudeAgent");
-      }).pipe(
-        Effect.provide(
-          harness(world, {
-            providers: [claudeProvider, codexProvider],
-          }),
-        ),
-      );
+        expect(launchedOn()).toBe("codex");
+
+        // With Codex spent too, crossCheck still avoids the primary's family.
+        limited.clear();
+        limited.set("codex", "2099-01-01T00:00:00Z");
+        yield* add({ name: "judge", tier: "frontier", crossCheck: true });
+        expect(launchedOn()).toBe("antigravity");
+      }).pipe(Effect.provide(harness(world, { providers, limitedProviders: limited })));
     },
   );
+
+  const lowPrimaryCases: ReadonlyArray<{
+    readonly name: string;
+    readonly tier: "small" | "frontier";
+    /** Most dollars left first, so the first account is the primary. */
+    readonly accounts: ReadonlyArray<readonly [ProviderSnapshot, number]>;
+    readonly expected: ReadonlyArray<string>;
+  }> = [
+    {
+      name: "keeps every worker on a primary at 16%",
+      tier: "frontier",
+      accounts: [
+        [CLAUDE, 16],
+        [ANTIGRAVITY, 85],
+      ],
+      expected: ["claudeAgent", "claudeAgent"],
+    },
+    {
+      name: "alternates between the other accounts once the primary is at 15%, never Codex",
+      tier: "frontier",
+      accounts: [
+        [CLAUDE, 15],
+        [{ ...CLAUDE, instanceId: "claude-work" }, 85],
+        [ANTIGRAVITY, 16],
+        [CODEX, 90],
+      ],
+      expected: ["claude-work", "antigravity", "claude-work", "antigravity"],
+    },
+    {
+      name: "splits across every worker account, primary included, when all are low",
+      tier: "frontier",
+      accounts: [
+        [CLAUDE, 15],
+        [ANTIGRAVITY, 5],
+        [CODEX, 90],
+      ],
+      expected: ["claudeAgent", "antigravity", "claudeAgent"],
+    },
+    {
+      name: "gives a `small` share to Antigravity, which only has stronger models",
+      tier: "small",
+      accounts: [
+        [CLAUDE, 10],
+        [ANTIGRAVITY, 12],
+      ],
+      expected: ["claudeAgent", "antigravity", "claudeAgent"],
+    },
+    {
+      name: "gives no share to an account that could only run a weaker tier",
+      tier: "frontier",
+      accounts: [
+        [ANTIGRAVITY, 15],
+        [{ ...CLAUDE, models: CLAUDE.models.filter((m) => m.slug.includes("sonnet")) }, 85],
+      ],
+      expected: ["antigravity", "antigravity"],
+    },
+    {
+      name: "treats Codex as an ordinary account when no other account can run a worker",
+      tier: "frontier",
+      accounts: [[CODEX, 60]],
+      expected: ["codex"],
+    },
+  ];
+
+  it.effect.each(lowPrimaryCases)("low primary: $name", ({ tier, accounts, expected }) => {
+    const world = makeWorld();
+    const coordId = coordinatorOn(world, "thread:coord-low-primary", accounts[0]![0].instanceId);
+    const providers = accounts.map(([provider, remainingPercent], index) =>
+      withUsage(provider, remainingPercent, 90 - index * 10),
+    );
+    const primary = providers[0]!.instanceId;
+
+    return Effect.gen(function* () {
+      const service = yield* SwarmService.SwarmService;
+      for (const [index, account] of expected.entries()) {
+        const added = yield* callAs(world, coordId, "swarm", {
+          action: "add",
+          name: `w${index}`,
+          tier,
+          brief: "Do one task",
+        });
+        const launch = world.launches.at(-1)!;
+        expect(launch.modelSelection?.instanceId).toBe(account);
+        if (expected.some((id) => id !== primary)) {
+          expect(added.result).toContain(`@w${index} on ${account}`);
+        } else {
+          expect(added.result).not.toContain("split across accounts");
+        }
+
+        // The worker finishes before the next one is added.
+        world.shells.set(launch.threadId!, {
+          ...world.shells.get(launch.threadId!)!,
+          status: "idle",
+        });
+        const board = yield* service.getBoardForThread(coordId);
+        expect(board?.members.some((member) => member.state === "working")).toBe(false);
+        expect(board?.swarm.primaryInstanceId).toBe(primary);
+        yield* TestClock.adjust("1 second");
+      }
+    }).pipe(Effect.provide(harness(world, { providers })));
+  });
 });

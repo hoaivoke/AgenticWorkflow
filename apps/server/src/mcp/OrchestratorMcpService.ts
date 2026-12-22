@@ -76,7 +76,7 @@ import {
   liveQuestionRequestIds,
   SECRET_REQUEST_UNSAVED_NOTE,
 } from "@t3tools/contracts";
-import { detectModelFamily, resolveTier } from "@t3tools/pipelines";
+import { detectModelFamily, resolveTier, workerAccounts } from "@t3tools/pipelines";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { getProviderOptionCurrentValue, withLegacyUltracodeEffort } from "@t3tools/shared/model";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -2006,7 +2006,8 @@ const make = Effect.gen(function* () {
     const resolution = resolveTier({
       tiers: pipelines.value.tiers,
       tier: tierForTaskRole(input.role),
-      providers: candidates,
+      providers:
+        input.role === "review" ? candidates : workerAccounts(candidates, pipelines.value.tiers),
       avoidDrivers: input.role === "review" && driver ? [driver] : [],
       avoidFamilies: input.role === "review" && family ? [family] : [],
     });

@@ -1,4 +1,4 @@
-import { PROVIDER_ALIASES } from "./tiers.ts";
+import { PROVIDER_ALIASES, REVIEW_ONLY_DRIVERS } from "./tiers.ts";
 import {
   EFFORT_ORDER,
   TIER_ORDER,
@@ -341,6 +341,30 @@ export function accountQuotaFor(
     };
   }
   return { remainingPercent: undefined, remainingUsd: undefined, exhausted: false };
+}
+
+/**
+ * The accounts that may take worker jobs: all but the review-only ones. When no other enabled
+ * account can run a tier model, review-only accounts count too, so a Codex-only setup still works.
+ */
+export function workerAccounts(
+  providers: ReadonlyArray<ProviderSnapshot>,
+  tiers: TierMap,
+): ReadonlyArray<ProviderSnapshot> {
+  const workers = providers.filter(
+    (provider) => !REVIEW_ONLY_DRIVERS.includes(provider.driver.toLowerCase()),
+  );
+  const candidates = TIER_ORDER.flatMap((tier) => tiers[tier]);
+  const canWork = workers.some(
+    (provider) =>
+      provider.enabled &&
+      candidates.some(
+        (candidate) =>
+          matchProviders([provider], candidate.provider).length > 0 &&
+          matchModel(provider.models, candidate.model) !== undefined,
+      ),
+  );
+  return canWork ? workers : providers;
 }
 
 /**
