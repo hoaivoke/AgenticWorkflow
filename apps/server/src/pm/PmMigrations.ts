@@ -197,6 +197,8 @@ const createAgentSpaceSettingsTable = Effect.gen(function* () {
 
 const addSwarmPrimaryInstanceColumn = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
+  // A database whose ledger skipped PmSwarm has no pm_swarms yet; the CREATEs are idempotent.
+  yield* createSwarmTables;
   const columns = yield* sql<{ readonly name: string }>`PRAGMA table_info(pm_swarms)`;
   if (columns.some((col) => col.name === "primary_instance_id")) return;
   yield* sql`ALTER TABLE pm_swarms ADD COLUMN primary_instance_id TEXT`;
