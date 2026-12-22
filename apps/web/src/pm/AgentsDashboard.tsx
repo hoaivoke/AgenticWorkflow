@@ -60,7 +60,6 @@ import {
   reconcileOfficeRooms,
   selectLiveProjectionKeysFromRooms,
   toAgentGroups,
-  type AgentGroup,
   type AgentMood,
   type AgentStep,
   type AgentTokenStats,
@@ -382,7 +381,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
       </div>
 
       {/* Caption plate below the desk: name, mood, model, stats */}
-      <div className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85 px-2 py-1.5 backdrop-blur-xs">
+      <div className="flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85 px-2 py-1.5">
         <div className="flex min-w-0 items-center justify-between gap-1">
           <span className="min-w-0 truncate text-xs font-medium text-foreground">
             {displayName}
@@ -774,38 +773,63 @@ export function AgentsDashboard() {
   const reducedMotion = usePrefersReducedMotion();
   const soloTitle = gt`Solo agents`;
 
-  const groups = toAgentGroups(shells, projects, pmIndex, {
-    providersByEnvironment,
-    resolve: m,
-  });
-
   const [roomsSnapshot, setRoomsSnapshot] = useState<{
-    readonly groups: ReadonlyArray<AgentGroup>;
+    readonly shells: typeof shells;
+    readonly projects: typeof projects;
+    readonly pmIndex: typeof pmIndex;
+    readonly providersByEnvironment: typeof providersByEnvironment;
+    readonly resolve: typeof m;
     readonly reducedMotion: boolean;
     readonly soloTitle: string;
     readonly state: OfficeRoomsState;
-  }>(() => ({
-    groups,
-    reducedMotion,
-    soloTitle,
-    state: reconcileOfficeRooms(createInitialOfficeRoomsState(Date.now()), groups, {
+  }>(() => {
+    const groups = toAgentGroups(shells, projects, pmIndex, {
+      providersByEnvironment,
+      resolve: m,
+    });
+    return {
+      shells,
+      projects,
+      pmIndex,
+      providersByEnvironment,
+      resolve: m,
       reducedMotion,
       soloTitle,
-    }),
-  }));
+      state: reconcileOfficeRooms(createInitialOfficeRoomsState(Date.now()), groups, {
+        reducedMotion,
+        soloTitle,
+        shells,
+        resolve: m,
+      }),
+    };
+  });
 
   if (
-    roomsSnapshot.groups !== groups ||
+    roomsSnapshot.shells !== shells ||
+    roomsSnapshot.projects !== projects ||
+    roomsSnapshot.pmIndex !== pmIndex ||
+    roomsSnapshot.providersByEnvironment !== providersByEnvironment ||
+    roomsSnapshot.resolve !== m ||
     roomsSnapshot.reducedMotion !== reducedMotion ||
     roomsSnapshot.soloTitle !== soloTitle
   ) {
+    const groups = toAgentGroups(shells, projects, pmIndex, {
+      providersByEnvironment,
+      resolve: m,
+    });
     setRoomsSnapshot({
-      groups,
+      shells,
+      projects,
+      pmIndex,
+      providersByEnvironment,
+      resolve: m,
       reducedMotion,
       soloTitle,
       state: reconcileOfficeRooms(roomsSnapshot.state, groups, {
         reducedMotion,
         soloTitle,
+        shells,
+        resolve: m,
       }),
     });
   }

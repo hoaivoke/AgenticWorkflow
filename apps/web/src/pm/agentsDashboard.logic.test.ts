@@ -3,14 +3,23 @@ import {
   presentThreadShell,
   type EnvironmentProject,
   type EnvironmentThreadShell,
+  type ThreadStructure,
+  type ThreadStructureTurnItem,
 } from "@t3tools/client-runtime/state/models";
 import {
   EnvironmentId,
+  MessageId,
+  NodeId,
   type OrchestrationV2ThreadShell,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderThreadId,
+  ProviderTurnId,
   RunId,
+  RuntimeRequestId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { EMPTY_PM_INDEX, type PmIndex } from "@t3tools/pm/client";
 import * as DateTime from "effect/DateTime";
@@ -22,17 +31,22 @@ import {
   completeAgentExit,
   countRoomActiveOccupants,
   createInitialOfficeRoomsState,
+  deriveAgentLiveSummary,
+  formatAgentElapsed,
+  formatWorktreeFolderName,
   MIN_ROOM_SEATS,
   reconcileOfficeRooms,
   selectLiveProjectionKeysFromRooms,
   SOLO_ROOM_ID,
   toAgentGroups,
+  type ProviderDriverRef,
 } from "./agentsDashboard.logic";
 
 const ENV_ID = EnvironmentId.make("env-local");
 const PROJECT_ID = ProjectId.make("proj-1");
 const PAGE_OPEN_ISO = "2026-04-01T12:00:00.000Z";
 const PAGE_OPEN_MS = Date.parse(PAGE_OPEN_ISO);
+const NOW = DateTime.makeUnsafe(PAGE_OPEN_ISO);
 const BEFORE_OPEN = DateTime.makeUnsafe("2026-04-01T11:58:00.000Z");
 const AFTER_OPEN = DateTime.makeUnsafe("2026-04-01T12:01:00.000Z");
 const OLD_FINISH = DateTime.makeUnsafe("2026-04-01T11:30:00.000Z");
@@ -59,11 +73,16 @@ function makeShell(
   overrides: Omit<Partial<OrchestrationV2ThreadShell>, "id"> & {
     readonly id: string;
     readonly startedAfterOpen?: boolean;
+    readonly createdAtIso?: string;
   },
 ): EnvironmentThreadShell {
-  const { id, startedAfterOpen = false, ...rest } = overrides;
+  const { id, startedAfterOpen = false, createdAtIso, ...rest } = overrides;
   const threadId = ThreadId.make(id);
-  const stamp = startedAfterOpen ? AFTER_OPEN : BEFORE_OPEN;
+  const stamp = createdAtIso
+    ? DateTime.makeUnsafe(createdAtIso)
+    : startedAfterOpen
+      ? AFTER_OPEN
+      : BEFORE_OPEN;
   const source: OrchestrationV2ThreadShell = {
     id: threadId,
     projectId: PROJECT_ID,
@@ -123,6 +142,598 @@ function makeSwarmIndex(
   };
 }
 
+describe("toAgentGroups", () => {
+  it("derives moods in priority order: needsInput, failed, waiting, working, done", () => {
+    const coord = makeShell({
+      id: "coord",
+      title: "Coordinator",
+      status: "running",
+      itemCount: 10,
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+    });
+    const needsInputWorker = makeShell({
+      id: "w-input",
+      title: "Swarm: @input",
+      status: "running",
+      lastErrorClass: "provider_error",
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("req-1"),
+        kind: "command",
+        createdAt: NOW,
+      },
+      latestVisibleMessage: {
+        id: MessageId.make("msg-1"),
+        role: "assistant",
+        text: "Should be overridden by pending request",
+        updatedAt: NOW,
+      },
+    });
+    const failedWorker = makeShell({
+      id: "w-failed",
+      title: "Swarm: @broken",
+      status: "failed",
+      lastError: "Rate limit hit\non retry",
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+    });
+    const errorClassWorker = makeShell({
+      id: "w-errclass",
+      title: "Swarm: @errored",
+      status: "completed",
+      lastErrorClass: "usage_limit",
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+    });
+    const queuedWorker = makeShell({
+      id: "w-queued",
+      title: "Swarm: @queued",
+      status: "queued",
+    });
+    const blockedWaitWorker = makeShell({
+      id: "w-wait",
+      title: "Swarm: @blocked",
+      status: "running",
+      blockedOnThreadWait: true,
+    });
+    const parkedWorker = makeShell({
+      id: "w-parked",
+      title: "Swarm: @parked",
+      status: "idle",
+      pendingBackgroundTasks: [
+        {
+          id: "bg-1",
+          kind: "subagent",
+          label: "Waiting on subagent",
+          holdsCompletion: true,
+        } as unknown as NonNullable<OrchestrationV2ThreadShell["pendingBackgroundTasks"]>[number],
+      ],
+    });
+    const startingWorker = makeShell({
+      id: "w-starting",
+      title: "Swarm: @starting",
+      status: "starting",
+    });
+    const resumedWorker = makeShell({
+      id: "w-resumed",
+      title: "Swarm: @resumed",
+      status: "running",
+      lastErrorClass: "usage_limit",
+    });
+    const doneWorker = makeShell({
+      id: "w-done",
+      title: "Swarm: @finished",
+      status: "completed",
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+      latestVisibleMessage: {
+        id: MessageId.make("msg-done"),
+        role: "assistant",
+        text: "Implemented\n  all checks\n  cleanly",
+        updatedAt: NOW,
+      },
+    });
+
+    const workers = [
+      needsInputWorker,
+      failedWorker,
+      errorClassWorker,
+      queuedWorker,
+      blockedWaitWorker,
+      parkedWorker,
+      startingWorker,
+      resumedWorker,
+      doneWorker,
+    ];
+    const groups = toAgentGroups([coord, ...workers], PROJECTS, makeSwarmIndex(coord, workers));
+
+    expect(groups).toHaveLength(1);
+    const swarm = groups[0]!;
+    expect(swarm.kind).toBe("swarm");
+    if (swarm.kind !== "swarm") return;
+
+    expect(swarm.coordinator.mood).toBe("working");
+    expect(swarm.coordinator.activityTick).toBe(10);
+    expect(swarm.coordinator.projectName).toBe("Agent Space");
+    expect(swarm.workers.map((w) => [w.memberName, w.mood])).toEqual([
+      ["input", "needsInput"],
+      ["broken", "failed"],
+      ["errored", "failed"],
+      ["queued", "waiting"],
+      ["blocked", "waiting"],
+      ["parked", "waiting"],
+      ["starting", "working"],
+      ["resumed", "working"],
+      ["finished", "done"],
+    ]);
+    expect(swarm.workers[0]!.doing).toBe("Needs approval to run a command");
+    expect(swarm.workers[1]!.doing).toBe("Rate limit hit on retry");
+    expect(swarm.workers[8]!.doing).toBe("Implemented all checks cleanly");
+  });
+
+  it("colors skins by provider driver rather than model name", () => {
+    const claudeOnAgy = makeShell({
+      id: "agy-claude",
+      status: "running",
+      providerInstanceId: ProviderInstanceId.make("agy-custom"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("agy-custom"),
+        model: "claude-opus-4-6",
+      },
+    });
+    const claudeNative = makeShell({
+      id: "claude",
+      status: "running",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+    });
+    const codex = makeShell({
+      id: "codex",
+      status: "running",
+      providerInstanceId: ProviderInstanceId.make("codex"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-5.4",
+      },
+    });
+    const other = makeShell({
+      id: "pi",
+      status: "running",
+      providerInstanceId: ProviderInstanceId.make("pi"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("pi"),
+        model: "pi-model",
+      },
+    });
+
+    const providersByEnvironment = new Map<EnvironmentId, ReadonlyArray<ProviderDriverRef>>([
+      [
+        ENV_ID,
+        [
+          {
+            instanceId: ProviderInstanceId.make("agy-custom"),
+            driver: ProviderDriverKind.make("antigravity"),
+          },
+          {
+            instanceId: ProviderInstanceId.make("claudeAgent"),
+            driver: ProviderDriverKind.make("claudeAgent"),
+          },
+          {
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+          },
+          {
+            instanceId: ProviderInstanceId.make("pi"),
+            driver: ProviderDriverKind.make("pi"),
+          },
+        ],
+      ],
+    ]);
+
+    const groups = toAgentGroups(
+      [claudeOnAgy, claudeNative, codex, other],
+      PROJECTS,
+      EMPTY_PM_INDEX,
+      { providersByEnvironment },
+    );
+    const skinsByKey = new Map(
+      groups.map((group) => [
+        group.kind === "solo" ? group.agent.threadKey : group.coordinator.threadKey,
+        group.kind === "solo" ? group.agent.skin : group.coordinator.skin,
+      ]),
+    );
+
+    expect(
+      skinsByKey.get(scopedThreadKey({ environmentId: ENV_ID, threadId: claudeOnAgy.id })),
+    ).toBe("antigravity");
+    expect(
+      skinsByKey.get(scopedThreadKey({ environmentId: ENV_ID, threadId: claudeNative.id })),
+    ).toBe("claude");
+    expect(skinsByKey.get(scopedThreadKey({ environmentId: ENV_ID, threadId: codex.id }))).toBe(
+      "codex",
+    );
+    expect(skinsByKey.get(scopedThreadKey({ environmentId: ENV_ID, threadId: other.id }))).toBe(
+      "other",
+    );
+  });
+
+  it("places swarms before solo agents, excludes archived/idle threads, and keeps active worker swarms", () => {
+    const parkedCoord = makeShell({
+      id: "coord-parked",
+      title: "Parked coordinator",
+      status: "completed",
+      createdAtIso: "2026-04-01T10:00:00.000Z",
+    });
+    const activeWorker = makeShell({
+      id: "worker-live",
+      title: "Swarm: @dashboard",
+      status: "running",
+      worktreePath: "/tmp/worktrees/t3-dashboard",
+      branch: null,
+    });
+    const doneWorker = makeShell({
+      id: "worker-done",
+      title: "Swarm: @tests",
+      status: "completed",
+      createdAtIso: "2026-04-01T10:05:00.000Z",
+    });
+    const archivedWorker = makeShell({
+      id: "worker-archived",
+      title: "Swarm: @old",
+      status: "running",
+      archivedAt: NOW,
+    });
+    const inactiveCoord = makeShell({
+      id: "coord-done",
+      title: "Finished swarm",
+      status: "completed",
+    });
+    const inactiveWorker = makeShell({
+      id: "worker-inactive",
+      title: "Swarm: @idle",
+      status: "completed",
+    });
+    const soloActive = makeShell({
+      id: "solo-live",
+      title: "Solo refactor",
+      status: "preparing",
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+    });
+    const soloArchived = makeShell({
+      id: "solo-archived",
+      title: "Archived live",
+      status: "running",
+      archivedAt: NOW,
+    });
+    const soloCompleted = makeShell({
+      id: "solo-done",
+      title: "Done thread",
+      status: "completed",
+    });
+
+    const parkedCoordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: parkedCoord.id });
+    const inactiveCoordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: inactiveCoord.id });
+    const pmIndex: PmIndex = {
+      swarmWorkersByCoordinator: new Map([
+        [parkedCoordKey, [activeWorker.id, doneWorker.id, archivedWorker.id]],
+        [inactiveCoordKey, [inactiveWorker.id]],
+      ]),
+      swarmWorkerKeys: [activeWorker, doneWorker, archivedWorker, inactiveWorker].map((shell) =>
+        scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id }),
+      ),
+    };
+
+    const groups = toAgentGroups(
+      [
+        soloActive,
+        soloArchived,
+        soloCompleted,
+        parkedCoord,
+        activeWorker,
+        doneWorker,
+        archivedWorker,
+        inactiveCoord,
+        inactiveWorker,
+      ],
+      PROJECTS,
+      pmIndex,
+    );
+
+    expect(groups.map((group) => group.kind)).toEqual(["swarm", "solo"]);
+    const swarm = groups[0]!;
+    if (swarm.kind === "swarm") {
+      expect(swarm.coordinator.mood).toBe("waiting");
+      expect(swarm.workers.map((worker) => [worker.memberName, worker.mood])).toEqual([
+        ["dashboard", "working"],
+        ["tests", "done"],
+      ]);
+      expect(formatWorktreeFolderName(swarm.workers[0]!.worktreePath)).toBe("t3-dashboard");
+    }
+    const solo = groups[1]!;
+    if (solo.kind === "solo") {
+      expect(solo.agent.title).toBe("Solo refactor");
+      expect(solo.agent.mood).toBe("working");
+    }
+  });
+
+  it("counts the coordinator alongside workers in the room header and caps live projections at 12 newest active seats", () => {
+    const coord = makeShell({
+      id: "coord-working",
+      title: "Release coordinator",
+      status: "running",
+    });
+    const doneWorker1 = makeShell({ id: "w-done-1", title: "Swarm: @alpha", status: "completed" });
+    const doneWorker2 = makeShell({ id: "w-done-2", title: "Swarm: @beta", status: "completed" });
+
+    const swarmGroups = toAgentGroups(
+      [coord, doneWorker1, doneWorker2],
+      PROJECTS,
+      makeSwarmIndex(coord, [doneWorker1, doneWorker2]),
+    );
+    const swarmRooms = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      swarmGroups,
+      { reducedMotion: false, soloTitle: "Solo agents" },
+    );
+    expect(countRoomActiveOccupants(swarmRooms.rooms[0]!)).toEqual({ active: 1, total: 3 });
+
+    const activeShells = Array.from({ length: 14 }, (_, index) =>
+      makeShell({
+        id: `live-${String(index).padStart(2, "0")}`,
+        status: "running",
+        createdAtIso: `2026-04-01T12:${String(index).padStart(2, "0")}:00.000Z`,
+      }),
+    );
+    const soloGroups = toAgentGroups(activeShells, PROJECTS, EMPTY_PM_INDEX);
+    const soloRooms = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      soloGroups,
+      { reducedMotion: false, soloTitle: "Solo agents" },
+    );
+    const liveKeys = selectLiveProjectionKeysFromRooms(soloRooms.rooms, 12);
+
+    expect(liveKeys.size).toBe(12);
+    expect(
+      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-13") })),
+    ).toBe(true);
+    expect(
+      liveKeys.has(scopedThreadKey({ environmentId: ENV_ID, threadId: ThreadId.make("live-00") })),
+    ).toBe(false);
+  });
+});
+
+function makeStructure(input: {
+  readonly runId?: string;
+  readonly turnItems?: ReadonlyArray<ThreadStructureTurnItem>;
+  readonly runtimeRequests?: ThreadStructure["runtimeRequests"];
+  readonly providerTurns?: ThreadStructure["providerTurns"];
+}): ThreadStructure {
+  const runId = RunId.make(input.runId ?? "run-live");
+  const providerThreadId = ProviderThreadId.make("pt-1");
+  return {
+    thread: {
+      id: ThreadId.make("t-1"),
+      projectId: PROJECT_ID,
+      title: "Agent",
+      providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+      modelSelection: {
+        instanceId: ProviderInstanceId.make("claudeAgent"),
+        model: "claude-sonnet-4-6",
+      },
+      runtimeMode: "auto",
+      interactionMode: "default",
+      branch: "main",
+      worktreePath: null,
+      lineage: {
+        parentThreadId: null,
+        relationshipToParent: null,
+        rootThreadId: ThreadId.make("t-1"),
+      },
+      forkedFrom: null,
+      activeProviderThreadId: providerThreadId,
+      createdAt: NOW,
+      archivedAt: null,
+      settledOverride: null,
+      settledAt: null,
+      deletedAt: null,
+      createdBy: "user",
+      creationSource: "web",
+    },
+    runs: [
+      {
+        id: runId,
+        status: "running",
+        requestedAt: NOW,
+        startedAt: NOW,
+        completedAt: null,
+      },
+    ],
+    attempts: [],
+    providerThreads: [
+      {
+        id: providerThreadId,
+        driver: ProviderDriverKind.make("claudeAgent"),
+        providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+        contextUsage: null,
+        updatedAt: NOW,
+      },
+    ],
+    providerTurns: input.providerTurns ?? [],
+    turnItems: input.turnItems ?? [],
+    visibleTurnItems: (input.turnItems ?? []).map((item) => ({
+      item,
+      visibleIndex: 0,
+      turnId: null,
+    })),
+    runtimeRequests: input.runtimeRequests ?? [],
+    proposedPlans: [],
+    checkpoints: [],
+    pendingBackgroundTasks: [],
+  } as unknown as ThreadStructure;
+}
+
+describe("deriveAgentLiveSummary", () => {
+  it("derives command step, pending request detail, waiting workers, token stats, and elapsed formatting", () => {
+    const runId = RunId.make("run-live");
+    const commandItem = {
+      id: TurnItemId.make("item-cmd"),
+      runId,
+      runAttemptId: null,
+      providerThreadId: ProviderThreadId.make("pt-1"),
+      providerTurnId: ProviderTurnId.make("turn-1"),
+      ordinal: 1,
+      type: "command_execution",
+      status: "running",
+      input: '/bin/zsh -lc "vp run check:changed -- origin/pm"',
+      startedAt: NOW,
+      completedAt: null,
+      updatedAt: NOW,
+    } as unknown as ThreadStructureTurnItem;
+
+    const structure = makeStructure({
+      runId: "run-live",
+      turnItems: [commandItem],
+      providerTurns: [
+        {
+          id: ProviderTurnId.make("turn-1"),
+          providerThreadId: ProviderThreadId.make("pt-1"),
+          runAttemptId: null,
+          status: "running",
+          tokenUsage: {
+            usedTokens: 45_200,
+            maxTokens: 200_000,
+            outputTokens: 3_400,
+            updatedAt: "2026-04-01T12:04:00.000Z",
+          },
+        } as unknown as ThreadStructure["providerTurns"][number],
+      ],
+    });
+
+    const runningSummary = deriveAgentLiveSummary({ mood: "working", doing: "Working" }, structure);
+    expect(runningSummary.step).toMatchObject({
+      kind: "command",
+      text: "$ vp run check:changed -- origin/pm",
+    });
+    expect(runningSummary.stepCount).toBe(1);
+    expect(runningSummary.tokens).toEqual({
+      usedTokens: 45_200,
+      maxTokens: 200_000,
+      usedPercentage: 23,
+      outputTokens: 3_400,
+    });
+
+    const pendingReqId = RuntimeRequestId.make("req-approval");
+    const commandAlertSummary = deriveAgentLiveSummary(
+      { mood: "needsInput", doing: "Needs approval to run a command" },
+      makeStructure({
+        runId: "run-live",
+        turnItems: [
+          commandItem,
+          {
+            id: TurnItemId.make("item-req"),
+            runId,
+            runAttemptId: null,
+            providerThreadId: ProviderThreadId.make("pt-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            ordinal: 2,
+            type: "approval_request",
+            status: "waiting",
+            requestId: pendingReqId,
+            requestKind: "command",
+            prompt: '/bin/zsh -lc "rm -rf dist"',
+            startedAt: NOW,
+            completedAt: null,
+            updatedAt: NOW,
+          } as unknown as ThreadStructureTurnItem,
+        ],
+        runtimeRequests: [
+          {
+            id: pendingReqId,
+            nodeId: NodeId.make("node-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            nativeRequestRef: null,
+            kind: "command",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: NOW,
+            resolvedAt: null,
+          },
+        ],
+      }),
+    );
+    expect(commandAlertSummary.step).toMatchObject({
+      kind: "alert",
+      text: "Needs approval to run a command",
+      detail: "rm -rf dist",
+      detailMono: true,
+    });
+
+    const fileReqId = RuntimeRequestId.make("req-file-edit");
+    const fileAlertSummary = deriveAgentLiveSummary(
+      { mood: "needsInput", doing: "Needs approval to edit files" },
+      makeStructure({
+        runId: "run-live",
+        turnItems: [
+          {
+            id: TurnItemId.make("item-file-req"),
+            runId,
+            runAttemptId: null,
+            providerThreadId: ProviderThreadId.make("pt-1"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            ordinal: 1,
+            type: "approval_request",
+            status: "waiting",
+            requestId: fileReqId,
+            requestKind: "file-change",
+            prompt: "/Users/hoai/AgenticWorkflow/src/math.ts",
+            startedAt: NOW,
+            completedAt: null,
+            updatedAt: NOW,
+          } as unknown as ThreadStructureTurnItem,
+        ],
+        runtimeRequests: [
+          {
+            id: fileReqId,
+            nodeId: NodeId.make("node-2"),
+            providerTurnId: ProviderTurnId.make("turn-1"),
+            nativeRequestRef: null,
+            kind: "file-change",
+            status: "pending",
+            responseCapability: { type: "message" },
+            createdAt: NOW,
+            resolvedAt: null,
+          },
+        ],
+      }),
+    );
+    expect(fileAlertSummary.step).toMatchObject({
+      kind: "alert",
+      text: "Needs approval to edit files",
+      detail: "src/math.ts",
+    });
+    expect(fileAlertSummary.step?.detailMono).toBeUndefined();
+
+    const waitingCoordSummary = deriveAgentLiveSummary(
+      {
+        mood: "waiting",
+        doing: "Waiting for swarm workers",
+        waitingForWorkers: ["@dashboard", "@tests"],
+      },
+      null,
+    );
+    expect(waitingCoordSummary.step).toMatchObject({
+      kind: "waiting",
+      text: "Waiting for @dashboard, @tests",
+    });
+
+    expect(
+      formatAgentElapsed("2026-04-01T12:00:00.000Z", Date.parse("2026-04-01T12:04:00.000Z")),
+    ).toBe("4m");
+    expect(
+      formatAgentElapsed("2026-04-01T12:00:00.000Z", Date.parse("2026-04-01T12:00:20.000Z")),
+    ).toBe("<1m");
+  });
+});
+
 describe("office room seats and presence transitions", () => {
   it("seats already-running agents immediately, walks in later arrivals, preserves seats, and reuses freed seats", () => {
     const coord = makeShell({ id: "coord", title: "Release", status: "running" });
@@ -131,8 +742,6 @@ describe("office room seats and presence transitions", () => {
     const wDoneOnLoad = makeShell({ id: "w-old", title: "Swarm: @done", status: "completed" });
     const wFailed = makeShell({ id: "w-fail", title: "Swarm: @broken", status: "failed" });
 
-    // Initial load: agents active before page open start seated; already-done workers start in Finished;
-    // failed workers stay seated.
     let state = createInitialOfficeRoomsState(PAGE_OPEN_MS);
     state = reconcileOfficeRooms(
       state,
@@ -159,7 +768,6 @@ describe("office room seats and presence transitions", () => {
     expect(room0.seats[0]?.presence).toBe("seated");
     expect(room0.seats[2]?.card.mood).toBe("failed");
     expect(room0.finished.map((card) => card.memberName)).toEqual(["done"]);
-    // Coordinator + alpha + beta are active (3); broken (failed) and done are inactive out of 5 total.
     expect(countRoomActiveOccupants(room0)).toEqual({ active: 3, total: 5 });
 
     // w1 finishes -> enters leaving(finishing), then walking, then exits -> frees seat 0 and moves to Finished.
@@ -227,7 +835,6 @@ describe("office room seats and presence transitions", () => {
     });
     expect(state.rooms[0]!.seats[3]?.card.memberName).toBe("delta");
 
-    // Completing arrival transitions entering -> seated.
     const w3Key = scopedThreadKey({ environmentId: ENV_ID, threadId: w3.id });
     state = completeAgentEnter(state, room0.roomId, w3Key);
     expect(state.rooms[0]!.seats[0]?.presence).toBe("seated");
@@ -245,15 +852,12 @@ describe("office room seats and presence transitions", () => {
     const soloAKey = scopedThreadKey({ environmentId: ENV_ID, threadId: soloA.id });
     const soloBKey = scopedThreadKey({ environmentId: ENV_ID, threadId: soloB.id });
 
-    // Both finish; soloA stays in finishing, soloB advances to walking.
     state = reconcileOfficeRooms(state, [], { reducedMotion: false, soloTitle: "Solo agents" });
     expect(state.rooms[0]?.vanishing).toBe(true);
     state = advanceAgentLeavingToWalking(state, SOLO_ROOM_ID, soloBKey);
     expect(state.rooms[0]!.seats[0]?.leavingStage).toBe("finishing");
     expect(state.rooms[0]!.seats[1]?.leavingStage).toBe("walking");
 
-    // Both receive new work before exiting:
-    // finishing -> immediately seated again; walking -> entering (turns back to same seat).
     const soloAResumed = makeShell({
       id: "solo-a",
       title: "Task A",
@@ -280,46 +884,147 @@ describe("office room seats and presence transitions", () => {
     expect(soloRoom.seats[1]?.card.threadKey).toBe(soloBKey);
   });
 
-  it("retains a vanished swarm until coordinator and workers finish leaving, and drops immediately under reduced motion", () => {
-    const coord = makeShell({ id: "coord-v", title: "Swarm V", status: "running" });
-    const worker = makeShell({ id: "worker-v", title: "Swarm: @solo", status: "running" });
-    const coordKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coord.id });
-    const workerKey = scopedThreadKey({ environmentId: ENV_ID, threadId: worker.id });
+  it("retains a vanished swarm in place until coordinator and workers finish leaving, and drops immediately under reduced motion", () => {
+    const coordA = makeShell({
+      id: "coord-a",
+      title: "Swarm A",
+      status: "running",
+      createdAtIso: "2026-04-01T11:55:00.000Z",
+    });
+    const workerA = makeShell({ id: "worker-a", title: "Swarm: @a", status: "running" });
+    const coordB = makeShell({
+      id: "coord-b",
+      title: "Swarm B",
+      status: "running",
+      createdAtIso: "2026-04-01T11:50:00.000Z",
+    });
+    const workerB = makeShell({ id: "worker-b", title: "Swarm: @b", status: "running" });
+    const coordAKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coordA.id });
+    const workerAKey = scopedThreadKey({ environmentId: ENV_ID, threadId: workerA.id });
+    const coordBKey = scopedThreadKey({ environmentId: ENV_ID, threadId: coordB.id });
+
+    const pmIndex: PmIndex = {
+      swarmWorkersByCoordinator: new Map([
+        [coordAKey, [workerA.id]],
+        [coordBKey, [workerB.id]],
+      ]),
+      swarmWorkerKeys: [workerA, workerB].map((shell) =>
+        scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id }),
+      ),
+    };
 
     const initial = reconcileOfficeRooms(
       createInitialOfficeRoomsState(PAGE_OPEN_MS),
-      toAgentGroups([coord, worker], PROJECTS, makeSwarmIndex(coord, [worker])),
+      toAgentGroups([coordA, workerA, coordB, workerB], PROJECTS, pmIndex),
       { reducedMotion: false, soloTitle: "Solo agents" },
     );
+    expect(initial.rooms.map((room) => room.roomId)).toEqual([coordAKey, coordBKey]);
 
-    // Swarm vanishes from live groups -> retained with both coordinator and worker leaving.
-    let vanishing = reconcileOfficeRooms(initial, [], {
+    // Swarm A vanishes while Swarm B stays active -> Swarm A stays at index 0 (no jump to bottom).
+    const onlyB = toAgentGroups([coordB, workerB], PROJECTS, pmIndex);
+    let vanishing = reconcileOfficeRooms(initial, onlyB, {
       reducedMotion: false,
       soloTitle: "Solo agents",
     });
-    expect(vanishing.rooms).toHaveLength(1);
+    expect(vanishing.rooms.map((room) => room.roomId)).toEqual([coordAKey, coordBKey]);
     expect(vanishing.rooms[0]!.vanishing).toBe(true);
     expect(vanishing.rooms[0]!.coordinator?.presence).toBe("leaving");
     expect(vanishing.rooms[0]!.seats[0]?.presence).toBe("leaving");
 
-    // Live projection subscription excludes leaving occupants.
-    expect(selectLiveProjectionKeysFromRooms(vanishing.rooms).size).toBe(0);
+    // Live projection subscription excludes leaving occupants in Swarm A.
+    const liveKeys = selectLiveProjectionKeysFromRooms(vanishing.rooms);
+    expect(liveKeys.has(coordAKey)).toBe(false);
+    expect(liveKeys.has(workerAKey)).toBe(false);
+    expect(liveKeys.has(coordBKey)).toBe(true);
 
-    // Worker exits first -> room stays until coordinator also exits.
-    vanishing = completeAgentExit(vanishing, coordKey, workerKey);
-    expect(vanishing.rooms).toHaveLength(1);
-    expect(vanishing.rooms[0]!.coordinator?.presence).toBe("leaving");
+    vanishing = completeAgentExit(vanishing, coordAKey, workerAKey);
+    expect(vanishing.rooms).toHaveLength(2);
+    vanishing = completeAgentExit(vanishing, coordAKey, coordAKey);
+    expect(vanishing.rooms.map((room) => room.roomId)).toEqual([coordBKey]);
 
-    // Coordinator exits -> vanished room is removed.
-    vanishing = completeAgentExit(vanishing, coordKey, coordKey);
-    expect(vanishing.rooms).toHaveLength(0);
-
-    // Under prefers-reduced-motion, vanished rooms disappear immediately with no leaving phase.
-    const reduced = reconcileOfficeRooms(initial, [], {
+    const reduced = reconcileOfficeRooms(initial, onlyB, {
       reducedMotion: true,
       soloTitle: "Solo agents",
     });
-    expect(reduced.rooms).toHaveLength(0);
+    expect(reduced.rooms.map((room) => room.roomId)).toEqual([coordBKey]);
+  });
+
+  it("keeps a failed solo agent or vanished swarm member seated with its error instead of walking out as done", () => {
+    const soloRunning = makeShell({ id: "solo-fail", title: "Build check", status: "running" });
+    const coordRunning = makeShell({ id: "coord-fail", title: "Swarm fail", status: "running" });
+    const workerRunning = makeShell({ id: "w-ok", title: "Swarm: @ok", status: "running" });
+    const pmIndex = makeSwarmIndex(coordRunning, [workerRunning]);
+
+    const initial = reconcileOfficeRooms(
+      createInitialOfficeRoomsState(PAGE_OPEN_MS),
+      toAgentGroups([soloRunning, coordRunning, workerRunning], PROJECTS, pmIndex),
+      {
+        reducedMotion: false,
+        soloTitle: "Solo agents",
+        shells: [soloRunning, coordRunning, workerRunning],
+      },
+    );
+
+    const soloFailed = makeShell({
+      id: "solo-fail",
+      title: "Build check",
+      status: "failed",
+      lastError: "Exit code 1",
+    });
+    const coordFailed = makeShell({
+      id: "coord-fail",
+      title: "Swarm fail",
+      status: "failed",
+      lastError: "Provider timeout",
+    });
+    const workerDone = makeShell({
+      id: "w-ok",
+      title: "Swarm: @ok",
+      status: "completed",
+    });
+    const nextShells = [soloFailed, coordFailed, workerDone];
+    const nextGroups = toAgentGroups(nextShells, PROJECTS, pmIndex);
+    expect(nextGroups).toHaveLength(0);
+
+    // Normal motion: failed solo & failed coordinator stay seated with red screen and error text;
+    // finished worker still leaves, and the vanished room stays alive after the worker exits.
+    let afterFail = reconcileOfficeRooms(initial, nextGroups, {
+      reducedMotion: false,
+      soloTitle: "Solo agents",
+      shells: nextShells,
+    });
+    expect(afterFail.rooms).toHaveLength(2);
+    const failedSwarm = afterFail.rooms[0]!;
+    const failedSolo = afterFail.rooms[1]!;
+
+    expect(failedSwarm.coordinator).toMatchObject({
+      presence: "seated",
+      card: { mood: "failed", doing: "Provider timeout" },
+    });
+    expect(failedSwarm.seats[0]).toMatchObject({
+      presence: "leaving",
+      leavingStage: "finishing",
+    });
+    expect(failedSolo.seats[0]).toMatchObject({
+      presence: "seated",
+      card: { mood: "failed", doing: "Exit code 1" },
+    });
+
+    const workerKey = scopedThreadKey({ environmentId: ENV_ID, threadId: workerDone.id });
+    afterFail = completeAgentExit(afterFail, failedSwarm.roomId, workerKey);
+    expect(afterFail.rooms).toHaveLength(2);
+    expect(afterFail.rooms[0]!.coordinator?.card.mood).toBe("failed");
+
+    // Even under reduced motion, failed agents stay seated while finished workers clear immediately.
+    const reducedFail = reconcileOfficeRooms(initial, nextGroups, {
+      reducedMotion: true,
+      soloTitle: "Solo agents",
+      shells: nextShells,
+    });
+    expect(reducedFail.rooms).toHaveLength(2);
+    expect(reducedFail.rooms[0]!.coordinator?.card.mood).toBe("failed");
+    expect(reducedFail.rooms[0]!.seats.every((seat) => seat === null)).toBe(true);
+    expect(reducedFail.rooms[1]!.seats[0]?.card.mood).toBe("failed");
   });
 
   it("excludes workers completed or failed before the coordinator's latest user message and keeps the coordinator's room", () => {
@@ -366,7 +1071,6 @@ describe("office room seats and presence transitions", () => {
       pmIndex,
     );
 
-    // Only the swarm room exists (no excluded workers leak into solo); only recentDone and running appear.
     expect(groups).toHaveLength(1);
     expect(groups[0]).toMatchObject({ kind: "swarm" });
     const swarmGroup = groups[0] as Extract<(typeof groups)[number], { kind: "swarm" }>;
@@ -384,8 +1088,6 @@ describe("office room seats and presence transitions", () => {
     ).toEqual(["live"]);
     expect(state.rooms[0]!.finished.map((card) => card.memberName)).toEqual(["recent-done"]);
 
-    // When a newer user message restarts the chat and no workers pass the cutoff,
-    // the coordinator keeps its own swarm room with empty desks and old finished workers drop immediately.
     const coordNext = makeShell({
       id: "coord-r",
       title: "Second round",

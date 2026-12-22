@@ -59,7 +59,7 @@ export type AgentGroup =
   | { kind: "swarm"; coordinator: AgentCard; workers: AgentCard[] }
   | { kind: "solo"; agent: AgentCard };
 
-interface ProviderDriverRef {
+export interface ProviderDriverRef {
   readonly instanceId: ProviderInstanceId;
   readonly driver: ProviderDriverKind;
 }
@@ -318,11 +318,56 @@ function movedToAnotherRoom(
   return targetRoomId !== undefined && targetRoomId !== currentRoomId;
 }
 
+function resolveMissingOccupant(
+  occupant: RoomOccupant,
+  shellByKey: ReadonlyMap<string, EnvironmentThreadShell>,
+  resolve: MessageResolver,
+  reducedMotion: boolean,
+): RoomOccupant | null {
+  const shell = shellByKey.get(occupant.card.threadKey);
+  if (shell && shell.archivedAt === null && shell.deletedAt === null) {
+    if (deriveAgentMood(shell) === "failed") {
+      // Failed runs drop out of active groups, so keep them seated with red screen and error text.
+      return {
+        card: {
+          ...occupant.card,
+          mood: "failed",
+          doing: resolveDoing(shell, "failed", resolve, false),
+          activityTick: shell.itemCount,
+          updatedAt: shell.updatedAt,
+        },
+        role: occupant.role,
+        seatIndex: occupant.seatIndex,
+        presence: "seated",
+        staggerIndex: 0,
+      };
+    }
+  }
+  if (reducedMotion) return null;
+  return transitionToLeaving(occupant);
+}
+
 export function reconcileOfficeRooms(
   prev: OfficeRoomsState,
   groups: ReadonlyArray<AgentGroup>,
-  options: { readonly reducedMotion: boolean; readonly soloTitle: string },
+  options: {
+    readonly reducedMotion: boolean;
+    readonly soloTitle: string;
+    readonly shells?: ReadonlyArray<EnvironmentThreadShell>;
+    readonly resolve?: MessageResolver;
+  },
 ): OfficeRoomsState {
+  const resolve = options.resolve ?? mSource;
+  const shellByKey = new Map<string, EnvironmentThreadShell>();
+  if (options.shells) {
+    for (const shell of options.shells) {
+      shellByKey.set(
+        scopedThreadKey({ environmentId: shell.environmentId, threadId: shell.id }),
+        shell,
+      );
+    }
+  }
+
   const prevById = new Map<string, OfficeRoomState>(prev.rooms.map((room) => [room.roomId, room]));
   const activeRoomIds = new Set<string>();
   const nextActiveRoomByAgent = new Map<string, string>();
@@ -341,7 +386,8 @@ export function reconcileOfficeRooms(
       nextActiveRoomByAgent.set(group.agent.threadKey, SOLO_ROOM_ID);
     }
   }
-  const nextRooms: Array<OfficeRoomState> = [];
+  const nextSwarmRoomsById = new Map<string, OfficeRoomState>();
+  const newSwarmRoomOrder: Array<string> = [];
   const soloCards: Array<AgentCard> = [];
 
   for (const group of groups) {
@@ -353,6 +399,7 @@ export function reconcileOfficeRooms(
     const roomId = group.coordinator.threadKey;
     activeRoomIds.add(roomId);
     const prevRoom = prevById.get(roomId) ?? null;
+    if (prevRoom === null) newSwarmRoomOrder.push(roomId);
     let enterStagger = 0;
 
     // Reconcile coordinator at its executive table (seatIndex = -1).
@@ -457,7 +504,7 @@ export function reconcileOfficeRooms(
       (worker) => worker.mood === "done" && !seatedKeys.has(worker.threadKey),
     );
 
-    nextRooms.push({
+    nextSwarmRoomsById.set(roomId, {
       roomId,
       kind: "swarm",
       title: group.coordinator.projectName.trim() || group.coordinator.title,
@@ -470,6 +517,7 @@ export function reconcileOfficeRooms(
   }
 
   // Reconcile the shared Solo agents room (no coordinator table).
+  let nextSoloRoom: OfficeRoomState | null = null;
   const prevSolo = prevById.get(SOLO_ROOM_ID) ?? null;
   if (soloCards.length > 0) {
     activeRoomIds.add(SOLO_ROOM_ID);
@@ -494,13 +542,10 @@ export function reconcileOfficeRooms(
               staggerIndex: 0,
             }
           : resumeOccupantWithCard(occupant, liveCard);
-      } else if (
-        options.reducedMotion ||
-        movedToAnotherRoom(key, SOLO_ROOM_ID, nextActiveRoomByAgent)
-      ) {
+      } else if (movedToAnotherRoom(key, SOLO_ROOM_ID, nextActiveRoomByAgent)) {
         seats[index] = null;
       } else {
-        seats[index] = transitionToLeaving(occupant, liveCard);
+        seats[index] = resolveMissingOccupant(occupant, shellByKey, resolve, options.reducedMotion);
       }
     }
 
@@ -522,7 +567,7 @@ export function reconcileOfficeRooms(
       };
     }
 
-    nextRooms.push({
+    nextSoloRoom = {
       roomId: SOLO_ROOM_ID,
       kind: "solo",
       title: options.soloTitle,
@@ -530,40 +575,63 @@ export function reconcileOfficeRooms(
       seats: normalizeSeats(seats),
       finished: [],
       vanishing: false,
-    });
+    };
   }
 
-  // Retain vanished rooms until every remaining occupant not present in another room walks out.
-  if (!options.reducedMotion) {
-    for (const prevRoom of prev.rooms) {
-      if (activeRoomIds.has(prevRoom.roomId)) continue;
-      const nextCoordinator =
-        prevRoom.coordinator !== null &&
-        !movedToAnotherRoom(
-          prevRoom.coordinator.card.threadKey,
-          prevRoom.roomId,
-          nextActiveRoomByAgent,
-        )
-          ? transitionToLeaving(prevRoom.coordinator)
-          : null;
-      const nextSeats = normalizeSeats(
-        prevRoom.seats.map((seat) =>
-          seat !== null &&
-          !movedToAnotherRoom(seat.card.threadKey, prevRoom.roomId, nextActiveRoomByAgent)
-            ? transitionToLeaving(seat)
-            : null,
-        ),
-      );
-      const vanished: OfficeRoomState = {
-        ...prevRoom,
-        coordinator: nextCoordinator,
-        seats: nextSeats,
-        vanishing: true,
-      };
-      if (roomHasAnyOccupants(vanished)) {
-        nextRooms.push(vanished);
-      }
+  // Retain vanished rooms in place while any occupant is still leaving or seated in a failed state.
+  const vanishedById = new Map<string, OfficeRoomState>();
+  for (const prevRoom of prev.rooms) {
+    if (activeRoomIds.has(prevRoom.roomId)) continue;
+    const nextCoordinator =
+      prevRoom.coordinator !== null &&
+      !movedToAnotherRoom(
+        prevRoom.coordinator.card.threadKey,
+        prevRoom.roomId,
+        nextActiveRoomByAgent,
+      )
+        ? resolveMissingOccupant(prevRoom.coordinator, shellByKey, resolve, options.reducedMotion)
+        : null;
+    const nextSeats = normalizeSeats(
+      prevRoom.seats.map((seat) =>
+        seat !== null &&
+        !movedToAnotherRoom(seat.card.threadKey, prevRoom.roomId, nextActiveRoomByAgent)
+          ? resolveMissingOccupant(seat, shellByKey, resolve, options.reducedMotion)
+          : null,
+      ),
+    );
+    const vanished: OfficeRoomState = {
+      ...prevRoom,
+      coordinator: nextCoordinator,
+      seats: nextSeats,
+      vanishing: true,
+    };
+    if (roomHasAnyOccupants(vanished)) {
+      vanishedById.set(prevRoom.roomId, vanished);
     }
+  }
+
+  // Keep existing and vanishing rooms in their previous positions so leaving rooms never jump.
+  const nextRooms: Array<OfficeRoomState> = [];
+  const placedRoomIds = new Set<string>();
+  for (const roomId of newSwarmRoomOrder) {
+    const room = nextSwarmRoomsById.get(roomId);
+    if (room) {
+      nextRooms.push(room);
+      placedRoomIds.add(roomId);
+    }
+  }
+  for (const prevRoom of prev.rooms) {
+    const nextRoom =
+      prevRoom.roomId === SOLO_ROOM_ID
+        ? (nextSoloRoom ?? vanishedById.get(SOLO_ROOM_ID))
+        : (nextSwarmRoomsById.get(prevRoom.roomId) ?? vanishedById.get(prevRoom.roomId));
+    if (nextRoom && !placedRoomIds.has(nextRoom.roomId)) {
+      nextRooms.push(nextRoom);
+      placedRoomIds.add(nextRoom.roomId);
+    }
+  }
+  if (nextSoloRoom && !placedRoomIds.has(SOLO_ROOM_ID)) {
+    nextRooms.push(nextSoloRoom);
   }
 
   return {

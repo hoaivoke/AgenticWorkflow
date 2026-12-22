@@ -18,7 +18,7 @@ const ENTER_STAGGER_MS = 350;
 const WALK_SPEED_PX_PER_SEC = 140;
 const MIN_WALK_DURATION_MS = 1_200;
 const MAX_WALK_DURATION_MS = 4_500;
-const LEG_STEP_MS = 260;
+const LEG_CYCLE_MS = 360;
 
 function compactWaypoints(raw: ReadonlyArray<RoomPoint>): Array<RoomPoint> {
   const result: Array<RoomPoint> = [];
@@ -211,29 +211,45 @@ export function startOfficeBotWalk(input: {
     fill: "both",
   });
 
-  // Two-frame pixel leg steps over the exact finite walk duration (zero infinite iterations).
-  const legIterations = Math.max(2, Math.round(plan.durationMs / LEG_STEP_MS));
+  // Two-frame hard-swap pixel leg steps over the exact finite walk duration (zero infinite loops).
+  const legIterations = Math.max(1, Math.round(plan.durationMs / LEG_CYCLE_MS));
   const frameA = walkerEl.querySelector<SVGElement>('[data-walk-frame="a"]');
   const frameB = walkerEl.querySelector<SVGElement>('[data-walk-frame="b"]');
   const legAnims: Array<Animation> = [];
   if (frameA && typeof frameA.animate === "function") {
     legAnims.push(
-      frameA.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: LEG_STEP_MS,
-        iterations: legIterations,
-        easing: "steps(2, end)",
-        delay,
-      }),
+      frameA.animate(
+        [
+          { offset: 0, opacity: 1 },
+          { offset: 0.5, opacity: 1 },
+          { offset: 0.5, opacity: 0 },
+          { offset: 1, opacity: 0 },
+        ],
+        {
+          duration: LEG_CYCLE_MS,
+          iterations: legIterations,
+          easing: "linear",
+          delay,
+        },
+      ),
     );
   }
   if (frameB && typeof frameB.animate === "function") {
     legAnims.push(
-      frameB.animate([{ opacity: 0 }, { opacity: 1 }], {
-        duration: LEG_STEP_MS,
-        iterations: legIterations,
-        easing: "steps(2, end)",
-        delay,
-      }),
+      frameB.animate(
+        [
+          { offset: 0, opacity: 0 },
+          { offset: 0.5, opacity: 0 },
+          { offset: 0.5, opacity: 1 },
+          { offset: 1, opacity: 1 },
+        ],
+        {
+          duration: LEG_CYCLE_MS,
+          iterations: legIterations,
+          easing: "linear",
+          delay,
+        },
+      ),
     );
   }
 
