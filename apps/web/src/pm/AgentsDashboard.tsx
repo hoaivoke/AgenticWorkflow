@@ -432,7 +432,7 @@ const OccupiedDesk = memo(function OccupiedDesk({
         </span>
       </div>
 
-      {/* Caption plate below the desk: name + mood (plus model & stats in spacious mode) */}
+      {/* Caption plate below the desk: name + mood (crowded rooms drop the model, and the stats too when narrow) */}
       <div
         className={cn(
           "flex w-full min-w-0 flex-col gap-0.5 rounded-md border border-border/60 bg-card/85",
@@ -457,18 +457,19 @@ const OccupiedDesk = memo(function OccupiedDesk({
           </Badge>
         </div>
         {!compact ? (
-          <>
-            <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
-              {card.model}
-            </span>
-            <DeskStatsRow
-              tokens={live.tokens}
-              elapsed={elapsed}
-              stepCount={live.stepCount}
-              stepCountPartial={live.stepCountPartial}
-            />
-          </>
+          <span className="min-w-0 truncate font-mono text-3xs text-muted-foreground">
+            {card.model}
+          </span>
         ) : null}
+        {/* Holds one line before stats load, so rows below stay put while bots walk to them. */}
+        <div className={cn("min-h-3.5", compact && "hidden @[54rem]:block")}>
+          <DeskStatsRow
+            tokens={live.tokens}
+            elapsed={elapsed}
+            stepCount={live.stepCount}
+            stepCountPartial={live.stepCountPartial}
+          />
+        </div>
       </div>
     </button>
   );
@@ -576,6 +577,7 @@ const OfficeRoom = memo(function OfficeRoom({
     string,
     { readonly left: number; readonly top: number }
   > | null>(null);
+  const roomLayoutRef = useRef<{ readonly width: number; readonly compact: boolean } | null>(null);
   const deskShiftAnimsRef = useRef<Map<string, Animation> | null>(null);
   const walkerElsRef = useRef<Map<string, HTMLDivElement> | null>(null);
   const activeWalksRef = useRef<Map<
@@ -675,11 +677,18 @@ const OfficeRoom = memo(function OfficeRoom({
     const aisleEl = aisleRef.current;
     if (!roomEl || !doorEl || !aisleEl) return;
 
+    const prevLayout = roomLayoutRef.current;
+    const layout = { width: roomEl.clientWidth, compact: room.compact };
+    roomLayoutRef.current = layout;
+    const resized = prevLayout !== null && prevLayout.width !== layout.width;
+    // Walks aim at measured desks, so a new layout sends them on from where they are now.
+    const desksMoved = resized || (prevLayout !== null && prevLayout.compact !== layout.compact);
+
     for (const occ of currentWalkers) {
       const key = occ.card.threadKey;
       const direction: "enter" | "leave" = occ.presence === "entering" ? "enter" : "leave";
       const existing = activeWalks.get(key);
-      if (existing?.direction === direction) continue;
+      if (existing?.direction === direction && !desksMoved) continue;
 
       let startOverride = null;
       if (existing) {
@@ -725,15 +734,16 @@ const OfficeRoom = memo(function OfficeRoom({
       shiftAnims = new Map();
       deskShiftAnimsRef.current = shiftAnims;
     }
-    const roomRect = roomEl.getBoundingClientRect();
+    // A resize reflows every desk at once; start from the new layout instead of gliding across it.
+    if (resized) prevRects.clear();
     const deskEls = deskElsRef.current;
     if (deskEls) {
       for (const occ of collectRoomOccupants(room)) {
         const key = occ.card.threadKey;
         const deskEl = deskEls.get(key);
         if (!deskEl) continue;
-        const rect = deskEl.getBoundingClientRect();
-        const curr = { left: rect.left - roomRect.left, top: rect.top - roomRect.top };
+        // Offsets ignore transforms, so an update during a glide does not restart it.
+        const curr = { left: deskEl.offsetLeft, top: deskEl.offsetTop };
         const prev = prevRects.get(key);
         prevRects.set(key, curr);
         if (!prev || currentWalkKeys.has(key)) continue;
