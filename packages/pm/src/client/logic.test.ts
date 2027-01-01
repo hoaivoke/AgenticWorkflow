@@ -1,30 +1,54 @@
 import { type PmSwarmBoard } from "@t3tools/contracts/pm";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 
 import { applySwarmBoardEvent, LIVE_SWARM_BOARD_POSTS, withPmWorkers } from "./logic.ts";
-import { pmKey } from "./pmIndex.ts";
+import { EMPTY_PM_INDEX, pmKey } from "./pmIndex.ts";
 
 describe("withPmWorkers", () => {
   const environmentId = EnvironmentId.make("env");
-  const thread = (id: string) => ({ environmentId, id: ThreadId.make(id) });
   const workerKey = (id: string) => threadKey({ environmentId, threadId: ThreadId.make(id) });
-  const workers = new Map([
-    [pmKey(environmentId, "coordinator"), [ThreadId.make("w1"), ThreadId.make("w2")]],
-  ]);
+  const thread = (id: string, over?: { status?: "running"; hasPendingApprovals?: true }) => ({
+    environmentId,
+    id: ThreadId.make(id),
+    hasPendingApprovals: over?.hasPendingApprovals ?? false,
+    hasPendingUserInput: false,
+    connectionPhase: "connected" as const,
+    remoteWorking: false,
+    runtime:
+      over?.status === undefined
+        ? null
+        : ({ status: over.status, lastErrorClass: null } as EnvironmentThreadShell["runtime"]),
+  });
+  const workers = ["w1", "w2"];
+  const index = {
+    swarmWorkersByCoordinator: new Map([
+      [pmKey(environmentId, "coordinator"), workers.map((id) => ThreadId.make(id))],
+    ]),
+    swarmWorkerKeys: workers.map(workerKey),
+  };
+  const shown = new Set(["delegated"]);
+  const hidden = (threads: Parameters<typeof withPmWorkers>[2]) =>
+    [...withPmWorkers(shown, index, threads)].toSorted();
 
-  it("hides workers under a listed coordinator and keeps the set's identity when nothing changes", () => {
-    const shown = new Set(["delegated"]);
-    expect([...withPmWorkers(shown, workers, [thread("coordinator")])].toSorted()).toEqual(
-      ["delegated", workerKey("w1"), workerKey("w2")].toSorted(),
-    );
-    expect(withPmWorkers(shown, new Map(), [thread("coordinator")])).toBe(shown);
+  it("hides workers under a listed coordinator and keeps the set's identity without any", () => {
+    const threads = [thread("coordinator"), thread("w1", { status: "running" }), thread("w2")];
+    expect(hidden(threads)).toEqual(["delegated", ...workers.map(workerKey)].toSorted());
+    expect(withPmWorkers(shown, EMPTY_PM_INDEX, threads)).toBe(shown);
   });
 
-  it("lists workers on their own once their coordinator has no row", () => {
-    const shown = new Set(["delegated"]);
-    expect(withPmWorkers(shown, workers, [thread("w1"), thread("w2")])).toBe(shown);
+  it("without the coordinator's row, lists only the workers that run or need the user", () => {
+    expect(hidden([thread("w1", { status: "running" }), thread("w2")])).toEqual(
+      ["delegated", workerKey("w2")].toSorted(),
+    );
+    expect(hidden([thread("w1", { hasPendingApprovals: true }), thread("w2")])).toEqual(
+      ["delegated", workerKey("w2")].toSorted(),
+    );
+    expect(hidden([thread("w1"), thread("w2")])).toEqual(
+      ["delegated", ...workers.map(workerKey)].toSorted(),
+    );
   });
 });
 

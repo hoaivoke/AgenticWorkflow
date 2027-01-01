@@ -5,7 +5,7 @@ import { withPmWorkers } from "@t3tools/pm/client";
 import { environmentThreadShells } from "../state/threads";
 import { usePmIndex } from "./state";
 
-/** Hides swarm workers that show under their coordinator, as upstream hides delegated children. */
+/** Hides swarm workers from the thread lists, as upstream hides delegated children. */
 export function usePmWorkersUnderParent(
   shownUnderParent: ReadonlySet<string>,
 ): ReadonlySet<string> {
@@ -13,7 +13,7 @@ export function usePmWorkersUnderParent(
   const threads = useAtomValue(environmentThreadShells.quietThreadShellsAtom);
   return withPmWorkers(
     shownUnderParent,
-    index.swarmWorkersByCoordinator,
+    index,
     filterVisibleThreadListThreads(threads, { delegatedUnderParent: shownUnderParent }),
   );
 }
