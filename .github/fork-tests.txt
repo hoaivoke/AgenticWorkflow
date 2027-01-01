@@ -1,4 +1,5 @@
 packages/pm/src/identity.test.ts
+packages/pm/src/client/atoms.test.ts
 packages/pm/src/client/logic.test.ts
 packages/client-runtime/src/state/orchestrationV2Projection.test.ts
 apps/server/src/agentspace/AgentSpacePrompt.test.ts
