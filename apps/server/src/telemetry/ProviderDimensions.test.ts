@@ -115,19 +115,19 @@ it("reports a name outside the bundled catalog only from a vendor list it can tr
   ] as const) {
     expect(label(driver, auth)).toBe(`custom:${driver}`);
   }
-  // Gemini 4 Neon is not in the bundled catalog: Antigravity lists it.
+  // A model outside the bundled catalog that Antigravity lists. t3code-pm: the fork bundles Gemini 4 Neon.
   const neon = (type: string) =>
     modelLabel(
       [
         {
-          ...provider("antigravity", "antigravity", [{ slug: "gemini-4-neon", isCustom: false }]),
+          ...provider("antigravity", "antigravity", [{ slug: "gemini-4-xenon", isCustom: false }]),
           ...signedIn(type),
         },
       ],
       "antigravity",
-      "gemini-4-neon-low",
+      "gemini-4-xenon-low",
     );
-  expect(neon("oauth-personal")).toBe("gemini-4-neon");
+  expect(neon("oauth-personal")).toBe("gemini-4-xenon");
   expect(neon("agent-platform")).toBe("custom:antigravity");
   expect(label("cursor", { status: "ready" })).toBe("acme-private");
   // Another driver's list says nothing about this model.
