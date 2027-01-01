@@ -168,7 +168,16 @@ const setup = Effect.fn(function* (
             ],
       scannedAt: createdAt,
     }),
-    recentThreads: () => Stream.make(candidate),
+    recentThreads: () =>
+      Stream.fromEffect(
+        fs.stat(filePath).pipe(
+          Effect.orDie,
+          Effect.map((now) => ({
+            ...candidate,
+            source: { ...candidate.source, size: Number(now.size) },
+          })),
+        ),
+      ),
   });
   const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
     getById: () => Effect.succeedSome(project),
@@ -316,6 +325,13 @@ it.effect("never brings back a chat or a project the user deleted", () =>
 
     expect((yield* projections.getThreadRecords(threadId, [])).thread.deletedAt).toEqual(deletedAt);
     expect(recreated).toEqual([]);
+    // The longer transcript counts as imported, so later scans do not read it again.
+    const runtimes = yield* ProviderSessionRuntime.ProviderSessionRuntimeRepository;
+    const runtime = (yield* runtimes.list()).find((row) => row.threadId === threadId);
+    const size = Number((yield* fs.stat(file)).size);
+    expect(runtime?.runtimePayload).toMatchObject({
+      importedTranscripts: expect.arrayContaining([expect.objectContaining({ size })]),
+    });
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );
 

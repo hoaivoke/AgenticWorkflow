@@ -328,6 +328,8 @@ const make = Effect.gen(function* () {
           const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
           if (Option.isSome(existing)) {
             if (existing.value.thread.deletedAt !== null && options?.keepDeleted === true) {
+              // Otherwise a transcript that changed after the deletion is read again on every scan.
+              yield* runtimes.recordImportedTranscript({ threadId, source }).pipe(Effect.ignore);
               return "existing" as const;
             }
             // A deleted thread is created again below, in the project that imports it now.
