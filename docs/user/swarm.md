@@ -20,6 +20,17 @@ The second file maps pstack's Cursor names to Agent Space: a `Task` subagent is 
 started with `swarm` action `add`, a background wait is `swarm_wait`, and a Cursor model slug is a
 tier.
 
+The same file covers two more habits:
+
+- **Decisions.** The coordinator checks choices against the project's own `design-principles` and
+  `project-goals` skills when it has them, and tests an idea before recommending it when you ask
+  whether it is worth it. Name `/design-principles`, `/project-goals` or `/empirical-research` in a
+  message to ask for one.
+- **Bugs.** Workers report every bug they can prove. The coordinator lists them in `.t3/bugs.md` in
+  your project, groups the ones that share a cause, and fixes each cause once. Before it changes a
+  setting, it checks whether an earlier fix chose that value, so two bugs cannot keep switching it
+  back and forth. Bugs you did not ask about stay on the list and in the report.
+
 Every worker's kickoff starts with `Read <pstack>/skills/poteto-mode/worker.md before anything
 else.` That file holds the operator's rules: the bar in the brief is the whole bar, make any choice
 you can undo instead of asking, and stop only for a deploy, deleted data, a force-push to a shared
