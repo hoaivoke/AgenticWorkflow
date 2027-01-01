@@ -35,6 +35,10 @@ jobs:
       - name: Setup dependencies
         uses: ./.github/actions/setup-ci-deps
 
+      # Every installed copy is offered this build, so the fork's own tests pass first.
+      - name: Test
+        run: xargs vp test run < .github/fork-tests.txt
+
       - name: Import signing certificate
         env:
           CERT_P12: ${{ secrets.PM_MAC_CERT_P12 }}
@@ -108,4 +112,4 @@ jobs:
             release/*.dmg release/*.zip release/*.blockmap release/latest-mac.yml \
             --target "$GITHUB_SHA" \
             --title "Agent Space $VERSION" \
-            --notes "Built from $GITHUB_SHA. Installed copies update themselves; for a first install, see docs/user/pipelines.md."
+            --notes "Built from $GITHUB_SHA. Installed copies update themselves; for a first install, see docs/user/swarm.md."

@@ -130,31 +130,11 @@ jobs:
             echo "- \`node scripts/pm-i18n.ts check\`: **failed**" >> report.md
           fi
 
-          regression_tests=()
-          for test_file in \
-            packages/pm/src/identity.test.ts \
-            packages/pm/src/client/logic.test.ts \
-            packages/client-runtime/src/state/orchestrationV2Projection.test.ts \
-            apps/server/src/agentspace/AgentSpacePrompt.test.ts \
-            apps/server/src/project/AgentSessionImporter.test.ts \
-            apps/server/src/sessionSync/liveSync.logic.test.ts \
-            apps/server/src/sessionSync/AgentSessionLiveSync.test.ts \
-            apps/server/src/swarm/SwarmService.test.ts \
-            apps/server/src/swarm/SwarmRegressions.test.ts \
-            apps/server/src/swarm/SwarmSizingProgress.test.ts \
-            apps/web/src/pm/end4Theme.test.ts \
-            scripts/build-desktop-artifact.test.ts; do
-            if [ -f "$test_file" ]; then
-              regression_tests+=("$test_file")
-            fi
-          done
-          if [ "${#regression_tests[@]}" -gt 0 ]; then
-            if vp test run "${regression_tests[@]}"; then
-              echo "- Fork regression suite (${#regression_tests[@]} test files): **passed**" >> report.md
-            else
-              all_ok=false
-              echo "- Fork regression suite (${#regression_tests[@]} test files): **failed**" >> report.md
-            fi
+          if xargs vp test run < .github/fork-tests.txt; then
+            echo "- Fork regression suite (\`.github/fork-tests.txt\`): **passed**" >> report.md
+          else
+            all_ok=false
+            echo "- Fork regression suite (\`.github/fork-tests.txt\`): **failed**" >> report.md
           fi
 
           echo "ok=$all_ok" >> "$GITHUB_OUTPUT"
