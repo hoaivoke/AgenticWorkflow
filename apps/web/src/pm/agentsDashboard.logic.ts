@@ -4,6 +4,7 @@ import {
   keptProviderTurns,
   latestProviderTurnTokenUsage,
 } from "@t3tools/client-runtime/state/context-window";
+import { threadKey as entityKey } from "@t3tools/client-runtime/state/entities";
 import type {
   EnvironmentProject,
   EnvironmentThreadShell,
@@ -1251,7 +1252,7 @@ export function toAgentGroups(
 
   const swarmWorkerKeySet = new Set(pmIndex.swarmWorkerKeys);
   const soloGroups: Array<Extract<AgentGroup, { kind: "solo" }>> = soloShells.map((shell) => {
-    const key = scopedThreadKey({ environmentId: shell.environmentId, threadId: shell.id });
+    const key = entityKey({ environmentId: shell.environmentId, threadId: shell.id });
     return {
       kind: "solo",
       agent: toAgentCard(shell, projectLookup, driverLookup, resolve, {

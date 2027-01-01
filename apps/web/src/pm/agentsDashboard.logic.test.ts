@@ -1,4 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
   presentThreadShell,
   type EnvironmentProject,
@@ -138,9 +139,7 @@ function makeSwarmIndex(
   const workerIds = workers.map((shell) => shell.id);
   return {
     swarmWorkersByCoordinator: new Map([[coordKey, workerIds]]),
-    swarmWorkerKeys: workerIds.map((threadId) =>
-      scopedThreadKey({ environmentId: ENV_ID, threadId }),
-    ),
+    swarmWorkerKeys: workerIds.map((threadId) => threadKey({ environmentId: ENV_ID, threadId })),
   };
 }
 
@@ -410,6 +409,12 @@ describe("toAgentGroups", () => {
       status: "preparing",
       createdAtIso: "2026-04-01T12:00:00.000Z",
     });
+    const leftWorker = makeShell({
+      id: "worker-left",
+      title: "Swarm: @left",
+      status: "running",
+      createdAtIso: "2026-04-01T11:00:00.000Z",
+    });
     const soloArchived = makeShell({
       id: "solo-archived",
       title: "Archived live",
@@ -428,9 +433,11 @@ describe("toAgentGroups", () => {
       swarmWorkersByCoordinator: new Map([
         [parkedCoordKey, [activeWorker.id, doneWorker.id, archivedWorker.id]],
         [inactiveCoordKey, [inactiveWorker.id]],
+        // Its coordinator is archived, so the worker shows alone.
+        [scopedThreadKey({ environmentId: ENV_ID, threadId: soloArchived.id }), [leftWorker.id]],
       ]),
-      swarmWorkerKeys: [activeWorker, doneWorker, archivedWorker, inactiveWorker].map((shell) =>
-        scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id }),
+      swarmWorkerKeys: [activeWorker, doneWorker, archivedWorker, inactiveWorker, leftWorker].map(
+        (shell) => threadKey({ environmentId: ENV_ID, threadId: shell.id }),
       ),
     };
 
@@ -445,12 +452,13 @@ describe("toAgentGroups", () => {
         archivedWorker,
         inactiveCoord,
         inactiveWorker,
+        leftWorker,
       ],
       PROJECTS,
       pmIndex,
     );
 
-    expect(groups.map((group) => group.kind)).toEqual(["swarm", "solo"]);
+    expect(groups.map((group) => group.kind)).toEqual(["swarm", "solo", "solo"]);
     const swarm = groups[0]!;
     if (swarm.kind === "swarm") {
       expect(swarm.coordinator.mood).toBe("waiting");
@@ -465,6 +473,7 @@ describe("toAgentGroups", () => {
       expect(solo.agent.title).toBe("Solo refactor");
       expect(solo.agent.mood).toBe("working");
     }
+    expect(groups[2]).toMatchObject({ kind: "solo", agent: { memberName: "left" } });
   });
 
   it("counts the coordinator alongside workers in the room header and caps live projections at 16 newest active seats", () => {
@@ -1031,7 +1040,7 @@ describe("office room seats and presence transitions", () => {
         [coordBKey, [workerB.id]],
       ]),
       swarmWorkerKeys: [workerA, workerB].map((shell) =>
-        scopedThreadKey({ environmentId: ENV_ID, threadId: shell.id }),
+        threadKey({ environmentId: ENV_ID, threadId: shell.id }),
       ),
     };
 
@@ -1288,7 +1297,7 @@ describe("office room seats and presence transitions", () => {
           [keyOf(first), [worker.id]],
           [keyOf(second), []],
         ]),
-        swarmWorkerKeys: [keyOf(worker)],
+        swarmWorkerKeys: [threadKey({ environmentId: ENV_ID, threadId: worker.id })],
       }),
       options,
     );
