@@ -19,7 +19,7 @@ Agent Space is an unofficial fork of [T3 Code](https://github.com/pingdotgg/t3co
 
 ### Swarm is the default
 
-A new thread's first message makes it a **Swarm coordinator** running pstack's poteto-mode. It picks a playbook, keeps a todo list and starts a fresh worker for each task on a shared board:
+A new thread's first message makes it a **Swarm coordinator** running pstack's poteto-mode. It picks a playbook, keeps a todo list, starts workers on a shared board and sends follow-ups to the worker that already has the context:
 
 - Workers get a **tier** instead of a pinned model, so routing picks an account with usage left.
 - Parallel writers get their own **worktree**; readers and reviewers share yours.
@@ -40,11 +40,7 @@ Change the default for new threads in **Settings → Agent Space → New threads
 
 Agent Space bundles a pinned copy of [pstack](https://github.com/backnotprop/pstack) (MIT) and writes it to `~/.t3-pm/userdata/pstack/` on start. The coordinator reads poteto-mode's `SKILL.md` and an Agent Space harness file that maps pstack's Cursor names to Swarm tools. Every worker starts by reading pstack's `worker.md`; a worker started as a `poteto-agent` also reads pstack's agent file. Update the copy with `vp run pstack:sync -- --ref <commit>`.
 
-| Tier     | Used for                       | Models tried                                                  |
-| -------- | ------------------------------ | ------------------------------------------------------------- |
-| small    | Light research and small tasks | GPT Sol (medium), Claude Sonnet (medium)                      |
-| mid      | Normal work                    | Gemini Helium (high), Claude Opus (medium)                    |
-| frontier | Heavy-duty work                | GPT Astra (medium), Gemini Neon (medium), Claude Opus (xhigh) |
+The three tiers are small (light research), mid (normal work) and frontier (heavy-duty work). The [tier table](./docs/user/swarm.md#how-a-model-is-picked) lists the models each one tries.
 
 When an account runs out of usage, work moves to another account or vendor **in the same tier** instead of waiting. See [Swarm and pstack](./docs/user/swarm.md).
 
@@ -71,7 +67,7 @@ Agent Space has its own app, its own `t3-pm` command and its own data folder (`~
 
 ### Phone
 
-The official T3 Code phone apps can pair with an Agent Space computer over Tailscale or your local network (**Settings → Connections**, then scan the QR code). PMs and swarms show there as normal threads.
+The official T3 Code phone apps can pair with an Agent Space computer over Tailscale or your local network (**Settings → Connections**, then scan the QR code). Swarm workers show there as normal threads.
 
 ## Development
 
