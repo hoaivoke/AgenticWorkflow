@@ -134,6 +134,16 @@ export class HandoffBranchDivergedError extends Schema.TaggedError<HandoffBranch
   }
 }
 
+/** No branch here shares the sent work's first commit. */
+export class HandoffDifferentRepositoryError extends Schema.TaggedError<HandoffDifferentRepositoryError>()(
+  "HandoffDifferentRepositoryError",
+  { repoRoot: Schema.String },
+) {
+  override get message(): string {
+    return "This code belongs to a different repository than that project. Nothing was moved.";
+  }
+}
+
 /**
  * A git step failed, or left something other than what the handoff needs.
  * `step` says which; the git failure, when there is one, is the cause.
@@ -157,6 +167,7 @@ export type HandoffGitError =
   | HandoffMissingBaseError
   | HandoffBranchCheckedOutError
   | HandoffBranchDivergedError
+  | HandoffDifferentRepositoryError
   | HandoffGitStepError;
 
 /**
@@ -2109,7 +2120,8 @@ const make = Effect.gen(function* () {
       const base = yield* git(repoRoot, ["bundle", "verify", input.bundlePath], {
         allowNonZeroExit: true,
       });
-      if (base.exitCode !== 0) {
+      const builtOnRemote = base.exitCode !== 0;
+      if (builtOnRemote) {
         const missing = Array.from(
           base.stderr.matchAll(/^error: ([0-9a-f]{64}|[0-9a-f]{40})(?:\s|$)/gm),
           (match) => match[1],
@@ -2231,6 +2243,25 @@ const make = Effect.gen(function* () {
               detail: "The bundle does not hold the subagent work it was sent with.",
             });
           }
+        }
+      }
+
+      // Only branches prove the match: an earlier wrong move can leave another repository's
+      // objects here. Commits this repository's own remote just served prove it too, and a clone
+      // made while that remote was empty has no branch yet.
+      if (!builtOnRemote) {
+        const root = yield* out(repoRoot, [
+          "rev-list",
+          "--first-parent",
+          "--max-parents=0",
+          input.tip,
+        ]);
+        const roots = ["rev-list", "--max-parents=0", "--branches", "--remotes"];
+        if (
+          !(yield* ok(repoRoot, ["merge-base", "--is-ancestor", root, "HEAD"])) &&
+          !(yield* out(repoRoot, roots)).split(/\r?\n/).includes(root)
+        ) {
+          return yield* new HandoffDifferentRepositoryError({ repoRoot });
         }
       }
 
