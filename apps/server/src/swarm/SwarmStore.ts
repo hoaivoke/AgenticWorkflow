@@ -212,6 +212,12 @@ export class SwarmStore extends Context.Service<
       readonly waitSinceSeq?: number | undefined;
       readonly mentionsOnly?: boolean | undefined;
     }) => Effect.Effect<void, PmError>;
+    /** Replaces a member's profile words, such as its tier after an escalation. */
+    readonly updateMemberRole: (input: {
+      readonly swarmId: string;
+      readonly name: string;
+      readonly role: string | null;
+    }) => Effect.Effect<void, PmError>;
     readonly updateMemberChannels: (input: {
       readonly swarmId: string;
       readonly name: string;
@@ -454,6 +460,18 @@ const make = Effect.gen(function* () {
     );
 
   // A killed member stays killed: a delayed wakeup or shell sync must not revive it.
+  const updateMemberRole = (input: {
+    readonly swarmId: string;
+    readonly name: string;
+    readonly role: string | null;
+  }) =>
+    wrapSql(
+      sql`
+        UPDATE pm_swarm_members SET role = ${input.role}
+        WHERE swarm_id = ${input.swarmId} AND name = ${input.name}
+      `.pipe(Effect.asVoid),
+    );
+
   const updateMemberState = (input: {
     readonly swarmId: string;
     readonly name: string;
@@ -684,6 +702,7 @@ const make = Effect.gen(function* () {
     getMember,
     insertMember,
     updateMemberState,
+    updateMemberRole,
     updateMemberChannels,
     listChannels,
     upsertChannel,

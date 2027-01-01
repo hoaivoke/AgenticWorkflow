@@ -545,6 +545,118 @@ describe("Swarm mode MCP toolkit & service", () => {
     }).pipe(Effect.scoped, Effect.provide(harness(world)));
   });
 
+  it.effect(
+    "a worker that hits its limit while the board is open still moves to another model",
+    () => {
+      const world = makeWorld();
+      return Effect.gen(function* () {
+        const { coordId, worker } = yield* coordinatorWithWorker(world, "coord-read-first");
+        const service = yield* SwarmService.SwarmService;
+        const stopped = {
+          ...world.shells.get(worker)!,
+          status: "failed" as const,
+          activeRunId: null,
+          lastErrorClass: "usage_limit" as const,
+        };
+        world.shells.set(worker, stopped);
+
+        const board = yield* service.getBoardForThread(coordId);
+        expect(board!.members[0]!.state).toBe("stopped");
+        yield* service.syncMemberOnThreadShell(stopped);
+
+        const after = yield* service.getBoardForThread(coordId);
+        expect(after!.posts.at(-1)?.text).toContain("[failover] @w hit its usage limit");
+      }).pipe(Effect.provide(harness(world)));
+    },
+  );
+
+  it.effect("the coordinator hears of every worker that ends without reporting", () => {
+    const world = makeWorld();
+    const told = (coordId: string) => messagesTo(world, coordId).map((message) => message.text);
+    return Effect.gen(function* () {
+      const { coordId, worker } = yield* coordinatorWithWorker(world, "coord-quiet-end");
+      const service = yield* SwarmService.SwarmService;
+      const endTurn = Effect.suspend(() => {
+        const ended = { ...world.shells.get(worker)!, status: "idle" as const, activeRunId: null };
+        world.shells.set(worker, ended);
+        return service.syncMemberOnThreadShell(ended);
+      });
+
+      const post = Effect.fn(function* (text: string) {
+        const shell = world.shells.get(worker)!;
+        const running = { ...shell, status: "running" as const, activeRunId: RunId.make("run:w") };
+        world.shells.set(worker, running);
+        yield* service.syncMemberOnThreadShell(running);
+        expect((yield* callAs(world, worker, "post_message", { text })).seq).toBeGreaterThan(0);
+      });
+
+      yield* post("Starting on it.");
+      expect(told(coordId)).toHaveLength(0);
+      yield* endTurn;
+      expect(told(coordId)).toHaveLength(1);
+      expect(told(coordId)[0]).toContain("[idle] @w ended its turn without posting a report.");
+
+      // A report in bold reaches the coordinator, so the end of that turn adds no notice.
+      yield* callAs(world, coordId, "post_message", { text: "@w carry on" });
+      yield* post("**@coordinator [done]** Shipped.");
+      expect(told(coordId)).toHaveLength(2);
+      yield* endTurn;
+      expect(told(coordId)).toHaveLength(2);
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("workers share a coordinator's worktree, and a kill holds what was queued", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const { coordId } = yield* coordinatorWithWorker(world, "coord-in-worktree");
+      expect(world.launches.at(-1)!.workspaceStrategy).toEqual({ type: "root" });
+      world.shells.set(coordId, {
+        ...world.shells.get(coordId)!,
+        worktreePath: "/wt/feature",
+        branch: "feature",
+      });
+      yield* callAs(world, coordId, "swarm", { action: "add", name: "reader", brief: "Read it" });
+      const launch = world.launches.at(-1)!;
+      expect(launch.workspaceStrategy).toEqual({
+        type: "existing_worktree",
+        worktreePath: "/wt/feature",
+        branch: "feature",
+      });
+
+      world.shells.set(launch.threadId!, {
+        ...world.shells.get(launch.threadId!)!,
+        activeRunId: RunId.make("run:reader"),
+      });
+      yield* callAs(world, coordId, "swarm", { action: "kill", name: "reader" });
+      expect(world.commands.find((command) => command.type === "run.interrupt")).toMatchObject({
+        threadId: launch.threadId,
+        holdQueue: true,
+      });
+    }).pipe(Effect.provide(harness(world)));
+  });
+
+  it.effect("each escalation climbs from the last one, and failover keeps the raised tier", () => {
+    const world = makeWorld();
+    return Effect.gen(function* () {
+      const coordId = coordinatorOn(world, "coord-escalate", "claudeAgent");
+      yield* callAs(world, coordId, "swarm", {
+        action: "add",
+        name: "w",
+        tier: "small",
+        brief: "brief",
+      });
+      const roleOf = Effect.fn(function* () {
+        const board = yield* (yield* SwarmService.SwarmService).getBoardForThread(coordId);
+        return board!.members[0]!.role;
+      });
+      expect(yield* roleOf()).toBe("small");
+      yield* callAs(world, coordId, "swarm", { action: "model", name: "w", escalate: 1 });
+      expect(yield* roleOf()).toBe("mid");
+      yield* callAs(world, coordId, "swarm", { action: "model", name: "w", escalate: 1 });
+      expect(yield* roleOf()).toBe("frontier");
+    }).pipe(Effect.provide(harness(world)));
+  });
+
   it.effect("live board: a change while the first board is read still arrives", () => {
     const world = makeWorld();
     return Effect.gen(function* () {

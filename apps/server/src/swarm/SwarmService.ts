@@ -187,7 +187,8 @@ const matchesMember = (memberName: string, target: string) =>
 function parseMentions(text: string): ReadonlyArray<string> {
   const seen = new Set<string>();
   const mentions: Array<string> = [];
-  for (const match of text.matchAll(/(?:^|\s)@(#?[a-z0-9][a-z0-9_-]*)/giu)) {
+  // Markdown may open right before the mention, as in `**@coordinator [done]**`.
+  for (const match of text.matchAll(/(?:^|[\s*([])@(#?[a-z0-9][a-z0-9_-]*)/giu)) {
     const token = match[1]?.toLowerCase();
     if (!token || seen.has(token)) continue;
     seen.add(token);
@@ -209,6 +210,12 @@ function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
     )
   );
 }
+
+/** Whether a worker's post wakes the coordinator, so the coordinator knows how the turn went. */
+const reachesCoordinator = (post: SwarmPostRow) =>
+  post.mentions.includes("coordinator") ||
+  post.mentions.includes("all") ||
+  /^\[(?:done|blocked)\]/i.test(post.text);
 
 /** A worker's post that wakes other workers rather than reporting to the coordinator. */
 const isPeerPost = (post: SwarmPostRow) =>
@@ -436,7 +443,6 @@ const make = Effect.gen(function* () {
     readonly resumeContextByMember?: ReadonlyMap<string, string> | undefined;
   }) {
     const mentionSet = new Set(input.post.mentions);
-    const allBroadcast = mentionSet.has("all");
     const channelBroadcast = mentionSet.has(`#${input.post.channel.toLowerCase()}`);
 
     let peerChain = 0;
@@ -519,11 +525,9 @@ const make = Effect.gen(function* () {
     const userPostForCoordinator = input.post.sender === "user" && mentionSet.size === 0;
     const wakeCoordinator =
       input.post.sender !== "coordinator" &&
-      (mentionSet.has("coordinator") ||
-        allBroadcast ||
+      (reachesCoordinator(input.post) ||
         channelBroadcast ||
         userPostForCoordinator ||
-        /^\[(?:done|blocked)\]/i.test(input.post.text) ||
         /^\[stall\]/i.test(input.post.text));
     if (wakeCoordinator) {
       const id = yield* newId;
@@ -821,7 +825,8 @@ const make = Effect.gen(function* () {
       });
     }
     return {
-      tier: resolution.tier,
+      /** The tier asked for, kept even when another tier's model had to stand in. */
+      raisedTier: input.escalate === undefined ? undefined : escalateTier(tier, input.escalate),
       selection: decodeModelSelection({
         instanceId: ProviderInstanceId.make(resolution.selection.instanceId),
         model: resolution.selection.model,
@@ -1208,7 +1213,7 @@ const make = Effect.gen(function* () {
       }
 
       const next = input.modelSelection
-        ? { selection: input.modelSelection, tier: undefined }
+        ? { selection: input.modelSelection, raisedTier: undefined }
         : yield* pickModelFor({
             member: target,
             current: targetShell.modelSelection,
@@ -1220,6 +1225,13 @@ const make = Effect.gen(function* () {
       const progress = yield* captureFallbackProgress(swarm, target);
       const resumeBlock = renderBoundedResumeContext(progress, "model_switch");
       yield* setMemberModel(target, nextModelSelection);
+      if (next.raisedTier !== undefined) {
+        yield* store.updateMemberRole({
+          swarmId: swarm.swarmId,
+          name: target.name,
+          role: encodeProfile({ ...decodeProfile(target.role), tier: next.raisedTier }),
+        });
+      }
       const at = yield* nowIso;
       const post = yield* store.appendPost({
         swarmId: swarm.swarmId,
@@ -1328,6 +1340,8 @@ const make = Effect.gen(function* () {
               threadId: ThreadId.make(m.threadId),
               runId: targetShell.activeRunId,
               reason: "Killed from swarm board",
+              // Otherwise a wakeup queued behind this run starts the killed worker again.
+              holdQueue: true,
             })
             .pipe(Effect.ignore);
         }
@@ -1613,7 +1627,13 @@ const make = Effect.gen(function* () {
     const workspaceStrategy: OrchestrationV2ThreadLaunchWorkspaceStrategy =
       workspaceMode === "worktree"
         ? { type: "worktree", baseRef: callerShell.branch ?? "main" }
-        : { type: "root" };
+        : callerShell.worktreePath !== null
+          ? {
+              type: "existing_worktree",
+              worktreePath: callerShell.worktreePath,
+              ...(callerShell.branch === null ? {} : { branch: callerShell.branch }),
+            }
+          : { type: "root" };
 
     let forkContextBlock = "";
     if (input.fork !== undefined) {
@@ -1775,6 +1795,23 @@ const make = Effect.gen(function* () {
       })),
     );
 
+  /** Whether a parked member is still finishing the turn that called swarm_wait. */
+  const isFinishingParkTurn = (member: SwarmMemberRow, shell: OrchestrationV2ThreadShell) =>
+    member.state === "waiting" &&
+    shell.latestRunId !== null &&
+    parkedRunIdByThread.get(member.threadId) === shell.latestRunId;
+
+  const observedState = (
+    member: SwarmMemberRow,
+    shell: OrchestrationV2ThreadShell,
+  ): SwarmMemberState => {
+    if (RUNNING_STATUSES.has(shell.status)) {
+      return isFinishingParkTurn(member, shell) ? member.state : "working";
+    }
+    if (STOPPED_STATUSES.has(shell.status)) return "stopped";
+    return member.state === "working" ? "waiting" : member.state;
+  };
+
   const boardFor = Effect.fn("SwarmService.boardFor")(function* (
     threadId: string,
     readPosts: (
@@ -1786,38 +1823,18 @@ const make = Effect.gen(function* () {
   ): Effect.fn.Return<SwarmBoardSnapshot | null, PmError> {
     const ctx = yield* store.findSwarmForThread(threadId);
     if (ctx === null) return null;
+    // Shown from the live threads and never saved: syncMemberOnThreadShell acts on the change from
+    // the saved state, so a read that saved it would hide a stop from failover and the coordinator.
     const storedMembers = yield* store.listMembers(ctx.swarm.swarmId);
     const members = yield* Effect.forEach(storedMembers, (member) =>
-      Effect.gen(function* () {
-        if (member.state === "killed") return member;
-        const shell = yield* threads
-          .getThreadShell(ThreadId.make(member.threadId))
-          .pipe(Effect.orElseSucceed(() => null));
-        if (shell === null) return member;
-        let nextState: SwarmMemberState = member.state;
-        if (RUNNING_STATUSES.has(shell.status)) {
-          const stillFinishingParkTurn =
-            member.state === "waiting" &&
-            shell.latestRunId !== null &&
-            parkedRunIdByThread.get(member.threadId) === shell.latestRunId;
-          if (!stillFinishingParkTurn) {
-            parkedRunIdByThread.delete(member.threadId);
-            nextState = "working";
-          }
-        } else {
-          parkedRunIdByThread.delete(member.threadId);
-          if (STOPPED_STATUSES.has(shell.status)) {
-            nextState = "stopped";
-          } else if (member.state === "working") {
-            nextState = "waiting";
-          }
-        }
-        if (nextState === member.state) return member;
-        yield* store
-          .updateMemberState({ swarmId: ctx.swarm.swarmId, name: member.name, state: nextState })
-          .pipe(Effect.ignore);
-        return { ...member, state: nextState };
-      }),
+      member.state === "killed"
+        ? Effect.succeed(member)
+        : threads.getThreadShell(ThreadId.make(member.threadId)).pipe(
+            Effect.orElseSucceed(() => null),
+            Effect.map((shell) =>
+              shell === null ? member : { ...member, state: observedState(member, shell) },
+            ),
+          ),
     );
     const channels = yield* store.listChannels(ctx.swarm.swarmId);
     const { posts, hasOlderPosts } = yield* readPosts(ctx.swarm.swarmId);
@@ -2011,7 +2028,7 @@ const make = Effect.gen(function* () {
 
   /**
    * Keeps a member's state in step with its thread, and tells the coordinator when a worker
-   * stops, or ends a turn without a word on the board, instead of waiting for the stall monitor.
+   * stops, or ends a turn without reporting to the coordinator, instead of waiting for the stall monitor.
    */
   const syncMemberOnThreadShell = Effect.fn("SwarmService.syncMemberOnThreadShell")(function* (
     shell: OrchestrationV2ThreadShell,
@@ -2026,12 +2043,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
 
     if (RUNNING_STATUSES.has(shell.status)) {
-      // A parked member stays parked only while it finishes the turn that called swarm_wait.
-      const stillFinishingParkTurn =
-        member.state === "waiting" &&
-        shell.latestRunId !== null &&
-        parkedRunIdByThread.get(shell.id) === shell.latestRunId;
-      if (!stillFinishingParkTurn && member.state !== "working") {
+      if (!isFinishingParkTurn(member, shell) && member.state !== "working") {
         parkedRunIdByThread.delete(shell.id);
         yield* update("working");
         yield* changed(member.swarmId);
@@ -2102,7 +2114,8 @@ const make = Effect.gen(function* () {
     const posts = yield* store
       .listPosts({ swarmId: member.swarmId, since: member.waitSinceSeq, limit: 500 })
       .pipe(Effect.orElseSucceed(() => []));
-    if (posts.some((post) => post.sender === member.name)) return;
+    const lastPost = posts.findLast((post) => post.sender === member.name);
+    if (lastPost !== undefined && reachesCoordinator(lastPost)) return;
     yield* captureFallbackProgress(swarm, member).pipe(Effect.ignore({ log: true }));
     const records = yield* threads
       .getThreadRecords(ThreadId.make(member.threadId), ["messages"])
@@ -2113,7 +2126,7 @@ const make = Effect.gen(function* () {
       ?.text.trim();
     yield* notifyCoordinator(
       swarm,
-      `[idle] @${member.name} ended its turn without posting to the board.${lastReply ? ` Its last reply:\n${tail(lastReply, NOTICE_TAIL_CHARS)}` : ""}`,
+      `[idle] @${member.name} ended its turn without posting a report.${lastReply ? ` Its last reply:\n${tail(lastReply, NOTICE_TAIL_CHARS)}` : ""}`,
     ).pipe(Effect.ignore({ log: true }));
   });
 
