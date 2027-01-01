@@ -1966,7 +1966,7 @@ it.live(
         yield* a.handoff.start_();
         yield* createThread(a, laptopRepo);
         expect((yield* a.handoff.options(threadId)).options).toMatchObject([
-          { environmentId: box.environmentId, projectId: null, projectSelectionRequired: true },
+          { environmentId: box.environmentId, projectId: "project:box", reason: null },
         ]);
         const send = (id: string, text: string) =>
           a.orchestrator.dispatch({

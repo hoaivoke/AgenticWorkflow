@@ -422,6 +422,25 @@ describe("buildProjectGroups", () => {
     expect(groups[1]?.label).toBe("julius/t3code-fork");
   });
 
+  it("groups the same repository without a remote across machines by its first commit", () => {
+    const local = { repositoryIdentity: null, rootCommit: "aaa", title: "Research" };
+    const projects = [
+      makeProject("here", "/work/research", local),
+      makeProject("there", "/home/me/research", {
+        ...local,
+        environmentId: EnvironmentId.make("remote"),
+      }),
+      makeProject("other", "/work/other", { ...local, rootCommit: "bbb" }),
+    ];
+    const grouped = (mode: ProjectGroupingSettings["sidebarProjectGroupingMode"]) =>
+      buildProjectGroups({ projects, settings: settings(mode) }).map((group) =>
+        group.members.map((member) => member.project.id),
+      );
+
+    expect(grouped("repository")).toEqual([["here", "there"], ["other"]]);
+    expect(grouped("separate")).toEqual([["here"], ["there"], ["other"]]);
+  });
+
   it("applies a physical-project override without dropping its siblings", () => {
     const first = makeProject("t3code", "/work/t3code");
     const second = makeProject("t3code-2", "/work/t3code-2");

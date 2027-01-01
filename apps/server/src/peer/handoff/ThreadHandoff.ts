@@ -387,13 +387,15 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
     // The project's own identity reads blank while its cache is cold.
-    const identity =
+    const repository =
       here === undefined
         ? null
-        : yield* repositoryIdentities
-            .resolve(here.workspaceRoot)
-            .pipe(Effect.orElseSucceed(() => null));
-    if (identity === null) {
+        : yield* Effect.all({
+            repositoryIdentity: repositoryIdentities.resolve(here.workspaceRoot),
+            rootCommit: repositoryIdentities.rootCommit(here.workspaceRoot),
+          }).pipe(Effect.orElseSucceed(() => null));
+    const identity = repository?.repositoryIdentity ?? null;
+    if (repository === null || (identity === null && repository.rootCommit === null)) {
       return {
         projectId: null,
         projectSelectionRequired: true,
@@ -412,7 +414,7 @@ const make = Effect.gen(function* () {
       for (const row of page.projects) rowsById.set(row.id, row);
       cursor = page.nextCursor;
     }
-    const matches = projectsWithRepository([...rowsById.values()], identity).map(
+    const matches = projectsWithRepository([...rowsById.values()], repository).map(
       ({ id, title, workspaceRoot }): ThreadHandoffProjectChoice => ({ id, title, workspaceRoot }),
     );
     if (matches.length === 1) return { projectId: matches[0]!.id, reason: null } as const;
@@ -421,7 +423,7 @@ const make = Effect.gen(function* () {
       projectSelectionRequired: true,
       reason:
         matches.length === 0
-          ? `No project there has this repository (${repositoryGroupingKeyOf(identity)}). Add it there first.`
+          ? `No project there has this repository${identity === null ? "" : ` (${repositoryGroupingKeyOf(identity)})`}. Add it there first.`
           : `Several projects there have this repository; pick one: ${matches.map((p) => p.title).join(", ")}.`,
       ...(matches.length > 1 ? { projectChoices: matches } : {}),
     } as const;

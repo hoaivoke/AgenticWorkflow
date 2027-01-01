@@ -257,13 +257,15 @@ const make = Effect.gen(function* () {
     );
     // The project's own identity is a one-minute cache that reads blank when
     // cold, so resolve it here, as the other side's t3_project_list does.
-    const identity =
+    const repository =
       here === undefined
         ? null
-        : yield* repositoryIdentities
-            .resolve(here.workspaceRoot)
-            .pipe(Effect.orElseSucceed(() => null));
-    if (identity === null) {
+        : yield* Effect.all({
+            repositoryIdentity: repositoryIdentities.resolve(here.workspaceRoot),
+            rootCommit: repositoryIdentities.rootCommit(here.workspaceRoot),
+          }).pipe(Effect.orElseSucceed(() => null));
+    const identity = repository?.repositoryIdentity ?? null;
+    if (repository === null || (identity === null && repository.rootCommit === null)) {
       return yield* new OrchestratorMcpFailure({
         code: "target_required",
         message: "Pass target.projectId: this thread's project has no repository to match there.",
@@ -280,13 +282,15 @@ const make = Effect.gen(function* () {
       rows.push(...listed.projects);
       cursor = listed.nextCursor;
     }
-    const matches = projectsWithRepository(rows, identity);
+    const matches = projectsWithRepository(rows, repository);
     if (matches.length === 1) return matches[0]!.id;
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
       message:
         matches.length === 0
-          ? `No project there has this repository (${repositoryGroupingKeyOf(identity)}). Pass target.projectId; t3_project_list with this environmentId lists them. To bring the repository there, use t3_project_clone and then t3_project_create with this environmentId.`
+          ? identity === null
+            ? "No project there has this repository, and it has no remote to clone from. Pass target.projectId; t3_project_list with this environmentId lists them."
+            : `No project there has this repository (${repositoryGroupingKeyOf(identity)}). Pass target.projectId; t3_project_list with this environmentId lists them. To bring the repository there, use t3_project_clone and then t3_project_create with this environmentId.`
           : `Several projects there have this repository: ${matches.map((project) => `${project.title} (${project.id})`).join(", ")}. Pass target.projectId.`,
     });
   });

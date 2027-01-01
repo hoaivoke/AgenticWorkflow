@@ -35,8 +35,7 @@ export function useHandoffProject(
           ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
         ]
       : synced;
-  const identity = source?.repositoryIdentity;
-  const matches = identity && !projectChoices ? projectsWithRepository(synced, identity) : [];
+  const matches = source && !projectChoices ? projectsWithRepository(synced, source) : [];
   const project =
     candidates.find(
       (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
