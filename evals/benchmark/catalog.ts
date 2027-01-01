@@ -4,7 +4,7 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";

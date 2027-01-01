@@ -6,8 +6,10 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Command, Flag } from "effect/cli";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { format } from "vite-plus/fmt";
 
 const REPOSITORY = "https://github.com/backnotprop/pstack";

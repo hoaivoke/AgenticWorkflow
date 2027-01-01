@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { EnvironmentId, ProjectId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderSnapshot } from "@t3tools/pipelines";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

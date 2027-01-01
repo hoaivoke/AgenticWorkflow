@@ -2,13 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import {
-  PM_WS_METHODS,
-  PmError,
-  PmRpcGroup,
-  type PmSubscribeEvent,
-  RpcScopeAuthorization,
-} from "@t3tools/contracts";
+import { PM_WS_METHODS, PmError, PmRpcGroup, type PmSubscribeEvent } from "@t3tools/contracts/pm";
+import { RpcScopeAuthorization } from "@t3tools/contracts/rpc";
 
 import { AgentSpaceSettings } from "../agentspace/AgentSpaceSettings.ts";
 import { RpcInstrumentation } from "../observability/RpcInstrumentation.ts";

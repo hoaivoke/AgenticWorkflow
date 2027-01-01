@@ -1,5 +1,7 @@
 // pipelines: usage-limit-aware account snapshot helper shared by Swarm routing.
-import { PmError, ThreadId, type OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { PmError } from "@t3tools/contracts/pm";
 import { usageWindowScope, type ProviderSnapshot } from "@t3tools/pipelines";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

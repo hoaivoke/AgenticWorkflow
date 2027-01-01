@@ -1,4 +1,4 @@
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts/environment";
 import { PM_TRUSTED_DESKTOP_ORIGINS } from "@t3tools/pm/identity"; // t3code-pm:
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;

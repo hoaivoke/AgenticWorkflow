@@ -17,6 +17,7 @@ export type ThemeEditorSessionInput = {
 
 export type ThemeEditorSession = ThemeEditorSessionInput & {
   id: number;
+  opener: HTMLElement | null;
 };
 
 type ThemeEditorStore = {
@@ -30,7 +31,8 @@ let nextSessionId = 0;
 export const useThemeEditorStore = create<ThemeEditorStore>((set) => ({
   session: null,
   openThemeEditor: (session) => {
-    const open = () => set({ session: { ...session, id: ++nextSessionId } });
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const open = () => set({ session: { ...session, id: ++nextSessionId, opener } });
     // A copy of an end4 preset must carry its wallpaper, so open once the art chunk is in.
     if (session.seedThemeId !== null && end4ArtPending(session.seedThemeId)) {
       void loadEnd4ThemeArt(session.seedThemeId).then(open);

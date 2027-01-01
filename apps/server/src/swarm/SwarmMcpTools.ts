@@ -1,11 +1,11 @@
-import {
-  ModelSelection,
-  OrchestratorMcpFailure,
-  PmAppVerifyTargetKind,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PmAppVerifyTargetKind } from "@t3tools/contracts/pm";
 import { Tier } from "@t3tools/pipelines";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 import * as Schema from "effect/Schema";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";

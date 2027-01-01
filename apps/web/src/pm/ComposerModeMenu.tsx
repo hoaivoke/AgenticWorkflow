@@ -1,4 +1,5 @@
-import type { AgentSpaceDefaultMode, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { AgentSpaceDefaultMode } from "@t3tools/contracts/pm";
 import { T, useGT, Var } from "gt-react";
 import { CheckIcon, UserIcon, UsersIcon } from "lucide-react";
 import { useState } from "react";

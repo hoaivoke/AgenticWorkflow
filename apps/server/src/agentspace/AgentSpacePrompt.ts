@@ -3,7 +3,7 @@
 // A thread's first user message runs as a Swarm coordinator by default; `/solo` opts that
 // thread out, and `/swarm` starts a swarm in any thread. `/boost`, `/grill-me` and `/learn` are
 // small prompt templates. Every command works on every provider because it becomes plain text.
-import type { AgentSpaceDefaultMode } from "@t3tools/contracts";
+import type { AgentSpaceDefaultMode } from "@t3tools/contracts/pm";
 import * as Effect from "effect/Effect";
 
 import { AGENT_SPACE_HARNESS, POTETO_MODE_SKILL, pstack } from "./Pstack.ts";

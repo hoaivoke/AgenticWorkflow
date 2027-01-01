@@ -319,6 +319,7 @@ export function parseAntigravityConversationDb(input: {
         providerSessionId: input.sessionId,
         title: input.summary?.title ?? firstLine,
         model: null,
+        contextTokens: null,
         createdAt: retained[0]?.createdAt ?? fallbackTimestamp,
         updatedAt: fallbackTimestamp,
         messages: retained,

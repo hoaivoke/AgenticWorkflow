@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as CliError from "effect/cli/CliError";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect has no free-space query.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -23,6 +24,7 @@ import { checkMigrations, checkDatabaseFile, isDatabaseBusy } from "./Migrations
 import * as ProjectionMaintenance from "../orchestration-v2/ProjectionMaintenance.ts";
 import { rebuildMessageSearch } from "../orchestration-v2/messageSearchIndex.ts";
 import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
+import { fileSystemBlockSize } from "../fileSystemBlockSize.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
 export class DatabaseMissingError extends Schema.TaggedError<DatabaseMissingError>()(
@@ -31,6 +33,10 @@ export class DatabaseMissingError extends Schema.TaggedError<DatabaseMissingErro
 ) {
   override get message() {
     return pmBundleAppName("No existing T3 Code database was found in this data directory.");
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -52,6 +58,10 @@ export class DatabaseInUseError extends Schema.TaggedError<DatabaseInUseError>()
     return pmBundleAppName(
       "Stop the T3 Code server and desktop app, including any version before 0.1.0, before repairing the database.",
     );
+  }
+
+  override get [CliError.userMessage]() {
+    return this.message;
   }
 }
 
@@ -141,6 +151,10 @@ export class DatabaseInsufficientSpaceError extends Schema.TaggedError<DatabaseI
   override get message() {
     return `Reclaiming needs ${formatDatabaseBytes(this.neededBytes)} of free disk space in ${this.directory}. ${formatDatabaseBytes(this.freeBytes)} is free.`;
   }
+
+  override get [CliError.userMessage]() {
+    return this.message;
+  }
 }
 
 type LegacyOnlyRecords = { readonly projects: number; readonly threads: number };
@@ -150,8 +164,7 @@ type RepairTarget = {
   readonly autoVacuum: number;
 };
 
-type ReclaimRequest = {
-  readonly file: FileSystem.File.Info;
+type ReclaimRequest = RepairTarget & {
   readonly requestedAt: number;
   readonly restart: Effect.Effect<void>;
 };
@@ -374,10 +387,8 @@ const make = Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
         yield* lockExclusively(databasePath);
         const storage = yield* readStorage;
-        // Doctor can deliberately repair an incremental database. Settings only upgrades NONE.
         const onExit = "requestedAt" in target;
-        const expectedMode = onExit ? 0 : target.autoVacuum;
-        if (storage.autoVacuum !== expectedMode) {
+        if (storage.autoVacuum !== target.autoVacuum) {
           return yield* new DatabaseRepairChangedError({ path: databasePath });
         }
         yield* checkReclaimSpace(databasePath, storage.databaseBytes - storage.reclaimableBytes);
@@ -577,7 +588,7 @@ const readVolume = Effect.fn("DatabaseMaintenance.readVolume")(function* (direct
     try: () => NodeFSP.statfs(directory),
     catch: checkError,
   });
-  return { dev, freeBytes: stats.bavail * stats.bsize };
+  return { dev, freeBytes: stats.bavail * fileSystemBlockSize(stats) };
 });
 
 /**

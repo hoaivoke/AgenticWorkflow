@@ -1,5 +1,5 @@
 // t3code-pm: the notice once an app update has downloaded, with Restart beside Later.
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 
 import {

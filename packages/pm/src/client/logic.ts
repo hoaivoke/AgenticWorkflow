@@ -1,4 +1,4 @@
-import type { PmSwarmBoard, PmSwarmBoardEvent } from "@t3tools/contracts";
+import type { PmSwarmBoard, PmSwarmBoardEvent } from "@t3tools/contracts/pm";
 
 /** Upstream's set of thread keys shown under a parent, plus every swarm worker. */
 export function withPmWorkers(

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
-import { PmError } from "@t3tools/contracts";
+import { PmError } from "@t3tools/contracts/pm";
 
 import { runPmMigrations } from "../pm/PmMigrations.ts";
 import type {

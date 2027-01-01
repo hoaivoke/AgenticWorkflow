@@ -20,14 +20,13 @@ import {
 } from "@t3tools/client-runtime/work-log/presentation";
 import { workEntryRowLabel } from "@t3tools/client-runtime/work-log/thread-feed";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2PendingRuntimeRequestSummary,
   OrchestrationV2TurnItem,
   OrchestrationV2TurnItemStatus,
-  ProviderDriverKind,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { PmIndex } from "@t3tools/pm/client";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { collectToolFilePaths } from "@t3tools/shared/toolActivity";

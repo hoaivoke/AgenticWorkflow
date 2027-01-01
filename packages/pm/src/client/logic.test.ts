@@ -1,4 +1,4 @@
-import { type PmSwarmBoard } from "@t3tools/contracts";
+import { type PmSwarmBoard } from "@t3tools/contracts/pm";
 import { describe, expect, it } from "@effect/vitest";
 
 import { applySwarmBoardEvent, LIVE_SWARM_BOARD_POSTS, withPmWorkers } from "./logic.ts";

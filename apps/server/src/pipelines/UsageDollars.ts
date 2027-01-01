@@ -1,5 +1,5 @@
 // pipelines: pure API-priced remaining-dollar estimation for Swarm provider routing.
-import type { UsageBucket, UsageProviderKind } from "@t3tools/contracts";
+import type { UsageBucket, UsageProviderKind } from "@t3tools/contracts/usage";
 
 const HOUR_MS = 60 * 60 * 1000;
 const MIN_USED_PERCENT = 5;

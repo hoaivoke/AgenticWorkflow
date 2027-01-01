@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { ServerNpmReleaseError, ServerSelfUpdateError } from "@t3tools/contracts";
+import { ServerNpmReleaseError, ServerSelfUpdateError } from "@t3tools/contracts/server";
 
 import * as NpmRelease from "../cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../cloud/selfUpdate.ts";

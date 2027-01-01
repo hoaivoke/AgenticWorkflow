@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthOrchestrationReadScope, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { asPmIndex, createPmClient, type PmIndex, pmKey } from "@t3tools/pm/client";
 
 import { connectionAtomRuntime } from "../connection/runtime";

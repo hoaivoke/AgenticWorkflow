@@ -6,11 +6,11 @@ import {
   EventId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -93,6 +93,7 @@ const setup = Effect.fn(function* (filePath: string) {
       providerSessionId: sessionId,
       title: "Fix it",
       model: null,
+      contextTokens: null,
       createdAt,
       updatedAt: createdAt,
       omittedMessageCount: 0,

@@ -1,5 +1,7 @@
-import { EnvironmentId, ProviderInstanceId, RunId, ThreadId } from "@t3tools/contracts";
-import { McpProtocol, McpTest } from "effect/ai";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as McpProtocol from "effect/ai/McpProtocol";
+import * as McpTest from "effect/ai/McpTest";
 import * as Effect from "effect/Effect";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";

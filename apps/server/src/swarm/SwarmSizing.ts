@@ -1,4 +1,4 @@
-import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { TIER_ORDER, type EligibleTierOption, type Tier } from "@t3tools/pipelines";
 
 import type { SwarmWorkspaceMode } from "./SwarmStore.ts";

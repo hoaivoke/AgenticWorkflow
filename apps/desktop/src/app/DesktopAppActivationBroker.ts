@@ -4,7 +4,7 @@ import {
   type DesktopAppActivationFailure,
   type DesktopAppActivationRequest,
   type DesktopAppActivationResponse,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopAppActivation";
 import { pmBundleAppName } from "@t3tools/pm/identity"; // t3code-pm:
 
 interface PendingActivation {

@@ -1,4 +1,5 @@
-import { type AgentSpaceDefaultMode, AuthSettingsWriteScope } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type AgentSpaceDefaultMode } from "@t3tools/contracts/pm";
 import { useGT } from "gt-react";
 
 import {

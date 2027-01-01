@@ -10,19 +10,16 @@ import * as Random from "effect/Random";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  CommandId,
-  MessageId,
-  ModelSelection,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2ThreadShell,
-  PmError,
-  type ProviderInteractionMode,
-  ProviderInstanceId,
-  type RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { PmError } from "@t3tools/contracts/pm";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ProviderInteractionMode, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import {
   accountQuotaFor,
   detectModelFamily,

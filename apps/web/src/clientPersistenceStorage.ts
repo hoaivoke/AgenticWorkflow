@@ -1,4 +1,5 @@
-import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts";
+import { ClientSettingsSchema, type ClientSettings } from "@t3tools/contracts/settings";
+import { SavedClientSettings } from "@t3tools/shared/clientSettingsFile";
 
 import { getLocalStorageItem, setLocalStorageItem } from "./hooks/useLocalStorage";
 
@@ -17,13 +18,16 @@ export function readBrowserClientSettings(): ClientSettings | null {
   try {
     raw = window.localStorage.getItem(CLIENT_SETTINGS_STORAGE_KEY);
   } catch {
-    return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+    return getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, SavedClientSettings);
   }
   if (raw === null) {
     return null;
   }
 
-  const settings = getLocalStorageItem(CLIENT_SETTINGS_STORAGE_KEY, ClientSettingsSchema);
+  const settings: ClientSettings | null = getLocalStorageItem(
+    CLIENT_SETTINGS_STORAGE_KEY,
+    SavedClientSettings,
+  );
   if (settings === null) {
     return null;
   }

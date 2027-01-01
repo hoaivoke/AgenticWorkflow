@@ -1,4 +1,4 @@
-import { PM_WS_METHODS } from "@t3tools/contracts";
+import { PM_WS_METHODS } from "@t3tools/contracts/pm";
 
 type PmMethod = (typeof PM_WS_METHODS)[keyof typeof PM_WS_METHODS];
 

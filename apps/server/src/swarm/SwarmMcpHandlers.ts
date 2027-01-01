@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type PmError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type PmError } from "@t3tools/contracts/pm";
 import * as Effect from "effect/Effect";
 
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";

@@ -1,8 +1,8 @@
 import type {
   OrchestratorMcpProviderUsageWindow,
   OrchestratorMcpTaskRole,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { usageWindowScope, type Tier } from "@t3tools/pipelines";
 
 import { toUsageWindows } from "../pipelines/PipelineService.ts";

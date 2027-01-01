@@ -1,9 +1,5 @@
-import {
-  type EnvironmentId,
-  PM_WS_METHODS,
-  type PmSwarmBoard,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PM_WS_METHODS, type PmSwarmBoard } from "@t3tools/contracts/pm";
 import type { EnvironmentRegistry } from "@t3tools/client-runtime/connection";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import {
@@ -12,7 +8,8 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
 } from "@t3tools/client-runtime/state/runtime";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { applySwarmBoardEvent } from "./logic.ts";
 import { EMPTY_PM_INDEX, type PmIndex, pmKey } from "./pmIndex.ts";

@@ -1,5 +1,5 @@
 // t3code-pm: Settings, Updates: whether the desktop app looks for new PM3code releases on its own.
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 
 import { SettingResetButton, SettingsRow } from "../components/settings/settingsLayout";

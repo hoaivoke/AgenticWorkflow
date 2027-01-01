@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 
 // agentspace: Agent Space's own CLI, releases and issue tracker.
 const FALLBACK_TRIAGE_COMMAND = "t3-pm triage";

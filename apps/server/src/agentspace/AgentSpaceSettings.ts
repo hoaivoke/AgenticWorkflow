@@ -1,4 +1,4 @@
-import { AgentSpaceDefaultMode, PmError, type PmSettings } from "@t3tools/contracts";
+import { AgentSpaceDefaultMode, PmError, type PmSettings } from "@t3tools/contracts/pm";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

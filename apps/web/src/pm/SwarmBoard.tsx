@@ -1,10 +1,5 @@
-import type {
-  EnvironmentId,
-  PmSwarmMember,
-  PmSwarmMemberState,
-  PmSwarmPost,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PmSwarmMember, PmSwarmMemberState, PmSwarmPost } from "@t3tools/contracts/pm";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
