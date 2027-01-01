@@ -187,7 +187,11 @@ const make = Effect.gen(function* () {
   const ceiling = settingsService.managedPolicy?.limits?.maxRuntimeMode;
   const importRecentAgentThreads = Effect.fn("importRecentAgentThreadsV2")(function* (
     input: AgentSessionImportInput,
-    options?: { readonly includeOlder?: boolean },
+    options?: {
+      readonly includeOlder?: boolean;
+      /** Leaves deleted threads deleted. Only an import the user asks for brings one back. */
+      readonly keepDeleted?: boolean;
+    },
   ) {
     const project = yield* projects.getById(input.projectId).pipe(
       Effect.mapError((cause) => new AgentSessionScanError({ operation: "read-projects", cause })),
@@ -229,7 +233,8 @@ const make = Effect.gen(function* () {
         ),
       );
     // The thread's project owns its transcripts: a linked worktree import records the worktree as cwd.
-    // A deleted thread's transcripts are not imported any more, so the scan reads them again.
+    // A deleted thread's transcripts are not imported any more, so the scan reads them again,
+    // unless the caller keeps it deleted.
     // Live sync runs this for every project each minute, so the threads are read in batches.
     const importedByThread = runtimeRows.flatMap((runtime) => {
       const imported = AgentSessionScanner.decodeImportedTranscriptPayload(
@@ -245,9 +250,14 @@ const make = Effect.gen(function* () {
         orchestrator.getThreadLinkMetadata(batch.map((row) => row.threadId)).pipe(
           // Deleted and missing threads are absent from the result.
           Effect.map((live) =>
-            batch.flatMap(({ threadId, sources }) =>
-              live[threadId]?.projectId === input.projectId ? sources : [],
-            ),
+            batch.flatMap(({ threadId, sources }) => {
+              const thread = live[threadId];
+              const done =
+                thread === undefined
+                  ? options?.keepDeleted === true
+                  : thread.projectId === input.projectId;
+              return done ? sources : [];
+            }),
           ),
           Effect.mapError(
             (cause) => new AgentSessionScanError({ operation: "read-projects", cause }),
@@ -317,6 +327,9 @@ const make = Effect.gen(function* () {
           });
           const existing = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
           if (Option.isSome(existing)) {
+            if (existing.value.thread.deletedAt !== null && options?.keepDeleted === true) {
+              return "existing" as const;
+            }
             // A deleted thread is created again below, in the project that imports it now.
             if (
               existing.value.thread.deletedAt === null &&

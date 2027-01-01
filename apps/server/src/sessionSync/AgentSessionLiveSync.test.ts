@@ -68,8 +68,25 @@ const claudeLine = (role: "user" | "assistant", text: string) =>
         },
   )}\n`;
 
-/** Imports one Claude Code conversation from `filePath`, then returns the live sync service. */
-const setup = Effect.fn(function* (filePath: string) {
+const project = {
+  id: projectId,
+  title: "Project",
+  workspaceRoot: "/workspace/project",
+  defaultModelSelection: null,
+  scripts: [],
+  createdAt,
+  updatedAt: createdAt,
+  deletedAt: null,
+};
+
+/**
+ * Imports one Claude Code conversation from `filePath`, then returns the live sync service. With
+ * `deletedProject`, the scan also finds chats in the folder of a project the user deleted.
+ */
+const setup = Effect.fn(function* (
+  filePath: string,
+  deletedProject?: { readonly workspaceRoot: string; readonly recreated: Array<string> },
+) {
   const fs = yield* FileSystem.FileSystem;
   const stats = yield* fs.stat(filePath);
   const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -135,24 +152,40 @@ const setup = Effect.fn(function* (filePath: string) {
   );
   const scannerLayer = Layer.mock(AgentSessionScanner.AgentSessionScanner)({
     scan: Effect.succeed({
-      candidates: [],
+      candidates:
+        deletedProject === undefined
+          ? []
+          : [
+              {
+                path: deletedProject.workspaceRoot,
+                title: "Deleted",
+                sources: ["claudeAgent"],
+                threadCount: 1,
+                lastActiveAt: createdAt,
+                alreadyImported: false,
+                git: null,
+              },
+            ],
       scannedAt: createdAt,
     }),
     recentThreads: () => Stream.make(candidate),
   });
   const projectServiceLayer = Layer.mock(ProjectService.ProjectService)({
-    getById: () =>
-      Effect.succeedSome({
-        id: projectId,
-        title: "Project",
-        workspaceRoot: "/workspace/project",
-        defaultModelSelection: null,
-        scripts: [],
-        createdAt,
-        updatedAt: createdAt,
-        deletedAt: null,
-      }),
-    listShells: () => Effect.succeed([]),
+    getById: () => Effect.succeedSome(project),
+    getByWorkspaceRoot: (workspaceRoot, options) =>
+      Effect.succeed(
+        options?.includeDeleted === true
+          ? Option.some({ ...project, workspaceRoot, deletedAt: createdAt })
+          : Option.none(),
+      ),
+    create: (input) => {
+      deletedProject?.recreated.push(input.workspaceRoot);
+      return Effect.succeed({ ...project, workspaceRoot: input.workspaceRoot });
+    },
+    listShells: () =>
+      Effect.succeed([
+        { id: projectId, title: "Project", workspaceRoot: "/workspace/project" } as never,
+      ]),
   });
   const importer = AgentSessionImporter.layer.pipe(
     Layer.provide(
@@ -247,6 +280,42 @@ it.effect("follows a Claude Code conversation that continues outside the app", (
     yield* fs.writeFileString(file, "\n", { flag: "a" });
     expect((yield* sync.sweep()).appended).toBe(0);
     expect((yield* threadTexts).texts).toHaveLength(4);
+  }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
+);
+
+it.effect("never brings back a chat or a project the user deleted", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-live-sync-" });
+    const file = path.join(dir, `${sessionId}.jsonl`);
+    yield* fs.writeFileString(
+      file,
+      claudeLine("user", "Fix it") + claudeLine("assistant", "Fixed"),
+    );
+    const recreated: Array<string> = [];
+    const sync = yield* setup(file, { workspaceRoot: "/workspace/deleted", recreated });
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const { thread } = yield* projections.getThreadRecords(threadId, []);
+    const deletedAt = DateTime.makeUnsafe("2026-11-25T09:00:00.000Z");
+    yield* (yield* EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("evt:thread:deleted"),
+          type: "thread.deleted",
+          threadId,
+          occurredAt: deletedAt,
+          payload: { ...thread, deletedAt, updatedAt: deletedAt },
+        },
+      ],
+    });
+    // The chat goes on in the terminal after the delete.
+    yield* fs.writeFileString(file, claudeLine("user", "One more thing"), { flag: "a" });
+
+    yield* sync.sweep();
+
+    expect((yield* projections.getThreadRecords(threadId, [])).thread.deletedAt).toEqual(deletedAt);
+    expect(recreated).toEqual([]);
   }).pipe(Effect.scoped, Effect.provide(Layer.merge(persistence, NodeServices.layer))),
 );
 

@@ -310,7 +310,7 @@ const make = Effect.gen(function* () {
           }
           autoCreatedPaths.add(candidate.path);
           const existing = yield* projects
-            .getByWorkspaceRoot(candidate.path)
+            .getByWorkspaceRoot(candidate.path, { includeDeleted: true })
             .pipe(Effect.orElseSucceed(() => Option.none()));
           if (Option.isSome(existing)) continue;
           const commandId = CommandId.make(`auto-sync-project:${yield* random.uuidV4()}`);
@@ -341,15 +341,19 @@ const make = Effect.gen(function* () {
       }
       for (const threadId of importedThreads) {
         const records = yield* Effect.option(orchestrator.getThreadRecords(threadId, []));
-        if (Option.isSome(records)) projectIds.add(records.value.thread.projectId);
+        if (Option.isSome(records) && records.value.thread.deletedAt === null) {
+          projectIds.add(records.value.thread.projectId);
+        }
       }
       for (const projectId of projectIds) {
-        yield* importer.importRecentAgentThreads({ projectId }, { includeOlder: true }).pipe(
-          Effect.tap(() => Effect.sync(() => (discoveredProjects += 1))),
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not look for new conversations", { projectId, cause }),
-          ),
-        );
+        yield* importer
+          .importRecentAgentThreads({ projectId }, { includeOlder: true, keepDeleted: true })
+          .pipe(
+            Effect.tap(() => Effect.sync(() => (discoveredProjects += 1))),
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Could not look for new conversations", { projectId, cause }),
+            ),
+          );
       }
     }
     return { appended, discoveredProjects } satisfies SyncResult;
