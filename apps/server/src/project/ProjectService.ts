@@ -196,6 +196,8 @@ export class ProjectService extends Context.Service<
     readonly listPage: (input: {
       readonly cursor: number;
       readonly limit: number;
+      /** Name each first commit beside a remote too, for a caller whose copy may have no remote. */
+      readonly rootCommits?: boolean;
     }) => Effect.Effect<
       { readonly projects: ReadonlyArray<Project>; readonly nextCursor: number | null },
       ProjectOperationError
@@ -242,6 +244,7 @@ export const make = Effect.gen(function* () {
     title: row.title,
     workspaceRoot: row.workspaceRoot,
     repositoryIdentity: enrichment?.repositoryIdentity ?? null,
+    ...(enrichment?.rootCommit === undefined ? {} : { rootCommit: enrichment.rootCommit }),
     faviconPath: row.faviconPath ?? enrichment?.faviconPath ?? null,
     defaultModelSelection: row.defaultModelSelection,
     defaultThreadEnvMode: row.defaultThreadEnvMode,
@@ -1042,6 +1045,7 @@ export const make = Effect.gen(function* () {
       Effect.map((enrichment) => ({
         ...shell,
         repositoryIdentity: enrichment.repositoryIdentity,
+        rootCommit: enrichment.rootCommit,
       })),
     );
 
@@ -1090,7 +1094,7 @@ export const make = Effect.gen(function* () {
   });
 
   const listPage: ProjectService["Service"]["listPage"] = Effect.fn("ProjectService.listPage")(
-    function* ({ cursor, limit }) {
+    function* ({ cursor, limit, rootCommits }) {
       const rows = yield* listRows({ page: { cursor, limit: limit + 1 } });
       const projects = yield* Effect.forEach(
         rows.slice(0, limit),
@@ -1101,10 +1105,18 @@ export const make = Effect.gen(function* () {
             Effect.map((enrichment) => toProject(row, enrichment)),
             Effect.filterOrElse(
               (project) => project.repositoryIdentity !== null,
+              () =>
+                projectEnrichment.readRepositoryIdentity(row.workspaceRoot).pipe(
+                  Effect.andThen(projectEnrichment.peek(row.workspaceRoot)),
+                  Effect.map((enrichment) => toProject(row, enrichment)),
+                ),
+            ),
+            Effect.filterOrElse(
+              (project) => !rootCommits || project.repositoryIdentity === null,
               (project) =>
                 projectEnrichment
-                  .readRepositoryIdentity(project.workspaceRoot)
-                  .pipe(Effect.map((repositoryIdentity) => ({ ...project, repositoryIdentity }))),
+                  .readRootCommit(row.workspaceRoot)
+                  .pipe(Effect.map((rootCommit) => ({ ...project, rootCommit }))),
             ),
           ),
         { concurrency: 8 },

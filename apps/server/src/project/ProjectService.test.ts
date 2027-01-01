@@ -49,6 +49,7 @@ const layerWorkspacePaths = Layer.succeed(WorkspacePaths.WorkspacePaths, {
 
 const layerMetadata = Layer.merge(
   Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+    rootCommit: () => Effect.succeed(null),
     resolve: (workspaceRoot) =>
       Effect.succeed({
         canonicalKey: `github.com/t3tools/${workspaceRoot.split("/").at(-1)}`,
@@ -121,6 +122,7 @@ it.effect("resolves only the requested active project page in creation order", (
       Ref.update(inspected, (roots) => new Set([...roots, workspaceRoot]));
     const metadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Effect.succeed(null),
         resolve: (workspaceRoot) =>
           note(workspaceRoot).pipe(
             Effect.as({
@@ -866,6 +868,7 @@ it.effect("keeps project snapshots available when optional metadata enrichment f
   Effect.gen(function* () {
     const layerFailingMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Effect.succeed(null),
         resolve: () => Effect.succeed(null),
       }),
       Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {

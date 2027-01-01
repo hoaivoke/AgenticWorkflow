@@ -100,16 +100,30 @@ function removeById<T extends { readonly id: unknown }>(
   return next;
 }
 
+/** A project's remote identity and first commit are resolved together, so they change together. */
+const hasRepository = (project: OrchestrationProjectShell) =>
+  project.repositoryIdentity != null || project.rootCommit !== undefined;
+
+const withRepositoryOf = (
+  project: OrchestrationProjectShell,
+  source: OrchestrationProjectShell,
+): OrchestrationProjectShell => ({
+  ...project,
+  repositoryIdentity: source.repositoryIdentity,
+  rootCommit: source.rootCommit,
+});
+
 function retainRepositoryIdentity(
   previous: OrchestrationProjectShell | undefined,
   next: OrchestrationProjectShell,
 ): OrchestrationProjectShell {
   if (
-    next.repositoryIdentity == null &&
-    previous?.repositoryIdentity != null &&
+    previous !== undefined &&
+    !hasRepository(next) &&
+    hasRepository(previous) &&
     previous.workspaceRoot === next.workspaceRoot
   ) {
-    return { ...next, repositoryIdentity: previous.repositoryIdentity };
+    return withRepositoryOf(next, previous);
   }
   return next;
 }
@@ -145,13 +159,16 @@ export function mergeShellSnapshotProjects(
       if (resolvedRootSet?.has(project.workspaceRoot) === true) {
         // Refreshes re-resolve every root; an unchanged identity keeps the project's identity
         // so every subscriber (each pull request row, the sidebar) skips re-rendering.
-        if (sameData(project.repositoryIdentity, candidate.repositoryIdentity)) {
+        if (
+          sameData(project.repositoryIdentity, candidate.repositoryIdentity) &&
+          project.rootCommit === candidate.rootCommit
+        ) {
           return project;
         }
-        return { ...project, repositoryIdentity: candidate.repositoryIdentity };
+        return withRepositoryOf(project, candidate);
       }
-      if (project.repositoryIdentity == null && candidate.repositoryIdentity != null) {
-        return { ...project, repositoryIdentity: candidate.repositoryIdentity };
+      if (!hasRepository(project) && hasRepository(candidate)) {
+        return withRepositoryOf(project, candidate);
       }
       return project;
     });

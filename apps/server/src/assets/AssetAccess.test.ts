@@ -205,6 +205,7 @@ const layerNoRepositoryIdentities = Layer.succeed(
   RepositoryIdentityResolver.RepositoryIdentityResolver,
   RepositoryIdentityResolver.RepositoryIdentityResolver.of({
     resolve: () => Effect.succeed(null),
+    rootCommit: () => Effect.succeed(null),
   }),
 );
 
@@ -1615,6 +1616,7 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
     const layerIdentities = Layer.succeed(
       RepositoryIdentityResolver.RepositoryIdentityResolver,
       RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+        rootCommit: () => Effect.succeed(null),
         resolve: () =>
           Effect.succeed({
             canonicalKey: "github.com/owner/repo",

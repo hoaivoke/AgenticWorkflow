@@ -174,7 +174,10 @@ export function repositoryIdentityResolverTestLayer(
   resolve: RepositoryIdentityResolver.RepositoryIdentityResolver["Service"]["resolve"] = () =>
     Effect.succeed(null),
 ): Layer.Layer<RepositoryIdentityResolver.RepositoryIdentityResolver> {
-  return Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, { resolve });
+  return Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+    rootCommit: () => Effect.succeed(null),
+    resolve,
+  });
 }
 
 export function backgroundPolicyTestLayer(

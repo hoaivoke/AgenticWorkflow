@@ -182,6 +182,7 @@ function projectServiceLayer(projects: ReadonlyArray<OrchestrationProjectShell>)
     RepositoryIdentityResolver.RepositoryIdentityResolver,
     RepositoryIdentityResolver.RepositoryIdentityResolver.of({
       resolve: (cwd) => Effect.succeed(seededIdentities.get(cwd) ?? null),
+      rootCommit: () => Effect.succeed(null),
     }),
   );
   const enrichmentLayer = ProjectEnrichmentService.layer.pipe(
@@ -286,6 +287,7 @@ function makeService(input: {
             RepositoryIdentityResolver.RepositoryIdentityResolver,
             RepositoryIdentityResolver.RepositoryIdentityResolver.of({
               resolve: () => Effect.succeed(null),
+              rootCommit: () => Effect.succeed(null),
             }),
           ),
         ),

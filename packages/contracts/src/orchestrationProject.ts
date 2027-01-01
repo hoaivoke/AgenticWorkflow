@@ -13,6 +13,9 @@ export const OrchestrationProjectShell = Schema.Struct({
   hasCustomTitle: Schema.optional(Schema.Boolean),
   workspaceRoot: TrimmedNonEmptyString,
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
+  // Names a repository that has no remote. Kept out of RepositoryIdentity, which released clients
+  // decode strictly.
+  rootCommit: Schema.optional(TrimmedNonEmptyString),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
   // Opt-in because background sync performs network I/O and may move the checkout.

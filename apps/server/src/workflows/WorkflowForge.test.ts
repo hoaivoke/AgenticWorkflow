@@ -168,6 +168,7 @@ const makeForge = (
               RepositoryIdentityResolver.RepositoryIdentityResolver,
               RepositoryIdentityResolver.RepositoryIdentityResolver.of({
                 resolve: () => Effect.succeed(null),
+                rootCommit: () => Effect.succeed(null),
               }),
             ),
           ),

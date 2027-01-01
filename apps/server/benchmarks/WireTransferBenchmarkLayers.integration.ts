@@ -592,6 +592,9 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
           getAvailable: Effect.fn("wireBench.ProjectEnrichment.getAvailable")(() =>
             Effect.succeed(available),
           ),
+          readRootCommit: Effect.fn("wireBench.ProjectEnrichment.readRootCommit")(
+            () => Effect.undefined,
+          ),
           readRepositoryIdentity: Effect.fn("wireBench.ProjectEnrichment.readRepositoryIdentity")(
             () => Effect.succeed(FLEET_PROJECT_IDENTITY),
           ),

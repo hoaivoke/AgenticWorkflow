@@ -216,6 +216,7 @@ const makeLayerServices = (provider: ProviderDriverKind) => {
         peek: () => Effect.succeed(available),
         request: () => Effect.void,
         getAvailable: () => Effect.succeed(available),
+        readRootCommit: () => Effect.undefined,
         readRepositoryIdentity: () => Effect.succeed(FLEET_PROJECT_IDENTITY),
         invalidate: () => Effect.void,
         refreshRepositoryIdentity: () => Effect.void,

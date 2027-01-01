@@ -1001,6 +1001,7 @@ const makeLaptop = (
               Effect.map(RepositoryIdentityResolver.RepositoryIdentityResolver, (real) =>
                 RepositoryIdentityResolver.RepositoryIdentityResolver.of({
                   ...real,
+                  rootCommit: () => Effect.succeed(null),
                   resolve: (cwd) =>
                     Effect.succeed(cwd === "/home/me/app" ? laptopRepoIdentity : null),
                 }),

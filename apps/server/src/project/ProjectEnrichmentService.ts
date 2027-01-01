@@ -25,8 +25,13 @@ const DEFAULT_FAVICON_TTL = Duration.minutes(15);
 const FAILURE_BASE_TTL = Duration.seconds(5);
 const FAILURE_MAX_TTL = Duration.minutes(15);
 
-export interface ProjectEnrichment {
+/** What names a project's repository: its remote, or its first commit when it has none. */
+interface ProjectRepository {
   readonly repositoryIdentity: RepositoryIdentity | null;
+  readonly rootCommit?: string | undefined;
+}
+
+export interface ProjectEnrichment extends ProjectRepository {
   readonly faviconPath: string | null;
   readonly repositoryIdentityResolved: boolean;
 }
@@ -52,8 +57,10 @@ export class ProjectEnrichmentService extends Context.Service<
     readonly readRepositoryIdentity: (
       workspaceRoot: string,
     ) => Effect.Effect<RepositoryIdentity | null>;
+    /** The first commit even beside a remote, where nothing else asks for it. */
+    readonly readRootCommit: (workspaceRoot: string) => Effect.Effect<string | undefined>;
     readonly invalidate: (workspaceRoots: Iterable<string>) => Effect.Effect<void>;
-    /** Re-resolves past both identity caches and publishes a found identity, leaving the favicon alone. */
+    /** Re-resolves past both identity caches and publishes a new identity, leaving the favicon alone. */
     readonly refreshRepositoryIdentity: (workspaceRoot: string) => Effect.Effect<void>;
     readonly subscribeChanges: Effect.Effect<
       PubSub.Subscription<ProjectEnrichmentChange>,
@@ -114,21 +121,28 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   const concurrency = Math.max(1, options.concurrency ?? DEFAULT_CONCURRENCY);
 
   // Outlives the cache entry so an expired or refreshing identity still reads as its last value.
-  const lastRepositoryIdentities = new Map<string, RepositoryIdentity>();
+  const lastRepositories = new Map<string, ProjectRepository>();
   // `invalidate` drops a root's in-flight lookup so its late result cannot overwrite a newer one.
   const lookupsInFlight = new Map<string, object>();
-  const rememberRepositoryIdentity = (
-    workspaceRoot: string,
-    repositoryIdentity: RepositoryIdentity | null,
-  ) => {
-    lastRepositoryIdentities.delete(workspaceRoot);
-    if (repositoryIdentity === null) return;
-    if (lastRepositoryIdentities.size >= cacheCapacity) {
-      const oldestRoot = lastRepositoryIdentities.keys().next().value;
-      if (oldestRoot !== undefined) lastRepositoryIdentities.delete(oldestRoot);
+  const rememberRepository = (workspaceRoot: string, repository: ProjectRepository) => {
+    lastRepositories.delete(workspaceRoot);
+    if (repository.repositoryIdentity === null && repository.rootCommit === undefined) return;
+    if (lastRepositories.size >= cacheCapacity) {
+      const oldestRoot = lastRepositories.keys().next().value;
+      if (oldestRoot !== undefined) lastRepositories.delete(oldestRoot);
     }
-    lastRepositoryIdentities.set(workspaceRoot, repositoryIdentity);
+    lastRepositories.set(workspaceRoot, repository);
   };
+
+  const resolveRepository = Effect.fnUntraced(function* (
+    workspaceRoot: string,
+    options?: { readonly refresh: boolean },
+  ) {
+    const repositoryIdentity = yield* repositoryIdentityResolver.resolve(workspaceRoot, options);
+    if (repositoryIdentity !== null) return { repositoryIdentity };
+    const rootCommit = yield* repositoryIdentityResolver.rootCommit(workspaceRoot, options);
+    return { repositoryIdentity, ...(rootCommit === null ? {} : { rootCommit }) };
+  });
 
   const repositoryIdentityTtl = makeLookupTtl(DEFAULT_SUCCESS_TTL);
   const repositoryIdentityCache = yield* Cache.makeWith(
@@ -137,11 +151,11 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
         const lookup = {};
         lookupsInFlight.set(workspaceRoot, lookup);
         const isCurrent = () => lookupsInFlight.get(workspaceRoot) === lookup;
-        return Effect.exit(repositoryIdentityResolver.resolve(workspaceRoot)).pipe(
+        return Effect.exit(resolveRepository(workspaceRoot)).pipe(
           Effect.tap((result) =>
             Effect.sync(() => {
               if (Exit.isSuccess(result) && isCurrent()) {
-                rememberRepositoryIdentity(workspaceRoot, result.value);
+                rememberRepository(workspaceRoot, result.value);
               }
             }),
           ),
@@ -221,15 +235,15 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
 
   const resolveRepositoryIdentity = Effect.fn("ProjectEnrichmentService.resolveRepositoryIdentity")(
     function* (workspaceRoot: string) {
-      const repositoryIdentity = yield* Cache.get(repositoryIdentityCache, workspaceRoot);
-      yield* logFailure(workspaceRoot, "repositoryIdentity", repositoryIdentity);
+      const repository = yield* Cache.get(repositoryIdentityCache, workspaceRoot);
+      yield* logFailure(workspaceRoot, "repositoryIdentity", repository);
       const faviconPath = yield* Cache.getSuccess(faviconCache, workspaceRoot);
-      const repositoryIdentityResolved = Exit.isSuccess(repositoryIdentity);
+      const repositoryIdentityResolved = Exit.isSuccess(repository);
       yield* PubSub.publish(changes, {
         workspaceRoot,
         repositoryIdentityResolved,
         enrichment: {
-          repositoryIdentity: availableValue(Option.some(repositoryIdentity)),
+          ...(availableValue(Option.some(repository)) ?? { repositoryIdentity: null }),
           faviconPath: availableValue(faviconPath),
           repositoryIdentityResolved,
         },
@@ -295,20 +309,18 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   // peek/request/getAvailable run per project on every shell read, inside the caller's span; own spans were ~0ms noise.
   const peek: ProjectEnrichmentService["Service"]["peek"] = Effect.fnUntraced(
     function* (workspaceRoot) {
-      const [repositoryIdentity, faviconPath] = yield* Effect.all(
+      const [repository, faviconPath] = yield* Effect.all(
         [
           Cache.getSuccess(repositoryIdentityCache, workspaceRoot),
           Cache.getSuccess(faviconCache, workspaceRoot),
         ] as const,
         { concurrency: "unbounded" },
       );
-      const repositoryIdentityResolved = isSuccessfullyResolved(repositoryIdentity);
       return {
-        repositoryIdentity: repositoryIdentityResolved
-          ? availableValue(repositoryIdentity)
-          : (lastRepositoryIdentities.get(workspaceRoot) ?? null),
+        ...(availableValue(repository) ??
+          lastRepositories.get(workspaceRoot) ?? { repositoryIdentity: null }),
         faviconPath: availableValue(faviconPath),
-        repositoryIdentityResolved,
+        repositoryIdentityResolved: isSuccessfullyResolved(repository),
       };
     },
   );
@@ -342,8 +354,14 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
   const readRepositoryIdentity: ProjectEnrichmentService["Service"]["readRepositoryIdentity"] =
     Effect.fn("ProjectEnrichmentService.readRepositoryIdentity")(function* (workspaceRoot) {
       const resolved = yield* Cache.get(repositoryIdentityCache, workspaceRoot);
-      return Exit.isSuccess(resolved) ? resolved.value : null;
+      return Exit.isSuccess(resolved) ? resolved.value.repositoryIdentity : null;
     });
+
+  const readRootCommit: ProjectEnrichmentService["Service"]["readRootCommit"] = (workspaceRoot) =>
+    repositoryIdentityResolver.rootCommit(workspaceRoot).pipe(
+      Effect.map((rootCommit) => rootCommit ?? undefined),
+      Effect.orElseSucceed(() => undefined),
+    );
 
   const invalidate: ProjectEnrichmentService["Service"]["invalidate"] = Effect.fn(
     "ProjectEnrichmentService.invalidate",
@@ -356,7 +374,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
             Cache.invalidate(repositoryIdentityCache, workspaceRoot),
             Effect.sync(() => {
               lookupsInFlight.delete(workspaceRoot);
-              lastRepositoryIdentities.delete(workspaceRoot);
+              lastRepositories.delete(workspaceRoot);
               repositoryIdentityTtl.reset(workspaceRoot);
               faviconTtl.reset(workspaceRoot);
             }),
@@ -372,12 +390,17 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
 
   const refreshRepositoryIdentity: ProjectEnrichmentService["Service"]["refreshRepositoryIdentity"] =
     Effect.fn("ProjectEnrichmentService.refreshRepositoryIdentity")(function* (workspaceRoot) {
-      // Remote-less folders hit this after every turn; publishing their unchanged null would
+      // Remote-less folders hit this after every turn; publishing an unchanged answer would
       // push a shell frame to every subscriber. A Git timeout keeps the last identity too.
-      const identity = yield* repositoryIdentityResolver
-        .resolve(workspaceRoot, { refresh: true })
-        .pipe(Effect.orElseSucceed(() => null));
-      if (identity === null) return;
+      const repository = yield* resolveRepository(workspaceRoot, { refresh: true }).pipe(
+        Effect.orElseSucceed(() => null),
+      );
+      if (
+        repository === null ||
+        (repository.repositoryIdentity === null &&
+          repository.rootCommit === lastRepositories.get(workspaceRoot)?.rootCommit)
+      )
+        return;
       yield* Cache.invalidate(repositoryIdentityCache, workspaceRoot);
       yield* resolveRepositoryIdentity(workspaceRoot);
     });
@@ -387,6 +410,7 @@ export const make = Effect.fn("ProjectEnrichmentService.make")(function* (
     request,
     getAvailable,
     readRepositoryIdentity,
+    readRootCommit,
     invalidate,
     refreshRepositoryIdentity,
     subscribeChanges: PubSub.subscribe(changes),

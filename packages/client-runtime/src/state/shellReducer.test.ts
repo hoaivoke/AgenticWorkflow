@@ -53,6 +53,27 @@ describe("applyShellStreamEvent", () => {
     }
   });
 
+  it("keeps a first commit a delta leaves out, and drops it once a remote names the repository", () => {
+    const local = { ...v2Project, repositoryIdentity: null, rootCommit: "aaa" };
+    const kept = applyShellStreamEvent(
+      { ...v2ShellSnapshot, projects: [local] },
+      {
+        kind: "project.updated",
+        sequence: v2ShellSnapshot.snapshotSequence + 1,
+        project: { ...v2Project, title: "Renamed", repositoryIdentity: null },
+      },
+    );
+    expect(kept.projects[0]).toMatchObject({ title: "Renamed", rootCommit: "aaa" });
+
+    const published = mergeShellSnapshotProjects(
+      kept,
+      { ...kept, projects: [{ ...v2Project, repositoryIdentity }] },
+      { resolvedRepositoryIdentityRoots: [v2Project.workspaceRoot] },
+    );
+    expect(published.projects[0]).toMatchObject({ repositoryIdentity });
+    expect(published.projects[0]?.rootCommit).toBeUndefined();
+  });
+
   it("keeps prior repositoryIdentity when a delta arrives with null identity", () => {
     const withIdentity = applyShellStreamEvent(v2ShellSnapshot, {
       kind: "project.updated",

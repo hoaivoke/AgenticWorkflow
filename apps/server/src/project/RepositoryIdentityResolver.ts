@@ -35,8 +35,8 @@ const DEFAULT_NEGATIVE_CACHE_TTL = Duration.minutes(1);
 // Pull request reads resolve every project and tracked folder at once, and entries filled
 // together expire together; uncapped, that started hundreds of Git processes in one burst.
 const GIT_PROCESS_CONCURRENCY = 4;
-// `rev-parse`, two bare-repository probes, `remote` and `config`.
-const GIT_CHECKS_PER_FOLDER = 5;
+// Two `rev-parse`, two bare-repository probes, `remote`, `config` and `rev-list`.
+const GIT_CHECKS_PER_FOLDER = 7;
 
 // A repository without a usable remote. With a stamp of the config files that said so, the miss
 // keeps the positive TTL until one of them changes, so sweeps stop re-running Git for it.
@@ -72,6 +72,15 @@ export class RepositoryIdentityResolver extends Context.Service<
       cwd: string,
       options?: { readonly refresh?: boolean },
     ) => Effect.Effect<RepositoryIdentity | null, RepositoryIdentityUnavailableError>;
+    /**
+     * The repository's first commit, which names it without a remote. First-parent history has
+     * one root, and keeps it when another history is merged in. Null without a commit, in a
+     * shallow clone, whose first commit is only where it was cut, and below the top level.
+     */
+    readonly rootCommit: (
+      cwd: string,
+      options?: { readonly refresh?: boolean },
+    ) => Effect.Effect<string | null, RepositoryIdentityUnavailableError>;
   }
 >()("t3/project/RepositoryIdentityResolver") {}
 
@@ -641,7 +650,32 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     },
   );
 
-  return RepositoryIdentityResolver.of({ resolve });
+  const rootCommitCache = yield* Cache.makeWith(
+    Effect.fn("RepositoryIdentityResolver.rootCommit")(function* (cwd: string) {
+      const cacheKey = yield* Cache.get(repositoryRootCache, cwd);
+      if (cacheKey === null || cacheKey.isBare) return null;
+      const env = gitEnv(yield* HostProcess.Platform);
+      const git = (args: ReadonlyArray<string>) =>
+        runGitProbe(processRunner, cwd, { command: "git", args: ["-C", cwd, ...args], env });
+      const place = yield* git(["rev-parse", "--is-shallow-repository", "--show-prefix"]);
+      if (place.code !== 0 || place.stdout.trim() !== "false") return null;
+      const root = yield* git(["rev-list", "--first-parent", "--max-parents=0", "HEAD"]);
+      return (root.code === 0 && root.stdout.trim()) || null;
+    }),
+    { capacity: cacheCapacity, timeToLive },
+  );
+
+  const rootCommit: RepositoryIdentityResolver["Service"]["rootCommit"] = Effect.fnUntraced(
+    function* (cwd, options) {
+      if (options?.refresh) {
+        yield* Cache.invalidate(repositoryRootCache, cwd);
+        yield* Cache.invalidate(rootCommitCache, cwd);
+      }
+      return yield* Cache.get(rootCommitCache, cwd);
+    },
+  );
+
+  return RepositoryIdentityResolver.of({ resolve, rootCommit });
 });
 
 export const layer = Layer.effect(RepositoryIdentityResolver, make()).pipe(

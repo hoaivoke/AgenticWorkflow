@@ -305,6 +305,7 @@ const withHarness = <A, E>(
       Layer.provideMerge(
         Layer.merge(
           Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+            rootCommit: () => Effect.succeed(null),
             resolve: (workspaceRoot) =>
               Effect.succeed({
                 canonicalKey: "github.com/acme/payments",

@@ -147,6 +147,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
     RepositoryIdentityResolver.RepositoryIdentityResolver,
     RepositoryIdentityResolver.RepositoryIdentityResolver.of({
       resolve: () => Effect.succeed(null),
+      rootCommit: () => Effect.succeed(null),
     }),
   );
   const layerProjectEnrichment = ProjectEnrichmentService.layer.pipe(

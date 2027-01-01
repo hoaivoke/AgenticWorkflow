@@ -1557,6 +1557,7 @@ const enrichProjectShells = Effect.fn("ws.orchestrationV2.enrichProjectShells")(
               project: {
                 ...project,
                 repositoryIdentity: enrichment.repositoryIdentity,
+                rootCommit: enrichment.rootCommit,
               },
               repositoryIdentityResolved: enrichment.repositoryIdentityResolved,
             })),
@@ -2005,17 +2006,15 @@ export const subscribeOrchestrationV2Shell = Effect.fn("ws.orchestrationV2.subsc
       Stream.mapEffect((changes) =>
         Effect.gen(function* () {
           const identities = new Map(
-            Array.from(changes, (change) => [
-              change.workspaceRoot,
-              change.enrichment.repositoryIdentity,
-            ]),
+            Array.from(changes, (change) => [change.workspaceRoot, change.enrichment]),
           );
           const snapshotSequence = yield* applicationEvents.latestApplicationSequence;
           const changedProjects = (yield* projects.listShells({
             workspaceRoots: [...identities.keys()],
           })).map((project) => ({
             ...project,
-            repositoryIdentity: identities.get(project.workspaceRoot) ?? null,
+            repositoryIdentity: identities.get(project.workspaceRoot)?.repositoryIdentity ?? null,
+            rootCommit: identities.get(project.workspaceRoot)?.rootCommit,
           }));
           return shellStreamItemFromEnrichmentRefresh({
             snapshot: {

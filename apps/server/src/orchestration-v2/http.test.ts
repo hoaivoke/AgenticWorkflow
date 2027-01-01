@@ -234,6 +234,7 @@ const serveOrchestrationHttp = (
               peek: () => Effect.succeed(empty),
               request: () => Effect.void,
               getAvailable: () => Effect.succeed(empty),
+              readRootCommit: () => Effect.undefined,
               readRepositoryIdentity: () => Effect.succeed(null),
               invalidate: () => Effect.void,
               refreshRepositoryIdentity: () => Effect.void,

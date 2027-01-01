@@ -55,6 +55,7 @@ it.effect("publishes repository completion while favicon enrichment is still pen
     const releaseFavicon = yield* Deferred.make<void>();
     const layerMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Effect.succeed(null),
         resolve: (workspaceRoot) => Effect.succeed(identity(workspaceRoot)),
       }),
       Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
@@ -86,6 +87,7 @@ it.effect("deduplicates requests, bounds pending work, and reloads invalidated r
     const version = yield* Ref.make(1);
     const layerMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Effect.succeed(null),
         resolve: (workspaceRoot) =>
           Effect.gen(function* () {
             yield* Ref.update(repositoryCalls, (calls) => [...calls, workspaceRoot]);
@@ -154,6 +156,7 @@ it.effect("keeps the last repository identity when Git times out on a later look
     const resolveCalls = yield* Ref.make(0);
     const layerMetadata = Layer.merge(
       Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Effect.succeed(null),
         resolve: (workspaceRoot) =>
           Ref.updateAndGet(resolveCalls, (count) => count + 1).pipe(
             Effect.flatMap((count) =>
@@ -199,6 +202,7 @@ it.effect(
       const resolveCalls = yield* Ref.make(0);
       const layerMetadata = Layer.merge(
         Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+          rootCommit: () => Effect.succeed(null),
           resolve: (workspaceRoot) =>
             Effect.gen(function* () {
               if ((yield* Ref.updateAndGet(resolveCalls, (count) => count + 1)) > 1) {
@@ -242,4 +246,33 @@ it.effect(
         );
       }).pipe(Effect.provide(layer(layerMetadata)));
     }),
+);
+
+it.effect("publishes the first commit of a repository without a remote once, when it appears", () =>
+  Effect.gen(function* () {
+    const root = yield* Ref.make<string | null>(null);
+    const layerMetadata = Layer.merge(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        rootCommit: () => Ref.get(root),
+        resolve: () => Effect.succeed(null),
+      }),
+      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
+        invalidate: () => Effect.void,
+        resolvePath: () => Effect.succeed(null),
+      }),
+    );
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
+      yield* service.readRepositoryIdentity("/research");
+      const changes = yield* service.subscribeChanges;
+      yield* service.refreshRepositoryIdentity("/research");
+      assert.equal(yield* PubSub.remaining(changes), 0);
+
+      yield* Ref.set(root, "aaa");
+      yield* service.refreshRepositoryIdentity("/research");
+      assert.equal((yield* PubSub.take(changes)).enrichment.rootCommit, "aaa");
+      yield* service.refreshRepositoryIdentity("/research");
+      assert.equal(yield* PubSub.remaining(changes), 0);
+    }).pipe(Effect.scoped, Effect.provide(layer(layerMetadata)));
+  }),
 );

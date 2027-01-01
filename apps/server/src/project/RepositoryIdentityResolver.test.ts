@@ -244,6 +244,63 @@ it.layer(NodeServices.layer)("RepositoryIdentityResolverLive", (it) => {
       }).pipe(Effect.provide(ProcessRunner.layer)),
   );
 
+  it.effect("names a repository by its first commit, through merges and clones", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-root-commit-" });
+      const repo = path.join(root, "repo");
+      const subfolder = path.join(repo, "docs");
+      yield* fileSystem.makeDirectory(subfolder, { recursive: true });
+      const commit = (cwd: string, message: string) =>
+        git(cwd, [
+          "-c",
+          "user.name=Test",
+          "-c",
+          "user.email=test@example.com",
+          "commit",
+          "--quiet",
+          "--allow-empty",
+          "-m",
+          message,
+        ]);
+      yield* git(repo, ["init", "--initial-branch=main"]);
+      const resolver = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+      expect(yield* resolver.rootCommit(repo)).toBeNull();
+
+      yield* commit(repo, "first");
+      const first = (yield* git(repo, ["rev-parse", "HEAD"])).stdout.trim();
+      yield* TestClock.adjust("2 minutes");
+      expect(yield* resolver.rootCommit(repo)).toBe(first);
+
+      // Another history merged in, as a subtree is, must not rename the repository.
+      yield* git(repo, ["checkout", "--quiet", "--orphan", "vendored"]);
+      yield* commit(repo, "vendored");
+      yield* git(repo, ["checkout", "--quiet", "main"]);
+      yield* git(repo, [
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "merge",
+        "--quiet",
+        "--allow-unrelated-histories",
+        "-m",
+        "merge",
+        "vendored",
+      ]);
+      const clone = path.join(root, "clone");
+      const shallow = path.join(root, "shallow");
+      yield* git(root, ["clone", "--quiet", repo, clone]);
+      yield* git(root, ["clone", "--quiet", "--depth=1", `file://${repo}`, shallow]);
+      expect(yield* resolver.rootCommit(repo, { refresh: true })).toBe(first);
+      expect(yield* resolver.rootCommit(clone)).toBe(first);
+      // Neither names the whole repository: one is cut short, the other is only a folder of it.
+      expect(yield* resolver.rootCommit(shallow)).toBeNull();
+      expect(yield* resolver.rootCommit(subfolder)).toBeNull();
+    }).pipe(Effect.provide(RepositoryIdentityResolver.layer)),
+  );
+
   it.effect("keeps a no-remote miss across sweeps until a config file behind it changes", () =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;

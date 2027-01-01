@@ -115,6 +115,7 @@ const layerNoopProjectEnrichment = Layer.effect(
       peek: () => Effect.succeed(noopEnrichment),
       request: () => Effect.void,
       getAvailable: () => Effect.succeed(noopEnrichment),
+      readRootCommit: () => Effect.undefined,
       readRepositoryIdentity: () => Effect.succeed(null),
       invalidate: () => Effect.void,
       refreshRepositoryIdentity: () => Effect.void,

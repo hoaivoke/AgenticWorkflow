@@ -113,6 +113,7 @@ export function makePullRequestServiceHarness(
     const layerIdentityResolver = Layer.succeed(
       RepositoryIdentityResolver.RepositoryIdentityResolver,
       RepositoryIdentityResolver.RepositoryIdentityResolver.of({
+        rootCommit: () => Effect.succeed(null),
         resolve: (cwd, options) => {
           if (seededIdentities.has(cwd)) {
             return Effect.succeed(seededIdentities.get(cwd) ?? null);
