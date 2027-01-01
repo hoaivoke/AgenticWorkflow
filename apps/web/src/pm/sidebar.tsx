@@ -1,8 +1,15 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
+import {
+  dotStack,
+  type PmIndex,
+  swarmWorkers,
+  WORKER_DOT_COLOR,
+  workerDot,
+  type WorkerDot,
+} from "@t3tools/pm/client";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, UsersRoundIcon } from "lucide-react";
@@ -17,41 +24,7 @@ import { useThreadShells } from "./threadShells";
 
 type SidebarThread = Pick<EnvironmentThreadShell, "environmentId" | "id">;
 
-type WorkerDot = "idle" | "working" | "finished" | "question" | "blocker";
-const DOT_URGENCY: ReadonlyArray<WorkerDot> = [
-  "idle",
-  "working",
-  "finished",
-  "question",
-  "blocker",
-];
-const DOT_COLOR: Record<WorkerDot, string> = {
-  blocker: "bg-[#f87171]",
-  question: "bg-[#f472b6]",
-  finished: "bg-[#95d7f6]",
-  working: "bg-[#f5a524]",
-  idle: "bg-muted-foreground/50",
-};
-
-function workerDot(shell: EnvironmentThreadShell): WorkerDot {
-  const status = shell.runtime?.status ?? "idle";
-  if (shell.hasPendingApprovals) return "blocker";
-  if (
-    (status === "failed" || status === "interrupted" || status === "cancelled") &&
-    shell.runtime?.lastErrorClass !== "usage_limit"
-  )
-    return "blocker";
-  if (shell.hasPendingUserInput) return "question";
-  if (status === "completed") return "finished";
-  if (["preparing", "queued", "starting", "running", "waiting"].includes(status)) return "working";
-  return "idle";
-}
-
-function dotStack(dots: Iterable<WorkerDot>): ReadonlyArray<WorkerDot> {
-  const present = new Set(dots);
-  if (present.has("working")) present.delete("finished");
-  return DOT_URGENCY.filter((dot) => present.has(dot));
-}
+const dotColor = (dot: WorkerDot) => (dot === "idle" ? undefined : WORKER_DOT_COLOR[dot]);
 
 function workerStatus(
   shell: EnvironmentThreadShell,
@@ -78,9 +51,10 @@ function WorkerDotStack(props: { readonly dots: ReadonlyArray<WorkerDot> }) {
           key={dot}
           className={cn(
             "size-2 rounded-full ring-2 ring-sidebar",
-            DOT_COLOR[dot],
+            dot === "idle" && "bg-muted-foreground/50",
             index > 0 && "-ms-1",
           )}
+          style={{ backgroundColor: dotColor(dot) }}
         />
       ))}
     </span>
@@ -100,30 +74,18 @@ export const pmWorkerRows = (coordinator: SidebarThread) => (
 function SwarmWorkerRows(props: { readonly coordinator: SidebarThread }) {
   const index = usePmIndex();
   const key = pmKey(props.coordinator.environmentId, props.coordinator.id);
-  const swarmWorkerIds = index.swarmWorkersByCoordinator.get(key) ?? null;
-  if (swarmWorkerIds === null || swarmWorkerIds.length === 0) return null;
-  return <SwarmWorkerList coordinator={props.coordinator} workerThreadIds={swarmWorkerIds} />;
+  // Most rows coordinate nothing, and the list below reads every shell.
+  if ((index.swarmWorkersByCoordinator.get(key)?.length ?? 0) === 0) return null;
+  return <SwarmWorkerList coordinator={props.coordinator} index={index} />;
 }
 
-function SwarmWorkerList(props: {
-  readonly coordinator: SidebarThread;
-  readonly workerThreadIds: ReadonlyArray<ThreadId>;
-}) {
+function SwarmWorkerList(props: { readonly coordinator: SidebarThread; readonly index: PmIndex }) {
   const gt = useGT();
   const navigate = useNavigate();
   const router = useRouter();
-  const shells = useThreadShells();
   const key = pmKey(props.coordinator.environmentId, props.coordinator.id);
   const [expanded, setExpanded] = useState(() => expandedSwarms.has(key));
-  const workers = props.workerThreadIds
-    .map((threadId) =>
-      shells.find(
-        (shell) => shell.environmentId === props.coordinator.environmentId && shell.id === threadId,
-      ),
-    )
-    .filter(
-      (shell): shell is EnvironmentThreadShell => shell !== undefined && shell.archivedAt === null,
-    );
+  const workers = swarmWorkers(props.index, props.coordinator, useThreadShells());
   if (workers.length === 0) return null;
   const toggle = () => {
     if (expanded) expandedSwarms.delete(key);
