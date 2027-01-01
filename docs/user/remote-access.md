@@ -74,7 +74,7 @@ Open a remote thread link to follow it read-only. Choose **Connect to interact**
 
 ### Continue a thread on another machine
 
-Update both machines. Finish or stop subagents. On an idle thread choose **Continue on another machine** from the menu (long-press on mobile), select the destination and confirm. Choose **Add project and move** to clone a missing project.
+Update both machines. Finish or stop subagents. On an idle thread choose **Continue on another machine** from the menu (long-press on mobile), select the destination and confirm. The thread goes to the project there with the same repository. Choose **Add project and move** to clone a missing one. A repository without a remote is added for you with its current branch, edits and new files, which needs a **Full access** link.
 
 The original becomes read-only. Recent messages travel with the thread. Recreate scheduled tasks on the destination.
 

@@ -1,6 +1,9 @@
 # Remote environments
 
-Verify environment identity before sending credentials. Routes and repository matches are hints.
+Verify environment identity before sending credentials. Routes are hints.
+A repository is its remote, or its [first commit](../../apps/server/src/project/RepositoryIdentityResolver.ts)
+when a side has none. Forks share a first commit, so two different remotes never match by it.
+A move refuses a project that holds neither, whatever the sender asked for.
 Never downgrade HTTPS or fall back to loopback. Changing the route set revokes PR routing trust.
 Reordering preserves it. Keep [identity repair state](../../apps/server/src/environment/ServerEnvironment.ts)
 across competing initializers.
