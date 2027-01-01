@@ -3,6 +3,7 @@ import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { asPmIndex, createPmClient, type PmIndex, pmKey } from "@t3tools/pm/client";
 
+import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentPresentations } from "../state/presentation";
 import { useEnvironmentQuery } from "../state/query";
@@ -10,7 +11,11 @@ import { useEnvironmentScope } from "../state/session";
 
 export { pmKey };
 
-const pmClient = createPmClient(connectionAtomRuntime, environmentPresentations.serverConfigsAtom);
+const pmClient = createPmClient(
+  connectionAtomRuntime,
+  environmentPresentations.serverConfigsAtom,
+  environmentCatalog.catalogValueAtom,
+);
 
 const pmIndexAtom = pmClient.indexAtom;
 export const { settingsQuery: pmSettingsQuery, commands: pmCommands } = pmClient;

@@ -1,5 +1,6 @@
 import { createPmClient } from "@t3tools/pm/client";
 
+import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { environmentPresentations } from "../state/presentation";
 
@@ -7,4 +8,5 @@ import { environmentPresentations } from "../state/presentation";
 export const pmClient = createPmClient(
   connectionAtomRuntime,
   environmentPresentations.serverConfigsAtom,
+  environmentCatalog.catalogValueAtom,
 );

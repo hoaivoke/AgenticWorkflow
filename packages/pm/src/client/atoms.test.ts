@@ -6,6 +6,7 @@ import {
 } from "@t3tools/client-runtime/connection";
 import type { RpcSession } from "@t3tools/client-runtime/rpc";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentCatalogState } from "@t3tools/client-runtime/state/connections";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PM_WS_METHODS, type PmSubscribeEvent } from "@t3tools/contracts/pm";
@@ -51,6 +52,8 @@ const launch = Effect.fnUntraced(function* (input: {
   readonly disk: Map<string, string>;
   readonly answer: Option.Option<PmSubscribeEvent>;
   readonly pm?: boolean;
+  /** The cached rows load first: the server config comes after them, or never (offline). */
+  readonly config?: "late" | "never";
   /** The disk operation that never returns. */
   readonly stalled?: "load" | "save";
   /** What the server pushes after `answer`. */
@@ -112,14 +115,25 @@ const launch = Effect.fnUntraced(function* (input: {
       }),
     ),
   );
-  const client = createPmClient(
-    runtime,
-    Atom.make(
+  const configs = Atom.make<
+    ReadonlyMap<
+      EnvironmentId,
+      { readonly environment: { readonly capabilities: { readonly pm: boolean } } }
+    >
+  >(new Map());
+  const loadConfig = (registry: AtomRegistry.AtomRegistry) =>
+    registry.set(
+      configs,
       new Map([[environmentId, { environment: { capabilities: { pm: input.pm ?? true } } }]]),
-    ),
-  );
+    );
+  const catalog = Atom.make({
+    isReady: true,
+    entries: new Map([[environmentId, { target: supervisor.target, enabled: true }]]),
+  } as unknown as EnvironmentCatalogState);
+  const client = createPmClient(runtime, configs, catalog);
   const listed = client.listedThreadsAtom(Atom.make<ReadonlyArray<EnvironmentThreadShell>>(rows));
   const registry = AtomRegistry.make();
+  if (input.config === undefined) loadConfig(registry);
   const stop = registry.subscribe(
     listed,
     (list) => {
@@ -129,6 +143,7 @@ const launch = Effect.fnUntraced(function* (input: {
     { immediate: true },
   );
   yield* Deferred.await(settled);
+  if (input.config === "late") loadConfig(registry);
   stop();
   registry.dispose();
   return shown;
@@ -173,5 +188,26 @@ it.effect("applies later swarms while saving an earlier one hangs", () =>
     thenAnswer: swarmOf("plain"),
     stalled: "save",
     until: ["coordinator", "worker"],
+  }),
+);
+
+it.effect("a launch whose server config loads after the cached rows never lists a worker", () =>
+  Effect.gen(function* () {
+    const disk = new Map<string, string>();
+    const until = ["coordinator", "plain"];
+    yield* launch({ disk, answer: Option.some(event), until });
+    for (const config of ["late", "never"] as const) {
+      const shown = yield* launch({ disk, answer: Option.none(), config, until });
+      expect(shown.flat()).not.toContain("worker");
+    }
+  }),
+);
+
+it.effect("ignores saved swarms once the server says it has none", () =>
+  Effect.gen(function* () {
+    const disk = new Map<string, string>();
+    yield* launch({ disk, answer: Option.some(event), until: ["coordinator", "plain"] });
+    const until = ["coordinator", "worker", "plain"];
+    expect(yield* launch({ disk, answer: Option.none(), pm: false, until })).toEqual([until]);
   }),
 );

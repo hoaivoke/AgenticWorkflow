@@ -9,6 +9,10 @@ import {
   parseThreadKey,
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
+import {
+  type EnvironmentCatalogState,
+  enabledEnvironmentIds,
+} from "@t3tools/client-runtime/state/connections";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { persistQuery } from "@t3tools/client-runtime/state/query-persistence";
 import {
@@ -39,34 +43,22 @@ const SAVED_SUMMARY_KEY = "pm-summary";
 // Lists hold an environment's first rows for this read, so one that hangs must not hide them.
 const SAVED_SUMMARY_LIMIT = "1 second";
 
-/**
- * Starts with the swarms of the last session, or null when none are saved, so the cached rows of a
- * launch (or of an offline server) already know which threads are workers.
- */
-const startFromSavedSummary = <E, R>(live: Stream.Stream<PmSubscribeEvent, E, R>) =>
+/** Saves each pushed summary for the next launch. */
+const savingSummary = <E, R>(live: Stream.Stream<PmSubscribeEvent, E, R>) =>
   Stream.unwrap(
-    Effect.gen(function* () {
-      const { target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-      const saved = yield* savedSummary
-        .load(target.environmentId, SAVED_SUMMARY_KEY)
-        .pipe(Effect.timeoutOption(SAVED_SUMMARY_LIMIT), Effect.map(Option.flatten));
-      return Stream.concat(
-        Stream.succeed(Option.getOrNull(saved)),
-        live.pipe(
-          // A newer event replaces a save still running, so one that hangs holds nothing back.
-          Stream.switchMap((event) =>
-            Stream.concat(
-              Stream.succeed(event),
-              Stream.drain(
-                Stream.fromEffect(
-                  savedSummary.save(target.environmentId, SAVED_SUMMARY_KEY, event),
-                ),
-              ),
+    Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, ({ target }) =>
+      live.pipe(
+        // A newer event replaces a save still running, so one that hangs holds nothing back.
+        Stream.switchMap((event) =>
+          Stream.concat(
+            Stream.succeed(event),
+            Stream.drain(
+              Stream.fromEffect(savedSummary.save(target.environmentId, SAVED_SUMMARY_KEY, event)),
             ),
           ),
         ),
-      );
-    }),
+      ),
+    ),
   );
 
 /**
@@ -83,12 +75,13 @@ export const settledThreadsAtom = (threadsAtom: Atom.Atom<ReadonlyArray<Environm
 export function createPmClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
   serverConfigsAtom: Atom.Atom<ServerConfigs>,
+  catalogValueAtom: Atom.Atom<EnvironmentCatalogState>,
 ) {
   const summaries = createEnvironmentRpcSubscriptionAtomFamily(runtime, {
     label: "environment-data:pm:subscribe",
     tag: PM_WS_METHODS.subscribe,
     idleTtlMs: 0,
-    transform: startFromSavedSummary,
+    transform: savingSummary,
   });
   const settingsQuery = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:pm:settings",
@@ -133,35 +126,49 @@ export function createPmClient<R, ER>(
     }),
   };
 
-  const summaryAtom = (environmentId: EnvironmentId) => summaries({ environmentId, input: {} });
+  /** The last session's swarms, or null. Read without the server config, which loads after rows. */
+  const savedSummaryAtom = Atom.family((environmentId: EnvironmentId) =>
+    runtime
+      .atom(
+        savedSummary.load(environmentId, SAVED_SUMMARY_KEY).pipe(
+          Effect.timeoutOption(SAVED_SUMMARY_LIMIT),
+          Effect.map((saved) => Option.getOrNull(Option.flatten(saved))),
+        ),
+      )
+      .pipe(Atom.withLabel(`pm-saved-summary:${environmentId}`)),
+  );
+
+  /** An environment's swarms: live, else saved. Undefined until the saved ones have been read. */
+  const readSummary = (get: Atom.AtomContext, environmentId: EnvironmentId) => {
+    const config = get(serverConfigsAtom).get(environmentId);
+    if (config !== undefined) {
+      if (config.environment.capabilities.pm !== true) return null;
+      const live = AsyncResult.value(get(summaries({ environmentId, input: {} })));
+      if (Option.isSome(live)) return live.value;
+    }
+    const saved = get(savedSummaryAtom(environmentId));
+    return AsyncResult.isInitial(saved) ? undefined : AsyncResult.getOrElse(saved, () => null);
+  };
 
   /** Environments whose saved swarms are still being read: their workers are not known yet. */
   const unreadEnvironmentIdsAtom = Atom.make((get): ReadonlySet<EnvironmentId> => {
     const unread = new Set<EnvironmentId>();
-    for (const [environmentId, config] of get(serverConfigsAtom)) {
-      if (
-        config.environment.capabilities.pm === true &&
-        AsyncResult.isInitial(get(summaryAtom(environmentId)))
-      ) {
-        unread.add(environmentId);
-      }
+    for (const environmentId of enabledEnvironmentIds(get(catalogValueAtom))) {
+      if (readSummary(get, environmentId) === undefined) unread.add(environmentId);
     }
     return unread;
   }).pipe(Atom.withLabel("pm-unread-environments"));
   const summariesReadAtom = Atom.map(unreadEnvironmentIdsAtom, (unread) => unread.size === 0);
 
   /**
-   * Every connected environment's swarms in one index: a thread list's single read. Kept alive
+   * Every enabled environment's swarms in one index: a thread list's single read. Kept alive
    * because a phone's list stops listening while a thread covers it.
    */
   const indexAtom = Atom.make((get): PmIndex => {
     const swarmWorkersByCoordinator = new Map<string, ReadonlyArray<ThreadId>>();
     const swarmWorkerKeys: Array<string> = [];
-    for (const [environmentId, config] of get(serverConfigsAtom)) {
-      if (config.environment.capabilities.pm !== true) continue;
-      const event = AsyncResult.getOrElse(get(summaryAtom(environmentId)), () => null);
-      if (event === null) continue;
-      for (const swarm of event.swarms ?? []) {
+    for (const environmentId of enabledEnvironmentIds(get(catalogValueAtom))) {
+      for (const swarm of readSummary(get, environmentId)?.swarms ?? []) {
         const coordKey = pmKey(environmentId, swarm.coordinatorThreadId);
         swarmWorkersByCoordinator.set(coordKey, swarm.workerThreadIds);
         for (const workerId of swarm.workerThreadIds) {
