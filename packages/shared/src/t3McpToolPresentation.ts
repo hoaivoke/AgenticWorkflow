@@ -468,6 +468,10 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Import", "Importing", "Imported", "a thread from another environment"],
     "thread-create",
   ),
+  t3_project_import: tool(
+    ["Import", "Importing", "Imported", "a project from another environment"],
+    "project-create",
+  ),
   t3_thread_delegation_claims: tool(
     ["Update", "Updating", "Updated", "T3 thread metadata"],
     "thread-update",

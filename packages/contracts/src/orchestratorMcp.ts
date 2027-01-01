@@ -946,6 +946,34 @@ export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessa
 
 export const MAX_HANDOFF_SUBAGENT_BRANCHES = 500;
 
+/** Git work uploaded with t3_attachment_prepare_upload: a bundle of a branch and working tree. */
+const OrchestratorMcpHandoffBundle = Schema.Struct({
+  attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
+  branch: Schema.NullOr(GitRefName),
+  tip: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  snapshot: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+});
+
+export const OrchestratorMcpProjectImportInput = Schema.Struct({
+  /** The move that brings the project; a retry with the same one returns the same project. */
+  source: Schema.Struct({
+    environmentId: EnvironmentId,
+    handoffId: TrimmedNonEmptyString.check(Schema.isMaxLength(128)),
+  }),
+  title: OrchestratorMcpTitle,
+  /** The repository's first commit. A project here that already has it is returned instead. */
+  rootCommit: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  bundle: OrchestratorMcpHandoffBundle,
+});
+export type OrchestratorMcpProjectImportInput = typeof OrchestratorMcpProjectImportInput.Type;
+
+export const OrchestratorMcpProjectImportResult = Schema.Struct({
+  projectId: ProjectId,
+  /** Whether this move added it, now or in an earlier try, so its folder holds the sent work. */
+  added: Schema.Boolean,
+});
+export type OrchestratorMcpProjectImportResult = typeof OrchestratorMcpProjectImportResult.Type;
+
 export const OrchestratorMcpThreadImportInput = Schema.Struct({
   group: Schema.optional(ThreadGroup),
   /** Set when the thread was pinned, with its place among the pins. */
@@ -976,14 +1004,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
    * bundle of its branch and working tree. It lands in a new worktree here,
    * which the thread then works in; worktreePath must then be omitted.
    */
-  bundle: Schema.optional(
-    Schema.Struct({
-      attachmentId: TrimmedNonEmptyString.check(Schema.isMaxLength(256)),
-      branch: Schema.NullOr(GitRefName),
-      tip: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
-      snapshot: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
-    }),
-  ),
+  bundle: Schema.optional(OrchestratorMcpHandoffBundle),
   // Older receivers reject unknown top-level arguments, but silently discard nested fields.
   subagentBranches: Schema.optional(
     Schema.Array(

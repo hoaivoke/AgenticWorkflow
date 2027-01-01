@@ -191,6 +191,8 @@ export class HandoffGit extends Context.Service<
       readonly trackedFolders?: ReadonlyArray<{ readonly path: string; readonly name: string }>;
       /** A new subagent checkout, or a branch carried by a previous move. */
       readonly extras?: ReadonlyArray<Pick<HandoffExtra, "branch" | "cwd">>;
+      /** Packs the whole history, for a peer whose project has no remote to fetch the rest from. */
+      readonly whole?: boolean;
     }) => Effect.Effect<HandoffPackage, HandoffGitError>;
     /**
      * Applies a package in `repoRoot`: a new worktree at `worktreePath` on its
@@ -213,6 +215,8 @@ export class HandoffGit extends Context.Service<
       readonly extras?:
         | ReadonlyArray<{ readonly branch: string; readonly commit: string }>
         | undefined;
+      /** `repoRoot` is an empty folder to make the repository in. The caller removes it on failure. */
+      readonly inPlace?: boolean;
     }) => Effect.Effect<
       /** `undo` takes the checkout and the branch change back out, for a caller that fails later. */
       {
@@ -1529,10 +1533,9 @@ const make = Effect.gen(function* () {
       env: packNoHooksEnv,
     });
     // `origin` first: the peer most likely has it. The branch's own remote covers a clone without one.
-    const baseRemote = yield* readFirstRemote(topLevel, [
-      "origin",
-      yield* readConfiguredRemote(topLevel, branch),
-    ]);
+    const baseRemote = input.whole
+      ? null
+      : yield* readFirstRemote(topLevel, ["origin", yield* readConfiguredRemote(topLevel, branch)]);
     const remote = baseRemote?.name ?? null;
     const lfsCache: Map<string, boolean> = new Map();
     const lfs = yield* requireLfsOnRemote(
@@ -2097,6 +2100,15 @@ const make = Effect.gen(function* () {
       return Effect.forEach(undo.toReversed(), (step) => step, { discard: true });
     });
     return yield* Effect.gen(function* () {
+      if (input.inPlace) {
+        yield* git(input.repoRoot, [
+          "init",
+          "--quiet",
+          // Left unborn, so the sent branch is free to be created and then checked out.
+          `--initial-branch=${SUBMODULE_PROBE_BRANCH}`,
+          ...(input.tip.length === 64 ? ["--object-format=sha256"] : []),
+        ]);
+      }
       const repoRoot = yield* outPath(input.repoRoot, ["rev-parse", "--show-toplevel"]);
       const resolvedCommonDir = yield* outPath(repoRoot, [
         "rev-parse",
@@ -2249,7 +2261,7 @@ const make = Effect.gen(function* () {
       // Only branches prove the match: an earlier wrong move can leave another repository's
       // objects here. Commits this repository's own remote just served prove it too, and a clone
       // made while that remote was empty has no branch yet.
-      if (!builtOnRemote) {
+      if (!builtOnRemote && !input.inPlace) {
         const root = yield* out(repoRoot, [
           "rev-list",
           "--first-parent",
@@ -2462,6 +2474,19 @@ const make = Effect.gen(function* () {
           }
           const worktreePath = yield* folderLock.withPermit(
             Effect.gen(function* () {
+              if (input.inPlace) {
+                yield* git(
+                  repoRoot,
+                  [
+                    ...NO_HOOKS_ARGS,
+                    ...(targetBranch === null
+                      ? ["update-ref", "--no-deref", "HEAD", input.tip]
+                      : ["symbolic-ref", "HEAD", `refs/heads/${targetBranch}`]),
+                  ],
+                  { env: noHooksEnv },
+                );
+                return repoRoot;
+              }
               // Git keeps a worktree whose folder was deleted or is on an unplugged drive. Its path
               // is refused, and the removal below would drop that record with its only commit.
               const parent = path.dirname(input.worktreePath);

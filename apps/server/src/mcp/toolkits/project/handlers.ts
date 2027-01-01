@@ -911,6 +911,21 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // A moved thread carries the link that moved it, like a launch.
     "stamped",
   ),
+  t3_project_import: McpToolAccess.writesEnvironment(
+    (input) =>
+      Effect.gen(function* () {
+        // The receiving half of a move, which only arrives over a link.
+        const scope = yield* McpInvocationContext.McpInvocationContext;
+        if (scope.client?.linked !== true)
+          return yield* new OrchestratorMcpFailure({
+            code: "capability_denied",
+            message: "Only a linked environment moving a thread here can import its project.",
+          });
+        const handoffs = yield* HandoffImport.HandoffImport;
+        return yield* handoffs.importProject(input, McpInvocationContext.pendingUploadOwner(scope));
+      }),
+    { linkedCallers: "allowed" },
+  ),
   t3_project_list: McpToolAccess.afterForwarding(
     McpToolAccess.reads((input) =>
       Effect.gen(function* () {

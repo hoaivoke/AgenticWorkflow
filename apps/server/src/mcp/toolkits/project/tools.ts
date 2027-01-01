@@ -20,6 +20,8 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpModelSelection,
+  OrchestratorMcpProjectImportInput,
+  OrchestratorMcpProjectImportResult,
   OrchestratorMcpThreadImportInput,
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts/orchestratorMcp";
@@ -298,6 +300,23 @@ const ThreadImportTool = Tool.make("t3_thread_import", {
   // A linked environment's handoff calls this; nothing else is offered it.
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
 
+const ProjectImportTool = Tool.make("t3_project_import", {
+  ...shared,
+  description:
+    "Add a project here from a repository without a remote, brought by a thread moving from another T3 Code environment. A retry with the same `source` returns the same project.",
+  parameters: OrchestratorMcpProjectImportInput,
+  success: OrchestratorMcpProjectImportResult,
+  dependencies: [
+    ...shared.dependencies,
+    HandoffImport.HandoffImport,
+    ManagedProjectFolders.ManagedProjectFolders,
+  ],
+})
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, true)
+  // A linked environment's handoff calls this; nothing else is offered it.
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.linkedCallersOnly);
+
 const ThreadMoveProjectTool = Tool.make("t3_thread_move_project", {
   description:
     "Move THIS thread into a registered project (by `projectId` or `workspaceRoot`) when it started in No project or the wrong workspace. Call last in your turn: changing workspace detaches this session and `continuationPrompt` resumes in the target project with conversation preserved.",
@@ -329,6 +348,7 @@ const ThreadMoveProjectTool = Tool.make("t3_thread_move_project", {
 export const ProjectToolkit = Toolkit.make(
   ThreadLaunchTool,
   ThreadImportTool,
+  ProjectImportTool,
   ThreadMoveProjectTool,
   ProjectListTool,
   ProjectReadTool,

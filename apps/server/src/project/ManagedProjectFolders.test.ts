@@ -606,7 +606,7 @@ it.effect("keeps a named project and reports why when Git cannot commit", () =>
 );
 
 it.effect(
-  "removes an unowned named project folder on interrupt before commit so retry reuses the slug",
+  "removes an unowned named project folder on failure or interrupt before commit so retry reuses the slug",
   () =>
     Effect.gen(function* () {
       const entered = yield* Deferred.make<void>();
@@ -620,6 +620,19 @@ it.effect(
               const fileSystem = yield* FileSystem.FileSystem;
               const path = yield* Path.Path;
               const expectedFolder = path.resolve(baseDir, "projects", "pinball-stats");
+
+              const refused = yield* folders
+                .createFilledProject({
+                  name: "Pinball Stats",
+                  projectId: ProjectId.make("half-filled"),
+                  fill: (root) =>
+                    fileSystem
+                      .writeFileString(path.join(root, "half.txt"), "half")
+                      .pipe(Effect.andThen(Effect.fail("half filled"))),
+                })
+                .pipe(Effect.flip);
+              assert.equal(refused, "half filled");
+              assert.isFalse(yield* fileSystem.exists(expectedFolder));
 
               const fiber = yield* folders
                 .createNamedProject({ name: "Pinball Stats" })

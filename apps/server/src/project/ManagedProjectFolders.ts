@@ -134,7 +134,20 @@ export class ManagedProjectFolders extends Context.Service<
       readonly text: string;
     }) => Effect.Effect<Option.Option<string>, ScratchFolderError>;
     readonly namedProjectsRoot: string;
-    /** Removes failed/cancelled creations' folders only while no project owns them. */
+    /**
+     * A project in a new folder that `fill` gives its contents. Removes failed/cancelled
+     * creations' folders only while no project owns them.
+     */
+    readonly createFilledProject: <A, E>(input: {
+      readonly name: string;
+      readonly projectId: ProjectId;
+      readonly scripts?: readonly ProjectScript[] | undefined;
+      readonly fill: (workspaceRoot: string) => Effect.Effect<A, E>;
+    }) => Effect.Effect<
+      { readonly projectId: ProjectId; readonly workspaceRoot: string; readonly filled: A },
+      E | NamedProjectError
+    >;
+    /** A new repository with a README and an icon, as `createFilledProject` makes it. */
     readonly createNamedProject: (input: {
       readonly name: string;
       readonly scripts?: readonly ProjectScript[];
@@ -589,26 +602,18 @@ const make = Effect.gen(function* () {
       );
   });
 
-  const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
-    "ManagedProjectFolders.createNamedProject",
+  const createFilledProject: ManagedProjectFolders["Service"]["createFilledProject"] = Effect.fn(
+    "ManagedProjectFolders.createFilledProject",
   )(function* (input) {
     const workspaceRoot = yield* claimNamedFolder(input.name);
     const removeFolder = fileSystem
       .remove(workspaceRoot, { recursive: true })
       .pipe(Effect.ignoreCause);
-    const prepared = yield* Effect.all([
-      scaffoldRepository(workspaceRoot, input.name).pipe(
-        Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
-      ),
-      random
-        .uuidV4()
-        .pipe(Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause }))),
-    ]).pipe(Effect.onError(() => removeFolder));
-    const [commitError, id] = prepared;
+    const filled = yield* input.fill(workspaceRoot).pipe(Effect.onError(() => removeFolder));
     const project = yield* projects
       .create({
-        commandId: CommandId.make(`named-project:${id}`),
-        projectId: ProjectId.make(id),
+        commandId: CommandId.make(`named-project:${input.projectId}`),
+        projectId: input.projectId,
         title: input.name,
         workspaceRoot,
         ...(input.scripts === undefined ? {} : { scripts: input.scripts }),
@@ -629,11 +634,28 @@ const make = Effect.gen(function* () {
         ),
         Effect.mapError((cause) => new NamedProjectCreateError({ workspaceRoot, cause })),
       );
-    return {
-      projectId: project.id,
-      workspaceRoot,
-      ...(commitError === undefined ? {} : { commitError }),
-    };
+    return { projectId: project.id, workspaceRoot, filled };
+  });
+
+  const createNamedProject: ManagedProjectFolders["Service"]["createNamedProject"] = Effect.fn(
+    "ManagedProjectFolders.createNamedProject",
+  )(function* (input) {
+    const id = yield* random
+      .uuidV4()
+      .pipe(
+        Effect.mapError(
+          (cause) => new NamedProjectCreateError({ workspaceRoot: namedProjectsRoot, cause }),
+        ),
+      );
+    const { filled: commitError, ...created } = yield* createFilledProject({
+      ...input,
+      projectId: ProjectId.make(id),
+      fill: (workspaceRoot) =>
+        scaffoldRepository(workspaceRoot, input.name).pipe(
+          Effect.mapError((cause) => new NamedProjectFolderError({ folder: workspaceRoot, cause })),
+        ),
+    });
+    return { ...created, ...(commitError === undefined ? {} : { commitError }) };
   });
 
   return ManagedProjectFolders.of({
@@ -644,6 +666,7 @@ const make = Effect.gen(function* () {
     isScratchProject,
     folderForThread,
     namedProjectsRoot,
+    createFilledProject,
     createNamedProject,
   });
 });

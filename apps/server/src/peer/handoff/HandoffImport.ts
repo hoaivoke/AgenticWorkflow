@@ -1,16 +1,22 @@
-import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestratorMcpFailure,
+  type OrchestratorMcpProjectImportInput,
+  type OrchestratorMcpProjectImportResult,
   type OrchestratorMcpThreadImportInput,
 } from "@t3tools/contracts/orchestratorMcp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 import * as Context from "effect/Context";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
+import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
 
 import { deletePendingAttachment } from "../../assets/AttachmentUpload.ts";
 import * as PendingUploadOwners from "../../assets/PendingUploadOwners.ts";
@@ -21,6 +27,8 @@ import {
 import * as ServerConfig from "../../config.ts";
 import type * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
 import * as ManagedProjectFolders from "../../project/ManagedProjectFolders.ts";
+import * as ProjectService from "../../project/ProjectService.ts";
+import * as RepositoryIdentityResolver from "../../project/RepositoryIdentityResolver.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import { resolveWorktreesDirectory } from "../../worktreesDirectory.ts";
 import * as HandoffGit from "./HandoffGit.ts";
@@ -45,6 +53,18 @@ export class HandoffImport extends Context.Service<
       OrchestratorMcpFailure,
       ManagedProjectFolders.ManagedProjectFolders
     >;
+    /**
+     * Adds a project in a new folder that holds the sent repository as it was. Returns the one
+     * already here instead when it has the same first commit, or when this move added it before.
+     */
+    readonly importProject: (
+      input: OrchestratorMcpProjectImportInput,
+      uploadOwner: string,
+    ) => Effect.Effect<
+      OrchestratorMcpProjectImportResult,
+      OrchestratorMcpFailure,
+      ManagedProjectFolders.ManagedProjectFolders | ProjectService.ProjectService
+    >;
     readonly applyBundle: (input: {
       readonly projectId: ProjectId;
       readonly repoRoot: string;
@@ -64,6 +84,10 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const git = yield* HandoffGit.HandoffGit;
   const uploadOwners = yield* PendingUploadOwners.PendingUploadOwners;
+  const repositoryIdentities = yield* RepositoryIdentityResolver.RepositoryIdentityResolver;
+  const crypto = yield* Digest.Digest;
+  // One at a time, so a retry sees the project the first try is still adding.
+  const projectImports = yield* Semaphore.make(1);
 
   const pendingUpload = Effect.fn("HandoffImport.pendingUpload")(function* (
     attachmentId: string,
@@ -100,6 +124,9 @@ const make = Effect.gen(function* () {
     return { bundlePath, cleanupPendingUpload };
   });
 
+  const invalidRequest = (error: { readonly message: string }) =>
+    new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
+
   const destination: HandoffImport["Service"]["destination"] = Effect.fn(
     "HandoffImport.destination",
   )(function* (input, uploadOwner) {
@@ -125,15 +152,13 @@ const make = Effect.gen(function* () {
       });
     }
     const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-    const unavailable = (error: ManagedProjectFolders.ScratchError) =>
-      new OrchestratorMcpFailure({ code: "invalid_request", message: error.message });
-    const { projectId } = yield* folders.ensureScratchProject.pipe(Effect.mapError(unavailable));
+    const { projectId } = yield* folders.ensureScratchProject.pipe(Effect.mapError(invalidRequest));
     const workspace = Effect.fn("HandoffImport.applyScratch")(function* (threadId: ThreadId) {
       const { bundlePath, cleanupPendingUpload } = yield* pendingUpload(scratch, uploadOwner);
       return yield* Effect.gen(function* () {
         const folder = yield* folders
           .folderForThread({ projectId, threadId, text: input.title })
-          .pipe(Effect.mapError(unavailable));
+          .pipe(Effect.mapError(invalidRequest));
         if (Option.isNone(folder))
           return yield* new OrchestratorMcpFailure({
             code: "invalid_request",
@@ -153,6 +178,77 @@ const make = Effect.gen(function* () {
       }).pipe(Effect.tapError(() => cleanupPendingUpload));
     });
     return { projectId, workspace };
+  });
+
+  const importProject: HandoffImport["Service"]["importProject"] = Effect.fn(
+    "HandoffImport.importProject",
+  )(function* (input, uploadOwner) {
+    const projects = yield* ProjectService.ProjectService;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    const { environmentId, handoffId } = input.source;
+    const projectId = yield* crypto
+      .digest(Digest.sha256, new TextEncoder().encode(`${environmentId}\n${handoffId}`))
+      .pipe(
+        Effect.map((digest) => ProjectId.make(Hex.encode(digest).slice(0, 32))),
+        Effect.orDie,
+      );
+    // A project left unread could be this repository, so the move waits instead of adding a second.
+    const unread = () =>
+      new OrchestratorMcpFailure({
+        code: "orchestration_error",
+        message:
+          "The projects on that machine could not be checked for this repository. Try again.",
+      });
+    const held = Effect.gen(function* () {
+      const { projects: rows } = yield* projects.listPage({ cursor: 0, limit: 10_000 });
+      if (rows.some(({ id }) => id === projectId)) return { projectId, added: true };
+      const here = yield* Effect.forEach(
+        rows,
+        ({ id, archivedAt, workspaceRoot }) =>
+          repositoryIdentities
+            .rootCommit(workspaceRoot, { refresh: true })
+            .pipe(Effect.map((rootCommit) => ({ id, archivedAt, rootCommit }))),
+        { concurrency: 8 },
+      );
+      const match = projectsWithRepository(here, { rootCommit: input.rootCommit })[0];
+      return match === undefined ? undefined : { projectId: match.id, added: false };
+    }).pipe(Effect.mapError(unread));
+    return yield* projectImports.withPermit(
+      Effect.gen(function* () {
+        const existing = yield* held;
+        const upload = pendingUpload(input.bundle.attachmentId, uploadOwner);
+        if (existing !== undefined) {
+          yield* upload.pipe(
+            Effect.flatMap(({ cleanupPendingUpload }) => cleanupPendingUpload),
+            Effect.ignore,
+          );
+          return existing;
+        }
+        const { bundlePath, cleanupPendingUpload } = yield* upload;
+        yield* folders
+          .createFilledProject({
+            name: input.title,
+            projectId,
+            fill: (workspaceRoot) =>
+              git.apply({
+                repoRoot: workspaceRoot,
+                worktreePath: workspaceRoot,
+                inPlace: true,
+                handoffId,
+                bundlePath,
+                branch: input.bundle.branch,
+                tip: input.bundle.tip,
+                snapshot: input.bundle.snapshot,
+              }),
+          })
+          .pipe(
+            Effect.mapError(invalidRequest),
+            Effect.tapError(() => cleanupPendingUpload),
+          );
+        yield* cleanupPendingUpload;
+        return { projectId, added: true };
+      }),
+    );
   });
 
   const applyBundle: HandoffImport["Service"]["applyBundle"] = Effect.fn(
@@ -226,7 +322,7 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.tapError(() => cleanupPendingUpload));
   });
 
-  return HandoffImport.of({ applyBundle, destination });
+  return HandoffImport.of({ applyBundle, destination, importProject });
 });
 
 export const layer = Layer.effect(HandoffImport, make).pipe(
