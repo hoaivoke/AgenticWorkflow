@@ -378,7 +378,8 @@ const makeLaptop = (
                   ).pipe(
                     Effect.result,
                     Effect.tap(() =>
-                      tool.name === "t3_thread_import" && lostImportReplies !== undefined
+                      ["t3_thread_import", "t3_project_import"].includes(tool.name) &&
+                      lostImportReplies !== undefined
                         ? Ref.getAndUpdate(lostImportReplies, (count) =>
                             Math.max(0, count - 1),
                           ).pipe(
@@ -738,6 +739,7 @@ it.live.each([
           {
             environmentId: box.environmentId,
             label: "Box",
+            destination: { _tag: "existing", projectId: "project:box" },
             projectId: "project:box",
             reason: null,
           },
@@ -2049,6 +2051,13 @@ it.live(
           expect(refused).toMatchObject({ reason: "refused" });
           expect(refused.message).toContain("Move to project");
         }
+        // Nor can the agent send it into another repository's project there.
+        const elsewhere = yield* propose({
+          environmentId: box.environmentId,
+          projectId: ProjectId.make("project:other"),
+        }).pipe(Effect.flip);
+        expect(elsewhere).toMatchObject({ reason: "refused" });
+        expect(elsewhere.message).toContain("Omit projectId");
         expect(yield* cards).toEqual([]);
         expect(yield* askToMove).toMatchObject({ environmentId: "unlinked-suggestion" });
         expect(yield* handoffState).toBe(null);
@@ -2195,6 +2204,129 @@ it.live(
     ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live.each([
+  { runsIn: "the project folder", lost: 0 },
+  { runsIn: "the project folder", lost: 1 },
+  { runsIn: "the project folder", lost: 2 },
+  { runsIn: "its own worktree", lost: 0 },
+] as const)(
+  "a move brings along a project without a remote, for a thread in $runsIn after $lost lost replies",
+  ({ runsIn, lost }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        yield* git(laptopRepo, ["remote", "remove", "origin"]);
+        // The box has one project, of another repository.
+        yield* git(boxRepo, ["commit", "--quiet", "--amend", "--allow-empty", "-m", "unrelated"]);
+        const before = yield* git(boxRepo, ["for-each-ref"]);
+        // Staged, edited on top, and untracked work in the project folder.
+        const file = (repo: string, name: string) => path.join(repo, name);
+        yield* fileSystem.writeFileString(file(laptopRepo, "staged.ts"), "staged\n");
+        yield* git(laptopRepo, ["add", "."]);
+        yield* fileSystem.writeFileString(file(laptopRepo, "staged.ts"), "edited\n");
+        yield* fileSystem.writeFileString(file(laptopRepo, "notes.md"), "# findings\n");
+        const worktree = path.join(root, "worktree");
+        yield* git(laptopRepo, ["worktree", "add", "--quiet", "-b", "fix/login", worktree]);
+        yield* fileSystem.writeFileString(file(worktree, "fix.ts"), "fix\n");
+
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const boxState = path.join(root, "box-state");
+        const b = yield* serveBox(
+          boxRepo,
+          boxState,
+          turns,
+          undefined,
+          descriptorOf(box.environmentId, box.label, { projectImport: true }),
+        );
+        const a = yield* makeLaptop(laptopRepo, turns, undefined, yield* Ref.make<number>(lost));
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, runsIn === "its own worktree" ? worktree : laptopRepo);
+
+        expect((yield* a.handoff.options(threadId)).options).toMatchObject([
+          { destination: { _tag: "add", title: "app" }, projectId: null, reason: null },
+        ]);
+        const start = (projectId?: ProjectId) =>
+          a.handoff.start({ threadId, environmentId: box.environmentId, projectId });
+        const unrelated = yield* Effect.flip(start(ProjectId.make("project:box")));
+        expect(unrelated).toMatchObject({ reason: "refused" });
+        if (lost === 2) {
+          // Both tries landed there unheard. The thread stays, and the next move finds the project.
+          yield* Effect.flip(start());
+          expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff?.state).toBe(
+            "failed",
+          );
+        }
+        const moved = yield* start();
+        if (moved.state !== "departed") return yield* Effect.die("the thread did not move");
+
+        const added = path.join(boxState, "projects");
+        expect(yield* fileSystem.readDirectory(added)).toEqual(["app"]);
+        const project = path.join(added, "app");
+        for (const args of [
+          ["rev-parse", "HEAD"],
+          ["symbolic-ref", "HEAD"],
+          ["status", "--porcelain"],
+          ["diff"],
+          ["diff", "--cached"],
+        ]) {
+          expect(yield* git(project, args)).toBe(yield* git(laptopRepo, args));
+        }
+        expect(yield* fileSystem.readFileString(file(project, "notes.md"))).toBe("# findings\n");
+        expect(yield* git(boxRepo, ["for-each-ref"])).toBe(before);
+
+        const { thread } = yield* b.orchestrator.getThreadProjection(moved.threadId);
+        expect(thread.projectId).not.toBe("project:box");
+        if (runsIn === "its own worktree") {
+          expect(thread.branch).toBe("fix/login");
+          expect(yield* git(thread.worktreePath!, ["status", "--porcelain"])).toBe("?? fix.ts\n");
+          expect(yield* git(project, ["branch", "--format=%(refname:short)"])).toBe(
+            "fix/login\nmain\n",
+          );
+        } else if (lost < 2) {
+          expect(thread.worktreePath).toBe(null);
+        }
+
+        // The project is there now, so the next thread joins it.
+        const second = ThreadId.make("thread:laptop-second");
+        yield* createThread(a, laptopRepo, second);
+        expect((yield* a.handoff.options(second)).options).toMatchObject([
+          { destination: { _tag: "existing", projectId: thread.projectId } },
+        ]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  { projectImport: false, access: "full-access", reason: "Update T3 Code there" },
+  { projectImport: true, access: "approval-required", reason: "needs a full-access link" },
+] as const)(
+  "a project without a remote stays when the other machine cannot add it: $reason",
+  ({ projectImport, access, reason }) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        yield* git(laptopRepo, ["remote", "remove", "origin"]);
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(
+          boxRepo,
+          path.join(root, "box-state"),
+          turns,
+          [],
+          descriptorOf(box.environmentId, box.label, { projectImport }),
+        );
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, access);
+        yield* createThread(a, laptopRepo);
+        expect((yield* a.handoff.options(threadId)).options).toMatchObject([
+          { destination: { _tag: "blocked", reason: expect.stringContaining(reason) } },
+        ]);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live("a move accepted while startup recovery runs departs when its turn ends", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -2302,18 +2434,16 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-thread-handoff-" });
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
       // A folder with no commit: the move is refused only once it departs.
       const laptopFolder = path.join(root, "laptop-scratch");
-      const boxFolder = path.join(root, "box-scratch");
       yield* fileSystem.makeDirectory(laptopFolder);
-      yield* fileSystem.makeDirectory(boxFolder);
       yield* git(laptopFolder, ["init", "--quiet", "--initial-branch=main"]);
       yield* fileSystem.writeFileString(path.join(laptopFolder, "notes.md"), "# findings\n");
       const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* serveBox(boxFolder, path.join(root, "box-state"), turns);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
       const releases = yield* Queue.unbounded<void>();
-      const a = yield* makeLaptop(laptopFolder, turns, Queue.take(releases));
+      const a = yield* makeLaptop(laptopRepo, turns, Queue.take(releases));
       yield* linkTo(a.links, b, "full-access");
       yield* a.handoff.start_();
       yield* createThread(a, laptopFolder);

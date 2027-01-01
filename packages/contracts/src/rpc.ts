@@ -1074,9 +1074,26 @@ const ThreadHandoffProjectChoice = Schema.Struct({
 });
 export type ThreadHandoffProjectChoice = typeof ThreadHandoffProjectChoice.Type;
 
+/** Which project there a move puts the thread in. */
+const ThreadHandoffDestination = Schema.Union([
+  /** The one project there with this repository. */
+  Schema.TaggedStruct("existing", { projectId: ProjectId }),
+  /** No project there has it, so the move adds this project with its files. */
+  Schema.TaggedStruct("add", { title: Project.fields.title }),
+  /** Several checkouts of this repository are there, and the user picks one. */
+  Schema.TaggedStruct("choose", { projects: Schema.Array(ThreadHandoffProjectChoice) }),
+  /** No project there has it, and the user clones it there from its remote first. */
+  Schema.TaggedStruct("clone", { reason: Schema.String }),
+  Schema.TaggedStruct("blocked", { reason: Schema.String }),
+]);
+export type ThreadHandoffDestination = typeof ThreadHandoffDestination.Type;
+
 const ThreadHandoffOption = Schema.Struct({
   environmentId: EnvironmentId,
   label: Schema.String,
+  /** Left out for a No project thread, and by an older server. */
+  destination: Schema.optionalKey(ThreadHandoffDestination),
+  // The destination again, as clients released before it read it.
   projectId: Schema.NullOr(ProjectId),
   reason: Schema.NullOr(Schema.String),
   projectSelectionRequired: Schema.optionalKey(Schema.Boolean),
