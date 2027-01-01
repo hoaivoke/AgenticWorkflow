@@ -36,6 +36,8 @@ const NO_WORKERS: ReadonlyArray<EnvironmentThreadShell> = [];
 
 const savedSummary = persistQuery(PmSubscribeEvent);
 const SAVED_SUMMARY_KEY = "pm-summary";
+// Lists hold an environment's first rows for this read, so one that hangs must not hide them.
+const SAVED_SUMMARY_LIMIT = "1 second";
 
 /**
  * Starts with the swarms of the last session, or null when none are saved, so the cached rows of a
@@ -45,11 +47,14 @@ const startFromSavedSummary = <E, R>(live: Stream.Stream<PmSubscribeEvent, E, R>
   Stream.unwrap(
     Effect.gen(function* () {
       const { target } = yield* EnvironmentSupervisor.EnvironmentSupervisor;
-      const saved = yield* savedSummary.load(target.environmentId, SAVED_SUMMARY_KEY);
+      const saved = yield* savedSummary
+        .load(target.environmentId, SAVED_SUMMARY_KEY)
+        .pipe(Effect.timeoutOption(SAVED_SUMMARY_LIMIT), Effect.map(Option.flatten));
       return Stream.concat(
         Stream.succeed(Option.getOrNull(saved)),
         live.pipe(
-          Stream.flatMap((event) =>
+          // A newer event replaces a save still running, so one that hangs holds nothing back.
+          Stream.switchMap((event) =>
             Stream.concat(
               Stream.succeed(event),
               Stream.drain(
