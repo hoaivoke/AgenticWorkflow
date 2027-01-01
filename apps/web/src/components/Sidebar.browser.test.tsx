@@ -95,6 +95,19 @@ vi.mock("./sidebar/SidebarChrome", () => ({
   SidebarChromeFooter: () => null,
 }));
 
+/** agentspace: project folders, the default, have no Settled shelf or group headings. Providers do. */
+function groupByProviderForTest(): Disposable {
+  const key = "t3code:sidebar:group-mode";
+  const previous = window.localStorage.getItem(key);
+  window.localStorage.setItem(key, JSON.stringify("provider"));
+  return {
+    [Symbol.dispose]: () => {
+      if (previous === null) window.localStorage.removeItem(key);
+      else window.localStorage.setItem(key, previous);
+    },
+  };
+}
+
 function project(id: string): Project {
   return {
     id: ProjectId.make(id),
@@ -928,6 +941,7 @@ describe("sidebar thread click", () => {
 
 describe("sidebar rename", () => {
   it("keeps the row while it is renamed, and ends the rename when the row leaves", async () => {
+    using _groupMode = groupByProviderForTest();
     using stack = new DisposableStack();
     const previousSettings = getClientSettings();
     stack.defer(() => __setClientSettingsForTests(previousSettings));
@@ -937,6 +951,9 @@ describe("sidebar rename", () => {
     const other = threadShell(proj.id, 1);
     const running: EnvironmentThreadShell = {
       ...idle,
+      // agentspace: no grouping here has a Working shelf, so settling is what moves the row away.
+      settledOverride: "settled",
+      settledAt: "2026-01-01T00:05:00.000Z",
       runtime: {
         status: "running",
         activeRunId: RunId.make("run-active"),
@@ -1018,17 +1035,7 @@ describe("sidebar settled pagination", () => {
         },
       };
     });
-    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
-    using _restoreGroupMode = {
-      [Symbol.dispose]: () => {
-        if (previousGroupMode === null) {
-          window.localStorage.removeItem("t3code:sidebar:group-mode");
-        } else {
-          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
-        }
-      },
-    };
-    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
+    using _groupMode = groupByProviderForTest();
     const activeProject = project("active");
     const threads = Array.from({ length: 70 }, (_, index) =>
       makeThreadFixture({
@@ -1078,17 +1085,7 @@ describe("sidebar settled pagination", () => {
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
   it("reveals loaded rows while another environment's page has failed", async () => {
-    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
-    using _restoreGroupMode = {
-      [Symbol.dispose]: () => {
-        if (previousGroupMode === null) {
-          window.localStorage.removeItem("t3code:sidebar:group-mode");
-        } else {
-          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
-        }
-      },
-    };
-    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
+    using _groupMode = groupByProviderForTest();
     const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
     using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
       ...originalShelf(input),
@@ -1139,17 +1136,7 @@ describe("sidebar settled pagination", () => {
 describe("sidebar settled placement", () => {
   // regression: #57384 a settled thread showed in Active while its environment's config was missing
   it("keeps a settled thread in Settled while its environment's config has not loaded", async () => {
-    const previousGroupMode = window.localStorage.getItem("t3code:sidebar:group-mode");
-    using _restoreGroupMode = {
-      [Symbol.dispose]: () => {
-        if (previousGroupMode === null) {
-          window.localStorage.removeItem("t3code:sidebar:group-mode");
-        } else {
-          window.localStorage.setItem("t3code:sidebar:group-mode", previousGroupMode);
-        }
-      },
-    };
-    window.localStorage.setItem("t3code:sidebar:group-mode", JSON.stringify("provider"));
+    using _groupMode = groupByProviderForTest();
     const activeProject = project("active");
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -1185,6 +1172,7 @@ describe("sidebar settled placement", () => {
 
   // regression: #61399 Settled rows drew the project icon after the layout hid it
   it("hides the project icon on a settled row when the layout hides it", async () => {
+    using _groupMode = groupByProviderForTest();
     const previousSettings = getClientSettings();
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
@@ -1887,6 +1875,7 @@ describe("sidebar thread group collapse", () => {
 describe("sidebar thread group rows", () => {
   // regression: #62559 grouped rows drew the project icon after the layout hid it
   it("hides the project icon on a grouped row when the layout hides it", async () => {
+    using _groupMode = groupByProviderForTest();
     const previousSettings = getClientSettings();
     __setClientSettingsForTests({
       ...DEFAULT_CLIENT_SETTINGS,
