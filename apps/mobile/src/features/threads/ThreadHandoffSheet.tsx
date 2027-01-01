@@ -1,4 +1,5 @@
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { handoffOptionNote } from "@t3tools/client-runtime/handoff-request";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -69,13 +70,10 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
 
   const options = targets.data?.options ?? [];
   const chosen = options.find((option) => option.environmentId === picked);
-  const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     { environmentId, threadId },
-    picked,
-    needsProject,
+    chosen,
     starting !== null || outboxWaiting,
-    chosen?.projectChoices,
   );
   const content = (
     <ScrollView
@@ -105,6 +103,7 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
         </Text>
       ) : (
         options.map((option) => {
+          const note = handoffOptionNote(option, m);
           const disabled =
             (option.reason !== null && !option.projectSelectionRequired) ||
             starting !== null ||
@@ -126,15 +125,13 @@ export function ThreadHandoffSheet({ route }: StaticScreenProps<HandoffTarget>) 
                   ? gt`Moving to ${{ machine: option.label }}…`
                   : option.label}
               </Text>
-              {option.reason === null ? null : (
-                <Text className="text-xs text-foreground-muted">{option.reason}</Text>
-              )}
+              {note === null ? null : <Text className="text-xs text-foreground-muted">{note}</Text>}
             </Pressable>
           );
         })
       )}
       {project.picker}
-      {needsProject && picked !== undefined && (project.clone || project.projectId) ? (
+      {picked !== undefined && (project.clone || project.projectId) ? (
         <Button
           label={project.clone ? gt`Add project and move` : gt`Move`}
           tone="primary"

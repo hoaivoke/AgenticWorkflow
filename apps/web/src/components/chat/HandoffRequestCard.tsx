@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
   handoffLinkCandidates,
+  handoffOptionNote,
   handoffRequestDisplay,
   type HandoffRequestItem,
   handoffRequestTarget,
@@ -103,20 +104,13 @@ function PendingHandoffRequest(props: {
   const toLink = linkable.find((machine) => machine.environmentId === wanted);
   const chosen = toLink === undefined ? handoffRequestTarget(options, wanted) : undefined;
   const target = toLink ?? chosen;
-  const suggestedProject =
-    target?.environmentId === item.environmentId ? item.projectId : undefined;
-  const needsProject =
-    suggestedProject === undefined &&
-    (toLink !== undefined
-      ? targets.data?.scratch !== true
-      : chosen?.projectSelectionRequired === true);
   const project = useHandoffProject(
     { environmentId: props.environmentId, threadId: item.threadId },
-    target?.environmentId,
-    needsProject,
+    chosen,
     submitting || !canMove,
-    chosen?.projectChoices,
+    chosen?.environmentId === item.environmentId ? item.projectId : undefined,
   );
+  const note = chosen && handoffOptionNote(chosen, m);
 
   const answer = async (send: () => ReturnType<typeof start> | ReturnType<typeof cancel>) => {
     if (inFlight.current) return;
@@ -165,8 +159,8 @@ function PendingHandoffRequest(props: {
     return isAtomCommandInterrupted(linked) ? "interrupted" : squashAtomCommandFailure(linked);
   };
 
-  /** Links to a machine this client is connected to, then moves the thread there. */
-  const linkAndMove = async (machine: (typeof linkable)[number], projectId?: ProjectId) => {
+  /** Links to a machine this client is connected to. The link then finds the project there. */
+  const linkAndMove = async (machine: (typeof linkable)[number]) => {
     if (inFlight.current) return;
     inFlight.current = true;
     setSubmitting(true);
@@ -179,11 +173,11 @@ function PendingHandoffRequest(props: {
       return;
     }
     targets.refresh();
-    await answer(() => move(machine.environmentId, projectId));
+    await answer(() => move(machine.environmentId));
   };
 
   const moveToTarget = (projectId?: ProjectId) => {
-    if (toLink !== undefined) void linkAndMove(toLink, projectId);
+    if (toLink !== undefined) void linkAndMove(toLink);
     else if (chosen !== undefined) void answer(() => move(chosen.environmentId, projectId));
   };
 
@@ -249,10 +243,8 @@ function PendingHandoffRequest(props: {
           </div>
         ) : null}
         {project.picker}
-        {needsProject && project.picker === null && project.clone === undefined ? (
-          <p className="px-1 text-xs text-muted-foreground">
-            {chosen?.reason ?? gt`No project is available on this machine.`}
-          </p>
+        {note && project.picker === null && project.clone === undefined ? (
+          <p className="px-1 text-xs text-muted-foreground">{note}</p>
         ) : null}
         {(error ?? targets.error) !== null ? (
           <p role="alert" className="px-1 text-xs text-destructive">
@@ -266,14 +258,10 @@ function PendingHandoffRequest(props: {
         <div className="flex flex-wrap items-center justify-end gap-1">
           <Button
             type="button"
-            disabled={
-              disabled ||
-              target === undefined ||
-              (needsProject && !project.projectId && !project.clone)
-            }
+            disabled={disabled || target === undefined || (project.needsProject && !project.clone)}
             onClick={() => {
               if (project.clone) project.clone(moveToTarget);
-              else moveToTarget(project.projectId ?? suggestedProject);
+              else moveToTarget(project.projectId);
             }}
           >
             {project.clone ? (

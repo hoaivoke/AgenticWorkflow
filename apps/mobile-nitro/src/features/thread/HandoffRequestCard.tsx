@@ -3,6 +3,7 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   HANDOFF_LINK_DEFAULT_ACCESS,
   handoffLinkCandidates,
+  handoffOptionNote,
   handoffRequestDisplay,
   type HandoffRequestItem,
   handoffRequestTarget,
@@ -155,19 +156,11 @@ function PendingHandoffRequest(props: {
   const toLink = mayLink ? pickedLinkable : undefined;
   const chosen = pickedLinkable === undefined ? handoffRequestTarget(options, wanted) : undefined;
   const target = toLink ?? chosen;
-  const suggestedProject =
-    target?.environmentId === item.environmentId ? item.projectId : undefined;
-  const needsProject =
-    suggestedProject === undefined &&
-    (toLink !== undefined
-      ? targetsData?.scratch !== true
-      : chosen?.projectSelectionRequired === true);
   const project = useHandoffProject(
     { environmentId: props.environmentId, threadId: item.threadId },
-    target?.environmentId,
-    needsProject,
+    chosen,
     busy !== null || !canMove,
-    chosen?.projectChoices,
+    chosen?.environmentId === item.environmentId ? item.projectId : undefined,
     item.id,
   );
 
@@ -250,12 +243,7 @@ function PendingHandoffRequest(props: {
       );
     if (stillQueued) return;
     refreshTargets();
-    if (project.clone) project.clone();
-    else {
-      await answer("move", () =>
-        move(machine.environmentId, project.projectId ?? suggestedProject),
-      );
-    }
+    await answer("move", () => move(machine.environmentId));
   };
 
   return (
@@ -296,7 +284,7 @@ function PendingHandoffRequest(props: {
               <ChoiceRow
                 key={option.environmentId}
                 label={option.label}
-                {...(option.reason === null ? {} : { description: option.reason })}
+                description={handoffOptionNote(option, m) ?? undefined}
                 selected={chosen?.environmentId === option.environmentId}
                 disabled={
                   busy !== null ||
@@ -348,11 +336,6 @@ function PendingHandoffRequest(props: {
         </>
       ) : null}
       {project.picker}
-      {needsProject && project.picker === null && project.clone === undefined ? (
-        <RequestNote>
-          {chosen?.reason ?? m(msg("No project is available on this machine."))}
-        </RequestNote>
-      ) : null}
       <Button
         label={
           busy === "move"
@@ -370,15 +353,13 @@ function PendingHandoffRequest(props: {
           outboxWaiting ||
           !canMove ||
           target === undefined ||
-          (needsProject && !project.projectId && !project.clone)
+          (project.needsProject && !project.clone)
         }
         onPress={() => {
           if (toLink !== undefined) void linkAndMove(toLink);
           else if (project.clone) project.clone();
           else if (chosen !== undefined) {
-            void answer("move", () =>
-              move(chosen.environmentId, project.projectId ?? suggestedProject),
-            );
+            void answer("move", () => move(chosen.environmentId, project.projectId));
           }
         }}
       />

@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
 const dispatch = vi.fn();
-const projects = vi.hoisted(() => ({ current: [] as ReadonlyArray<object> }));
 vi.mock("@react-navigation/native", () => ({
   StackActions: { push: (name: string, params: unknown) => ({ name, params }) },
   useNavigation: () => ({ dispatch }),
@@ -20,7 +19,6 @@ vi.mock("../../state/entities", () => ({
       locator: { remoteUrl: "https://github.com/acme/repo.git" },
     },
   }),
-  useProjects: () => projects.current,
 }));
 vi.mock("../../state/session", () => ({ useEnvironmentScope: () => true }));
 vi.mock("../../components/ui/ListChoiceRow", () => ({
@@ -37,8 +35,13 @@ it("clones a nested source project with its folder below the repository root", (
   function Probe() {
     const result = useHandoffProject(
       { environmentId: EnvironmentId.make("env-source"), threadId: ThreadId.make("thread-1") },
-      EnvironmentId.make("env-target"),
-      true,
+      {
+        environmentId: EnvironmentId.make("env-target"),
+        label: "Target",
+        destination: { _tag: "clone", reason: "Not there yet." },
+        projectId: null,
+        reason: "Not there yet.",
+      },
       false,
     );
     useLayoutEffect(() => {
@@ -59,33 +62,4 @@ it("clones a nested source project with its folder below the repository root", (
       subdirectory: "apps/web",
     }),
   });
-});
-
-it("does not offer No project as the destination of a Git checkout", () => {
-  const environmentId = EnvironmentId.make("env-target");
-  projects.current = [
-    { id: "local", environmentId, title: "Local repo", workspaceRoot: "/home/me/local" },
-    {
-      id: "scratch",
-      environmentId,
-      title: "No project",
-      workspaceRoot: "/home/me/.t3/scratch",
-      isScratch: true,
-    },
-  ];
-  function Probe() {
-    return useHandoffProject(
-      { environmentId: EnvironmentId.make("env-source"), threadId: ThreadId.make("thread-1") },
-      environmentId,
-      true,
-      false,
-    ).picker;
-  }
-  const container = document.createElement("div");
-  const root = createRoot(container);
-  act(() => root.render(<Probe />));
-  const offered = [...container.querySelectorAll("p")].map((row) => row.textContent);
-  act(() => root.unmount());
-
-  expect(offered).toEqual(["Local repo"]);
 });

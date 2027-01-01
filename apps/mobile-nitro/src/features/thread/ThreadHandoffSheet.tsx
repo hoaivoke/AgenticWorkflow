@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { handoffOptionNote } from "@t3tools/client-runtime/handoff-request";
 import {
   isAtomCommandInterrupted,
   runAtomCommand,
@@ -82,13 +83,10 @@ export function ThreadHandoffSheet() {
 
   const options = targetsData?.options ?? [];
   const chosen = options.find((option) => option.environmentId === picked);
-  const needsProject = chosen?.projectSelectionRequired === true;
   const project = useHandoffProject(
     { environmentId, threadId },
-    picked,
-    needsProject,
+    chosen,
     starting !== null || outboxWaiting,
-    chosen?.projectChoices,
   );
 
   return (
@@ -122,6 +120,7 @@ export function ThreadHandoffSheet() {
       ) : (
         <GroupedSection>
           {options.map((option) => {
+            const note = handoffOptionNote(option, m);
             const disabled =
               (option.reason !== null && !option.projectSelectionRequired) ||
               starting !== null ||
@@ -153,9 +152,9 @@ export function ThreadHandoffSheet() {
                       ? m(msg`Moving to ${{ machine: option.label }}…`)
                       : option.label}
                   </Text>
-                  {option.reason === null ? null : (
+                  {note === null ? null : (
                     <Text fontSize={12} color={theme.muted}>
-                      {option.reason}
+                      {note}
                     </Text>
                   )}
                 </View>
@@ -166,7 +165,7 @@ export function ThreadHandoffSheet() {
         </GroupedSection>
       )}
       {project.picker}
-      {needsProject && picked !== undefined && (project.clone || project.projectId) ? (
+      {picked !== undefined && (project.clone || project.projectId) ? (
         <Button
           label={project.clone ? m(msg("Add project and move")) : m(msg("Move"))}
           tone="primary"

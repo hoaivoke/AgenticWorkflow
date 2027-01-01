@@ -1,49 +1,41 @@
-import { handoffTargetProjects } from "@t3tools/client-runtime/handoff-request";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import {
+  type HandoffProjectPick,
+  handoffProjectStep,
+} from "@t3tools/client-runtime/handoff-request";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
-import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
+import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
 import { useGT } from "gt-react";
 import { useState } from "react";
 
 import { useAddProjectTargets } from "~/hooks/useAddProjectTargets";
 import { useLogicalProjectEnvironments } from "~/hooks/useLogicalProjectEnvironments";
-import { useProject, useProjects, useThreadWorkspace } from "~/state/entities";
+import { useProject, useThreadWorkspace } from "~/state/entities";
 import { openAddProjectToMachine } from "../AddProjectToMachineDialog";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 
 export function useHandoffProject(
   threadRef: ScopedThreadRef,
-  targetId: EnvironmentId | undefined,
-  needsProject: boolean,
+  option: ThreadHandoffOption | undefined,
   disabled: boolean,
-  projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
+  suggested?: ProjectId,
 ) {
   const gt = useGT();
+  const targetId = option?.environmentId;
   const workspace = useThreadWorkspace(threadRef);
   const source = useProject(
     workspace ? { environmentId: threadRef.environmentId, projectId: workspace.projectId } : null,
   );
-  const projects = useProjects();
   const cloneTargets = useAddProjectTargets(source, useLogicalProjectEnvironments(source, false));
-  const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject ? handoffTargetProjects(projects, targetId) : [];
-  const candidates =
-    needsProject && projectChoices
-      ? [
-          ...projectChoices,
-          ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
-        ]
-      : synced;
-  const matches = source && !projectChoices ? projectsWithRepository(synced, source) : [];
-  const project =
-    candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
+  const [picked, setPicked] = useState<HandoffProjectPick>();
+  const { projects, project, needsProject, ...step } = handoffProjectStep(
+    option,
+    picked,
+    suggested,
+  );
 
   const clone =
-    needsProject &&
-    project === undefined &&
+    step.clone &&
     source !== null &&
     cloneTargets.some((target) => target.environmentId === targetId) &&
     targetId !== undefined
@@ -57,9 +49,10 @@ export function useHandoffProject(
 
   return {
     projectId: project?.id,
+    needsProject,
     clone,
     picker:
-      needsProject && candidates.length > 0 ? (
+      projects.length > 0 ? (
         <Select
           value={project?.id ?? null}
           disabled={disabled}
@@ -71,7 +64,7 @@ export function useHandoffProject(
             <SelectValue>{project?.title ?? gt`Choose a project`}</SelectValue>
           </SelectTrigger>
           <SelectPopup alignItemWithTrigger={false}>
-            {candidates.map((candidate) => (
+            {projects.map((candidate) => (
               <SelectItem key={candidate.id} value={candidate.id}>
                 {candidate.title} · {candidate.workspaceRoot}
               </SelectItem>

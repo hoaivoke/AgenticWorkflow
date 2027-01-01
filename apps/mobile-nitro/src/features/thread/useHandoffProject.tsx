@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { handoffTargetProjects } from "@t3tools/client-runtime/handoff-request";
+import {
+  type HandoffProjectPick,
+  handoffProjectStep,
+} from "@t3tools/client-runtime/handoff-request";
 import {
   getCloneDirectoryName,
   projectSubdirectory,
@@ -8,11 +11,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ProjectId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ThreadHandoffProjectChoice } from "@t3tools/contracts/rpc";
+import type { ThreadHandoffOption } from "@t3tools/contracts/rpc";
 import { withoutRemoteUrlCredentials } from "@t3tools/shared/cloneUrl";
-import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 import { msg } from "gt-i18n";
 import { useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
@@ -21,11 +23,7 @@ import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import type { DetailRoutes } from "../../routes.ts";
 import { useEnvironmentScope } from "../../state/server.ts";
-import {
-  environmentProjects,
-  environmentThreadShells,
-  projectAtomOrNone,
-} from "../../state/threads.ts";
+import { environmentThreadShells, projectAtomOrNone } from "../../state/threads.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
@@ -80,33 +78,24 @@ function ProjectChoiceRow(props: {
  */
 export function useHandoffProject(
   threadRef: ScopedThreadRef,
-  targetId: EnvironmentId | undefined,
-  needsProject: boolean,
+  option: ThreadHandoffOption | undefined,
   disabled: boolean,
-  projectChoices?: ReadonlyArray<ThreadHandoffProjectChoice>,
+  suggested?: ProjectId,
   turnItemId?: TurnItemId,
 ) {
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const thread = useAtomValue(environmentThreadShells.threadShellAtom(threadRef));
   const source = useAtomValue(projectAtomOrNone(threadRef.environmentId, thread?.projectId));
-  const projects = useAtomValue(environmentProjects.projectsAtom);
+  const targetId = option?.environmentId;
   const mayClone = useEnvironmentScope(targetId ?? null, AuthSourceControlWriteScope);
   const mayCreate = useEnvironmentScope(targetId ?? null, AuthOrchestrationOperateScope);
-  const [picked, setPicked] = useState<{ environmentId: EnvironmentId; projectId: ProjectId }>();
-  const synced = needsProject ? handoffTargetProjects(projects, targetId) : [];
-  const candidates =
-    needsProject && projectChoices
-      ? [
-          ...projectChoices,
-          ...synced.filter((project) => !projectChoices.some(({ id }) => id === project.id)),
-        ]
-      : synced;
-  const matches = source && !projectChoices ? projectsWithRepository(synced, source) : [];
-  const project =
-    candidates.find(
-      (candidate) => picked?.environmentId === targetId && picked?.projectId === candidate.id,
-    ) ?? (matches.length === 1 ? matches[0] : undefined);
+  const [picked, setPicked] = useState<HandoffProjectPick>();
+  const { projects, project, needsProject, ...step } = handoffProjectStep(
+    option,
+    picked,
+    suggested,
+  );
   const remoteUrl = withoutRemoteUrlCredentials(
     source?.repositoryIdentity?.origin?.remoteUrl ??
       source?.repositoryIdentity?.locator.remoteUrl ??
@@ -115,8 +104,9 @@ export function useHandoffProject(
 
   return {
     projectId: project?.id,
+    needsProject,
     clone:
-      needsProject && project === undefined && targetId && mayClone && mayCreate && remoteUrl
+      step.clone && targetId && mayClone && mayCreate && remoteUrl
         ? () =>
             navigation.push("AddProjectDestination", {
               environmentId: targetId,
@@ -134,9 +124,9 @@ export function useHandoffProject(
             })
         : undefined,
     picker:
-      needsProject && candidates.length > 0 ? (
+      projects.length > 0 ? (
         <GroupedSection title={m(msg("Choose a project"))}>
-          {candidates.map((candidate) => (
+          {projects.map((candidate) => (
             <ProjectChoiceRow
               key={candidate.id}
               label={candidate.title}

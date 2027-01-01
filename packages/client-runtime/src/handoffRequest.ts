@@ -1,11 +1,11 @@
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 import type { AuthMcpClientAccess } from "@t3tools/contracts/auth";
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadHandoffDestination, ThreadHandoffOption } from "@t3tools/contracts/rpc";
 
 import type { LinkableMachine } from "./linkRequest.ts";
-import type { EnvironmentProject } from "./state/models.ts";
 
 export type HandoffRequestItem = Extract<
   OrchestrationV2TurnItem,
@@ -78,9 +78,45 @@ export const handoffRequestTarget = <
       (option.reason === null || option.projectSelectionRequired),
   );
 
-/** Projects there that can receive a Git checkout. The No project folder is not a repository. */
-export const handoffTargetProjects = (
-  projects: ReadonlyArray<EnvironmentProject>,
-  targetId: EnvironmentId | undefined,
-): ReadonlyArray<EnvironmentProject> =>
-  projects.filter((project) => project.environmentId === targetId && !project.isScratch);
+/** A server from before `destination` tells the same in the fields beside it. */
+const destinationOf = (option: ThreadHandoffOption): ThreadHandoffDestination | undefined => {
+  if (option.destination !== undefined) return option.destination;
+  if (option.projectId !== null) return { _tag: "existing", projectId: option.projectId };
+  if (option.projectChoices) return { _tag: "choose", projects: option.projectChoices };
+  if (option.reason === null) return undefined;
+  return {
+    _tag: option.projectSelectionRequired ? "clone" : "blocked",
+    reason: option.reason,
+  };
+};
+
+export interface HandoffProjectPick {
+  readonly environmentId: EnvironmentId;
+  readonly projectId: ProjectId;
+}
+
+/**
+ * What the user still settles about the project before a move to `option`. `projects` are
+ * checkouts of the thread's own repository to pick from, and `project` the one picked. `clone`
+ * is set when none is there and the repository can be cloned from its remote first.
+ */
+export const handoffProjectStep = (
+  option: ThreadHandoffOption | undefined,
+  picked: HandoffProjectPick | undefined,
+  suggested?: ProjectId,
+) => {
+  const destination = option && destinationOf(option);
+  const projects = destination?._tag === "choose" ? destination.projects : [];
+  const wanted = picked?.environmentId === option?.environmentId ? picked?.projectId : suggested;
+  const project = projects.find(({ id }) => id === wanted);
+  const clone = destination?._tag === "clone";
+  return { projects, project, clone, needsProject: clone || (projects.length > 0 && !project) };
+};
+
+/** The line under a machine: why it cannot take the thread, or what the move adds there. */
+export const handoffOptionNote = (option: ThreadHandoffOption, resolve: M = mSource) =>
+  option.destination?._tag === "add"
+    ? resolve(
+        msg`${{ project: option.destination.title }} is not on ${{ machine: option.label }} yet. It will be added with its files.`,
+      )
+    : option.reason;

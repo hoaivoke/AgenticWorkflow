@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { handoffOptionNote } from "@t3tools/client-runtime/handoff-request";
 import { defaultHandoffTarget } from "@t3tools/client-runtime/state/peerLinks";
 import {
   isAtomCommandInterrupted,
@@ -7,7 +8,7 @@ import {
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Link } from "@tanstack/react-router";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
 import { useOwnerWindow } from "~/lib/ownerWindow";
@@ -51,6 +52,7 @@ function ThreadHandoffDialog({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const view = useOwnerWindow();
   const machines = useEnvironmentMachines();
   const targets = useEnvironmentQuery(
@@ -63,14 +65,7 @@ function ThreadHandoffDialog({
   const [picked, setPicked] = useState<EnvironmentId | null>(null);
   const options = targets.data?.options ?? [];
   const chosen = defaultHandoffTarget(options, picked);
-  const needsProject = chosen?.projectSelectionRequired === true;
-  const project = useHandoffProject(
-    threadRef,
-    chosen?.environmentId,
-    needsProject,
-    false,
-    chosen?.projectChoices,
-  );
+  const project = useHandoffProject(threadRef, chosen, false);
 
   // The move outlasts the dialog: the thread's own notice shows how it goes.
   const move = (projectId?: ProjectId) => {
@@ -165,9 +160,9 @@ function ThreadHandoffDialog({
                         <Var>{option.label}</Var>
                       </span>
                     </span>
-                    {option.reason === null ? null : (
-                      <span className="text-muted-foreground text-xs">{option.reason}</span>
-                    )}
+                    <span className="text-muted-foreground text-xs empty:hidden">
+                      {handoffOptionNote(option, m)}
+                    </span>
                   </span>
                 </label>
               ))}
@@ -185,9 +180,7 @@ function ThreadHandoffDialog({
               if (project.clone) project.clone(move);
               else move(project.projectId);
             }}
-            disabled={
-              chosen === undefined || (needsProject && !project.projectId && !project.clone)
-            }
+            disabled={chosen === undefined || (project.needsProject && !project.clone)}
           >
             {project.clone
               ? gt`Add project and move`
