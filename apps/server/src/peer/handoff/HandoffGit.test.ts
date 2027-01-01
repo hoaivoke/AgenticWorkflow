@@ -171,6 +171,82 @@ const makeHttpSubmodule = (
   });
 
 it.layer(layer)("handing a thread's git work to another checkout", (it) => {
+  it.effect(
+    "refuses a repository that does not share the work's history, and leaves it alone",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const handoff = yield* HandoffGit.HandoffGit;
+          const { root, outDir } = yield* repos;
+          const source = path.join(root, "research");
+          const other = path.join(root, "agent-os");
+          for (const repo of [source, other]) {
+            yield* fileSystem.makeDirectory(repo);
+            yield* sh(repo, ["init", "--quiet", "--initial-branch=main"]);
+            yield* fileSystem.writeFileString(path.join(repo, "README.md"), `# ${repo}\n`);
+            yield* sh(repo, ["add", "."]);
+            yield* sh(repo, ["commit", "--quiet", "-m", "Initial commit"]);
+          }
+          const { bundlePath, branch, tip, snapshot } = yield* handoff.pack({
+            cwd: source,
+            handoffId: "wrong-repo",
+            outDir,
+          });
+          const state = Effect.all([
+            sh(other, ["for-each-ref"]),
+            sh(other, ["worktree", "list", "--porcelain"]),
+            status(other),
+          ]);
+          const before = yield* state;
+          // The second try starts with the foreign objects an earlier wrong move left behind.
+          for (const _ of ["first", "objects already here"]) {
+            const refused = yield* Effect.flip(
+              handoff.apply({
+                repoRoot: other,
+                worktreePath: path.join(root, "worktrees", "wrong-repo"),
+                handoffId: "wrong-repo",
+                bundlePath,
+                branch: "moved",
+                tip,
+                snapshot,
+              }),
+            );
+            assert.equal(refused._tag, "HandoffDifferentRepositoryError");
+            assert.match(refused.message, /belongs to a different repository/);
+            assert.deepEqual(yield* state, before);
+            assert.isFalse(yield* fileSystem.exists(path.join(root, "worktrees", "wrong-repo")));
+            yield* sh(other, ["fetch", "--quiet", source, branch ?? "main"]);
+            yield* sh(other, ["cat-file", "-e", tip]);
+          }
+        }),
+      ),
+  );
+
+  it.effect("moves into a clone made while the remote was still empty", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { root, origin, laptop, outDir } = yield* repos;
+        const empty = path.join(root, "empty");
+        yield* sh(root, ["init", "--quiet", "--initial-branch=main", empty]);
+        yield* sh(empty, ["remote", "add", "origin", origin]);
+        yield* workOnLaptop(laptop);
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "empty-clone", outDir });
+        const applied = yield* handoff.apply({
+          ...packed,
+          repoRoot: empty,
+          worktreePath: path.join(root, "worktrees", "empty-clone"),
+          handoffId: "empty-clone",
+          extras: undefined,
+        });
+        assert.equal(yield* sh(applied.worktreePath, ["rev-parse", "HEAD"]), packed.tip);
+      }),
+    ),
+  );
+
   it.effect("moves a sparse checkout containing orphaned gitlinks without .gitmodules", () =>
     Effect.scoped(
       Effect.gen(function* () {
