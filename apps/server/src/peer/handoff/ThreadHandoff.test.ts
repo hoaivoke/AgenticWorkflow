@@ -2298,6 +2298,39 @@ it.live.each([
     ).pipe(Effect.provide(layerTestHost)),
 );
 
+it.live("a move to a copy without a remote brings the commits only this side's remote has", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      yield* git(boxRepo, ["remote", "remove", "origin"]);
+      yield* fileSystem.writeFileString(path.join(laptopRepo, "pushed.ts"), "pushed\n");
+      yield* git(laptopRepo, ["add", "."]);
+      yield* git(laptopRepo, ["commit", "--quiet", "-m", "pushed after the box's copy"]);
+      yield* git(laptopRepo, ["push", "--quiet", "origin", "main"]);
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns, undefined, yield* Ref.make(2));
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo);
+
+      yield* Effect.flip(a.handoff.start({ threadId, environmentId: box.environmentId }));
+      const saved = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+      yield* a.handoff.settle(threadId);
+      const moved = (yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff;
+      expect(moved).toMatchObject({ state: "departed" });
+      if (moved?.state !== "departed") return;
+      // Both replies were lost, so a retry that packs again reads the choice from the saved move.
+      expect(saved).toMatchObject({ state: "departing", wholeHistory: true });
+      const { thread } = yield* b.orchestrator.getThreadProjection(moved.threadId);
+      expect(yield* git(thread.worktreePath!, ["rev-parse", "HEAD"])).toBe(
+        yield* git(laptopRepo, ["rev-parse", "HEAD"]),
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live.each([
   { projectImport: false, access: "full-access", reason: "Update T3 Code there" },
   { projectImport: true, access: "approval-required", reason: "needs a full-access link" },

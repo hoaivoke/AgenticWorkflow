@@ -221,6 +221,8 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     projectId: Schema.optional(ProjectId),
     /** The move adds its project there, which no project there holds. */
     addsProject: Schema.optionalKey(Schema.Literal(true)),
+    /** The project there has no remote to fetch pushed commits from, so the move sends them all. */
+    wholeHistory: Schema.optionalKey(Schema.Literal(true)),
     continuationPrompt: Schema.optional(Schema.String),
     /** When the user accepted, as ISO text; a message after it keeps the thread here. */
     acceptedAt: Schema.optional(Schema.String),
@@ -233,6 +235,7 @@ export const OrchestrationV2ThreadHandoff = Schema.Union([
     projectId: Schema.optional(ProjectId),
     /** With `projectId`, this move already added that project. */
     addsProject: Schema.optionalKey(Schema.Literal(true)),
+    wholeHistory: Schema.optionalKey(Schema.Literal(true)),
     continuationPrompt: Schema.optional(Schema.String),
     confirmingImport: Schema.optionalKey(Schema.Literal(true)),
     sentBundle: Schema.optionalKey(OrchestrationV2ThreadHandoffBundle),

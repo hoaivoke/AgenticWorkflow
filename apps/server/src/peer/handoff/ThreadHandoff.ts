@@ -253,6 +253,7 @@ const reportMessages = (summary: string, sections: ReadonlyArray<string>) => {
 };
 
 type Departing = Extract<OrchestrationV2ThreadHandoff, { state: "departing" }>;
+type Place = Pick<Departing, "projectId" | "addsProject" | "wholeHistory">;
 
 const DIFFERENT_REPOSITORY = "That project holds a different repository than this thread.";
 
@@ -450,7 +451,7 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     thread: OrchestrationV2AppThread,
     requested?: ProjectId,
-  ): Effect.fn.Return<ThreadHandoffDestination, ThreadHandoffError> {
+  ): Effect.fn.Return<ThreadHandoffDestination & Pick<Place, "wholeHistory">, ThreadHandoffError> {
     const source = yield* sourceRepository(thread);
     if (source.repositoryIdentity === null && source.rootCommit === null) {
       return {
@@ -475,16 +476,21 @@ const make = Effect.gen(function* () {
       cursor = page.nextCursor;
     }
     const rows = [...rowsById.values()];
+    const existing = (projectId: ProjectId) => ({
+      _tag: "existing" as const,
+      projectId,
+      ...(rowsById.get(projectId)?.repositoryIdentity ? {} : { wholeHistory: true as const }),
+    });
     if (requested !== undefined) {
       const named = rows.filter(({ id }) => id === requested);
       return projectsWithRepository(named, source).length > 0
-        ? { _tag: "existing", projectId: requested }
+        ? existing(requested)
         : { _tag: "blocked", reason: DIFFERENT_REPOSITORY };
     }
     const matches = projectsWithRepository(rows, source).map(
       ({ id, title, workspaceRoot }): ThreadHandoffProjectChoice => ({ id, title, workspaceRoot }),
     );
-    if (matches.length === 1) return { _tag: "existing", projectId: matches[0]!.id };
+    if (matches.length === 1) return existing(matches[0]!.id);
     if (matches.length > 1) return { _tag: "choose", projects: matches };
     if (source.repositoryIdentity !== null) {
       return {
@@ -515,10 +521,7 @@ const make = Effect.gen(function* () {
     environmentId: EnvironmentId,
     thread: OrchestrationV2AppThread,
     requested?: ProjectId,
-  ): Effect.fn.Return<
-    Pick<Departing, "projectId" | "addsProject"> | undefined,
-    ThreadHandoffError
-  > {
+  ): Effect.fn.Return<Place | undefined, ThreadHandoffError> {
     if (
       thread.worktreePath !== null &&
       (yield* managedFolders.isScratchProject(thread.projectId)) &&
@@ -528,7 +531,10 @@ const make = Effect.gen(function* () {
     const destination = yield* resolveDestination(environmentId, thread, requested);
     switch (destination._tag) {
       case "existing":
-        return { projectId: destination.projectId };
+        return {
+          projectId: destination.projectId,
+          ...(destination.wholeHistory ? { wholeHistory: true as const } : {}),
+        };
       case "add":
         return { addsProject: true };
       case "choose":
@@ -1085,7 +1091,7 @@ const make = Effect.gen(function* () {
                 outDir: tempDir,
                 trackedFolders,
                 extras: requested,
-                whole: landing.added,
+                whole: landing.added || place?.wholeHistory === true,
               })
               .pipe(
                 // A folder outside git is refused too: moving only the conversation leaves its files behind.
@@ -1253,6 +1259,7 @@ const make = Effect.gen(function* () {
             confirmingImport: true,
             ...(projectId === undefined ? {} : { projectId }),
             ...(landing.added ? { addsProject: true as const } : {}),
+            ...(place?.wholeHistory ? { wholeHistory: true as const } : {}),
             ...(bundle === undefined ? {} : { sentBundle: bundle }),
             ...(scratch === undefined ? {} : { sentScratch: scratch }),
           },
@@ -1860,6 +1867,7 @@ const make = Effect.gen(function* () {
             acceptedAt: _a,
             projectId: _p,
             addsProject: _s,
+            wholeHistory: _w,
             continuationPrompt: _c,
             ...failed
           } = handoff;
