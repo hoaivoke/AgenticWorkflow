@@ -7,10 +7,12 @@ import {
 } from "@t3tools/contracts/environment";
 import type { SidebarProjectGroupingMode, ClientSettings } from "@t3tools/contracts/settings";
 import {
+  fileBasename,
   isUncPath,
   isWindowsAbsolutePath,
   normalizeProjectPathForDispatch,
 } from "@t3tools/shared/path";
+import { projectsWithRepository } from "@t3tools/shared/repositoryProjects";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./models.ts";
 import { normalizeProjectPathForComparison, preferredPathSeparator } from "./projects.ts";
@@ -149,6 +151,40 @@ export function findSameRepositoryFolderProject<
     if (rank === 1) caseless ??= candidate;
   }
   return caseless;
+}
+
+/** A workspace root's folder name on any host OS. Empty placeholder roots and drive roots have none. */
+function workspaceFolderName(workspaceRoot: string): string | null {
+  return /^(?:[a-zA-Z]:)?[/\\]*$/.test(workspaceRoot) ? null : fileBasename(workspaceRoot);
+}
+
+/**
+ * The project among another machine's `candidates` that a new chat in `project` moves to: the same
+ * repository, at the same folder if it can. Folder name, then title, decide only while a side's
+ * repository is unknown, as from an older server. Undefined leaves the choice to the user.
+ */
+export function findProjectOnMachine<
+  TProject extends Pick<
+    EnvironmentProject,
+    "workspaceRoot" | "repositoryIdentity" | "rootCommit" | "title" | "archivedAt"
+  >,
+>(project: TProject, candidates: ReadonlyArray<TProject>): TProject | undefined {
+  const sameRepository =
+    findSameRepositoryFolderProject(project, candidates) ??
+    projectsWithRepository(candidates, project)[0];
+  if (sameRepository) return sameRepository;
+  const isKnown = (side: TProject) => side.repositoryIdentity != null || side.rootCommit != null;
+  const unproven = isKnown(project)
+    ? candidates.filter((candidate) => !isKnown(candidate))
+    : candidates;
+  const folderName = workspaceFolderName(project.workspaceRoot);
+  return (
+    (folderName === null
+      ? undefined
+      : unproven.find(
+          (candidate) => workspaceFolderName(candidate.workspaceRoot) === folderName,
+        )) ?? unproven.find((candidate) => candidate.title === project.title)
+  );
 }
 
 /** A group's default checkout for new threads: its repository root, else its first member. */

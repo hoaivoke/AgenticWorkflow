@@ -609,6 +609,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                   />
                 ) : null}
               </View>
+              {environmentControl}
             </View>
           ) : (
             <View layout={{ alignItems: "center", gap: 16 }}>
@@ -632,6 +633,7 @@ function NewChatContent(props: { readonly draft: NewChatDraft }) {
                   />
                 ) : null}
               </View>
+              {environmentControl}
             </View>
           )
         ) : editing ? null : isScratchDraft ? (

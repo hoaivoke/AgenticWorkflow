@@ -119,12 +119,12 @@ export function useNewChatContext(draft: NewChatDraft) {
     (project) => !isScratchProject(project, config?.scratchWorkspaceRoot),
   );
   const threads = useAtomValue(environmentThreadShells.navigationThreadShellsAtom);
-  const fallbackProject = newChatFallbackProject({
-    environmentId,
-    projects,
-    threads,
-    useLastProject,
-  });
+  // A draft on a chosen machine without a project waits for the user to pick one: its repository
+  // is not there, and any other project would take the chat to the wrong place.
+  const fallbackProject =
+    draft.environmentId !== null && draft.projectId === null
+      ? null
+      : newChatFallbackProject({ environmentId, projects, threads, useLastProject });
   const hasSavedProject = useAtomValue(
     composerDraftsAtom,
     (drafts) =>

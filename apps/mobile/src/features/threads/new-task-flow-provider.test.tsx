@@ -449,6 +449,9 @@ it("owns a status stream only while the draft is active, retaining draft choices
   expect(screen.events).toEqual(["start:/a"]);
   const draftKey = screen.current.draftKey!;
   act(() => screen.current.setPrompt("keep this draft"));
+  // Machine two has no copy of this project, so the draft stays rather than taking its first one.
+  await act(async () => screen.current.selectEnvironment(EnvironmentId.make("two")));
+  expect(screen.current.selectedProject).toEqual(screen.projects[0]);
 
   await act(async () => screen.current.setProject(screen.projects[1]!));
   expect(screen.current.prompt).toBe("keep this draft");

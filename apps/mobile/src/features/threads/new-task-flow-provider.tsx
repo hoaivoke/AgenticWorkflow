@@ -1,5 +1,6 @@
 import { ActiveNewTaskContext, ActiveNewTaskEnvironmentContext } from "../../state/active-new-task";
 import { orderPinnedEnvironmentsFirst } from "@t3tools/client-runtime/state/presentation";
+import { findProjectOnMachine } from "@t3tools/client-runtime/state/project-grouping";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { mSource, msg, useMessages } from "gt-react-native";
@@ -12,7 +13,6 @@ import * as Dialog from "../../components/ui/Dialog";
 import React, { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { type EnvironmentId, CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { repositoryGroupingKeyOf } from "@t3tools/contracts/environment";
 import type { ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ThreadGroup } from "@t3tools/contracts/orchestrationV2";
@@ -94,11 +94,7 @@ import {
   resolveNewTaskBranchWorktreePath,
   resolveNewTaskLocalWorkspaceSelection,
 } from "./new-task-context-presentation";
-import {
-  isSameRepository,
-  resolveEnvironmentProjectMatch,
-  workspaceFolderName,
-} from "./new-task-project-selection";
+import { isSameRepository } from "./new-task-project-selection";
 import { useNewTaskProjectDefaults } from "./use-new-task-project-defaults";
 import { resolveNewThreadRuntimeMode } from "./thread-settings-options";
 import { resolveProjectThreadCreationBranch } from "./projectThreadCreationValidation";
@@ -627,28 +623,33 @@ export function NewTaskFlowProvider(
     return true;
   };
 
+  const projectOnMachine = (environmentId: EnvironmentId) =>
+    selectedProject
+      ? findProjectOnMachine(
+          selectedProject,
+          projects.filter((project) => project.environmentId === environmentId),
+        )
+      : undefined;
+
   const selectEnvironment = (environmentId: EnvironmentId) => {
-    const match = resolveEnvironmentProjectMatch(
-      projects.filter((project) => project.environmentId === environmentId),
-      selectedProject,
-    );
-    const draftKey = match
-      ? carryDraftContentTo(match, {
-          // A name or title match may be another repository, which must not receive the PR checkout.
-          keepPullRequestWorkspace: isSameRepository(match, selectedProject),
-          keepWorktreeBase: true,
-        })
-      : readFlow().draftKey;
+    const match = projectOnMachine(environmentId);
+    // The picker offers only machines with a match; one that is gone by now leaves the draft as is.
+    if (!match) return;
+    const draftKey = carryDraftContentTo(match, {
+      // A name or title match may be another repository, which must not receive the PR checkout.
+      keepPullRequestWorkspace: isSameRepository(match, selectedProject),
+      keepWorktreeBase: true,
+    });
     updateFlow({
       draftKey,
       environmentId,
-      projectKey: match ? scopedProjectKey(match.environmentId, match.id) : null,
+      projectKey: scopedProjectKey(match.environmentId, match.id),
     });
     const base =
-      match && draftKey !== null
-        ? newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection)
-        : null;
-    if (!match || draftKey === null || base === null || match.workspaceRoot === "") return;
+      draftKey === null
+        ? null
+        : newWorktreeBase(getComposerDraftSnapshot(draftKey).workspaceSelection);
+    if (draftKey === null || base === null || match.workspaceRoot === "") return;
     // A base the destination lacks falls back to its default branch.
     void readRefExists(appAtomRegistry, vcsEnvironment.readRefs, {
       environmentId: match.environmentId,
@@ -911,13 +912,6 @@ export function NewTaskFlowProvider(
       ) !== null,
   );
 
-  const selectedRepositoryKey = selectedProject?.repositoryIdentity
-    ? repositoryGroupingKeyOf(selectedProject.repositoryIdentity)
-    : null;
-  const selectedWorkspaceBasename = selectedProject
-    ? workspaceFolderName(selectedProject.workspaceRoot)
-    : null;
-  const selectedProjectTitle = selectedProject?.title ?? null;
   const environments = (() => {
     if (isScratchDraft) {
       return scratchEnvironments.map((environment) => ({
@@ -935,34 +929,15 @@ export function NewTaskFlowProvider(
       readonly environmentLabel: string;
       readonly isPinned: boolean;
     }> = [];
-    const hostsSelectedRepository = (project: EnvironmentProject) => {
-      if (selectedRepositoryKey === null && selectedWorkspaceBasename === null) {
-        return true;
-      }
-      const projectKey = project.repositoryIdentity
-        ? repositoryGroupingKeyOf(project.repositoryIdentity)
-        : null;
-      if (selectedRepositoryKey !== null && projectKey !== null) {
-        return projectKey === selectedRepositoryKey;
-      }
-      return (
-        (selectedWorkspaceBasename !== null &&
-          workspaceFolderName(project.workspaceRoot) === selectedWorkspaceBasename) ||
-        (selectedProjectTitle !== null && project.title === selectedProjectTitle)
-      );
-    };
     for (const project of projects) {
-      if (!hostsSelectedRepository(project)) {
-        continue;
-      }
       if (seen.has(project.environmentId)) {
         continue;
       }
+      seen.add(project.environmentId);
       const environment = savedConnectionsById[project.environmentId];
-      if (!environment) {
+      if (!environment || (selectedProject && !projectOnMachine(project.environmentId))) {
         continue;
       }
-      seen.add(project.environmentId);
       result.push({
         environmentId: project.environmentId,
         environmentLabel: environment.environmentLabel,

@@ -1,6 +1,7 @@
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
+import { findProjectOnMachine } from "@t3tools/client-runtime/state/project-grouping";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { type HomeProjectScope } from "../home/homeThreadList";
 import {
@@ -10,7 +11,6 @@ import {
   newTaskDestination,
   newTaskListEnvironmentId,
   resolveDraftProjectSelection,
-  resolveEnvironmentProjectMatch,
   resolveNewTaskScratchOption,
 } from "./new-task-project-selection";
 
@@ -21,6 +21,7 @@ function makeProject(
     readonly title?: string;
     readonly workspaceRoot?: string;
     readonly repositoryKey?: string;
+    readonly rootCommit?: string;
   } = {},
 ): EnvironmentProject {
   return {
@@ -38,6 +39,7 @@ function makeProject(
           },
         }
       : null,
+    ...(options.rootCommit ? { rootCommit: options.rootCommit } : {}),
     defaultModelSelection: null,
     scripts: [],
     createdAt: "2026-07-01T00:00:00.000Z",
@@ -106,14 +108,14 @@ describe("newTaskListEnvironmentId", () => {
   });
 });
 
-describe("resolveEnvironmentProjectMatch", () => {
+describe("switching a new chat to another machine", () => {
   it("follows the same repository onto the target machine", () => {
     const selected = makeProject("t3code", "mac", { repositoryKey: "github.com/t3tools/t3code" });
     const target = [
       makeProject("other", "server", { repositoryKey: "github.com/t3tools/other" }),
       makeProject("t3code-clone", "server", { repositoryKey: "github.com/t3tools/t3code" }),
     ];
-    expect(resolveEnvironmentProjectMatch(target, selected)).toBe(target[1]);
+    expect(findProjectOnMachine(selected, target)).toBe(target[1]);
     expect(isSameRepository(target[1]!, selected)).toBe(true);
   });
 
@@ -129,16 +131,47 @@ describe("resolveEnvironmentProjectMatch", () => {
     const root = at("root", "server", "/srv/t3code", "");
     const web = at("web", "server", "/srv/t3code", "/apps/web");
 
-    expect(
-      resolveEnvironmentProjectMatch([root, web], at("mine", "mac", "/work/t3code", "/apps/web")),
-    ).toBe(web);
-    expect(resolveEnvironmentProjectMatch([web, root], at("mine", "mac", "/work/t3code", ""))).toBe(
-      root,
+    expect(findProjectOnMachine(at("mine", "mac", "/work/t3code", "/apps/web"), [root, web])).toBe(
+      web,
     );
+    expect(findProjectOnMachine(at("mine", "mac", "/work/t3code", ""), [web, root])).toBe(root);
     // Without that folder on the target, the repository's first project is still the match.
-    expect(
-      resolveEnvironmentProjectMatch([root], at("mine", "mac", "/work/t3code", "/apps/web")),
-    ).toBe(root);
+    expect(findProjectOnMachine(at("mine", "mac", "/work/t3code", "/apps/web"), [root])).toBe(root);
+  });
+
+  it("never lands in another repository's project", () => {
+    const research = { title: "Field Notes", workspaceRoot: "/work/Field Notes" };
+    const selected = makeProject("research", "mac", { ...research, rootCommit: "a1" });
+    const weather = makeProject("weather", "server", {
+      title: "WeatherApp",
+      workspaceRoot: "/srv/WeatherApp",
+      repositoryKey: "github.com/acme/weather",
+    });
+    expect(findProjectOnMachine(selected, [weather])).toBeUndefined();
+
+    // The same folder name and title do not make another known repository a match.
+    const namesakes = [
+      makeProject("other-root", "server", { ...research, rootCommit: "b2" }),
+      makeProject("other-remote", "server", { ...research, repositoryKey: "github.com/acme/ai" }),
+    ];
+    expect(findProjectOnMachine(selected, namesakes)).toBeUndefined();
+
+    const copy = makeProject("copy", "server", { workspaceRoot: "/srv/notes", rootCommit: "a1" });
+    expect(findProjectOnMachine(selected, [weather, ...namesakes, copy])).toBe(copy);
+  });
+
+  it("goes by folder name or title only while a side's repository is unknown", () => {
+    const selected = makeProject("mine", "mac", {
+      title: "Research",
+      workspaceRoot: "/work/research",
+      rootCommit: "a1",
+    });
+    const unrelated = makeProject("unrelated", "server");
+    const sameTitle = makeProject("same-title", "server", { title: "Research" });
+    const sameFolder = makeProject("same-folder", "server", { workspaceRoot: "D:\\src\\research" });
+    expect(findProjectOnMachine(selected, [unrelated, sameTitle, sameFolder])).toBe(sameFolder);
+    expect(findProjectOnMachine(selected, [unrelated, sameTitle])).toBe(sameTitle);
+    expect(findProjectOnMachine(selected, [unrelated])).toBeUndefined();
   });
 });
 
