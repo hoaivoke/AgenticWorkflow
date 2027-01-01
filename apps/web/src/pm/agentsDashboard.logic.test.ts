@@ -184,6 +184,13 @@ describe("toAgentGroups", () => {
       lastErrorClass: "usage_limit",
       createdAtIso: "2026-04-01T12:00:00.000Z",
     });
+    const limitedWorker = makeShell({
+      id: "w-limited",
+      title: "Swarm: @limited",
+      status: "failed",
+      lastErrorClass: "usage_limit",
+      createdAtIso: "2026-04-01T12:00:00.000Z",
+    });
     const queuedWorker = makeShell({
       id: "w-queued",
       title: "Swarm: @queued",
@@ -236,6 +243,7 @@ describe("toAgentGroups", () => {
       needsInputWorker,
       failedWorker,
       errorClassWorker,
+      limitedWorker,
       queuedWorker,
       blockedWaitWorker,
       parkedWorker,
@@ -256,8 +264,9 @@ describe("toAgentGroups", () => {
     expect(swarm.workers.map((w) => [w.memberName, w.mood])).toEqual([
       ["input", "needsInput"],
       ["broken", "failed"],
-      ["errored", "failed"],
-      ["queued", "waiting"],
+      ["errored", "done"],
+      ["limited", "failed"],
+      ["queued", "working"],
       ["blocked", "waiting"],
       ["parked", "waiting"],
       ["starting", "working"],
@@ -266,7 +275,8 @@ describe("toAgentGroups", () => {
     ]);
     expect(swarm.workers[0]!.doing).toBe("Needs approval to run a command");
     expect(swarm.workers[1]!.doing).toBe("Rate limit hit on retry");
-    expect(swarm.workers[8]!.doing).toBe("Implemented all checks cleanly");
+    expect(swarm.workers[4]!.doing).toBe("Queued");
+    expect(swarm.workers[9]!.doing).toBe("Implemented all checks cleanly");
   });
 
   it("colors skins by provider driver rather than model name", () => {

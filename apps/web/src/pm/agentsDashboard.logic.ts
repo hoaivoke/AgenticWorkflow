@@ -11,6 +11,7 @@ import type {
   ThreadStructureTurnItem,
 } from "@t3tools/client-runtime/state/models";
 import type { ThreadHistoryMeta } from "@t3tools/client-runtime/state/thread-history-merge";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import {
   toolItemForDisplay,
@@ -958,23 +959,26 @@ function deriveAgentMood(
   shell: EnvironmentThreadShell,
   options?: { readonly waitingOnWorkers?: boolean },
 ): AgentMood {
-  if (hasPendingRequest(shell)) return "needsInput";
-  const status = effectiveShellStatus(shell);
-  const running = status === "running" || status === "starting" || status === "preparing";
-  const errorClass = shell.runtime?.lastErrorClass ?? shell.source.lastErrorClass ?? null;
-  // A worker resumed after a usage-limit failover keeps its last error while it runs again.
-  if (status === "failed" || (errorClass !== null && !running)) return "failed";
-  if (
-    status === "queued" ||
-    status === "waiting" ||
-    shell.blockedOnThreadWait === true ||
-    isParkedOnBackgroundWork(shell)
-  ) {
-    return "waiting";
+  switch (resolveThreadListStatus(shell)) {
+    case "approval":
+    case "input":
+    case "action":
+    case "request":
+      return "needsInput";
+    case "failed":
+    case "limited":
+      return "failed";
+    case "preparing":
+    case "working":
+      return "working";
+    case "waiting":
+    case "connecting":
+    case "reconnecting":
+    case "offline":
+      return "waiting";
+    case "ready":
+      return options?.waitingOnWorkers === true ? "waiting" : "done";
   }
-  if (running) return "working";
-  if (options?.waitingOnWorkers === true) return "waiting";
-  return "done";
 }
 
 function extractSwarmMemberName(title: string): string | undefined {
@@ -1040,12 +1044,12 @@ function resolveDoing(
 
   const status = effectiveShellStatus(shell);
   if (mood === "working") {
+    if (status === "queued") return resolveText(resolve, LABEL_QUEUED);
     if (status === "preparing") return resolveText(resolve, LABEL_PREPARING);
     if (status === "starting") return resolveText(resolve, LABEL_STARTING);
     return resolveText(resolve, LABEL_WORKING);
   }
   if (mood === "waiting") {
-    if (status === "queued") return resolveText(resolve, LABEL_QUEUED);
     if (waitingOnWorkers) return resolveText(resolve, LABEL_WAITING_ON_WORKERS);
     return resolveText(resolve, LABEL_WAITING);
   }

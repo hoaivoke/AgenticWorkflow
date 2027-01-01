@@ -1,13 +1,14 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
+import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { part, plural, useGT } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon, UsersRoundIcon } from "lucide-react";
 import { useState } from "react";
 
+import { resolveThreadStatusPresentation } from "../components/sidebar/SidebarThreadRow";
 import { cn } from "../lib/utils";
 import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
 import { m } from "./i18n/m";
@@ -56,25 +57,17 @@ function workerStatus(
   shell: EnvironmentThreadShell,
   gt: ReturnType<typeof useGT>,
 ): { readonly label: string; readonly className: string } {
-  if (shell.hasPendingApprovals)
-    return {
-      label: gt({ context: "thread status: needs approval" })`Approval`,
-      className: "text-warning-foreground",
-    };
-  if (shell.hasPendingUserInput)
-    return {
-      label: gt({ context: "thread status: needs user input" })`Input`,
-      className: "text-indigo-600 dark:text-indigo-300",
-    };
-  if (threadRuntimeIsActive(shell.runtime))
-    return {
-      label: gt({ context: "thread status" })`Working`,
-      className: "text-info-foreground",
-    };
-  return {
-    label: formatCompactRelativeTime(shell.updatedAt, m),
-    className: "text-muted-foreground",
-  };
+  return (
+    resolveThreadStatusPresentation(gt, {
+      status: resolveThreadListStatus(shell),
+      goal: false,
+      woke: false,
+      unread: false,
+    }) ?? {
+      label: formatCompactRelativeTime(shell.updatedAt, m),
+      className: "text-muted-foreground",
+    }
+  );
 }
 
 function WorkerDotStack(props: { readonly dots: ReadonlyArray<WorkerDot> }) {
