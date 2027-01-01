@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { foldSearchText } from "@t3tools/shared/path";
 import {
   buildBoringProjectFolderScopes,
@@ -27,6 +28,7 @@ import { useLocale, useMessages } from "gt-react-native";
 import { useMemo, useState, useSyncExternalStore } from "react";
 
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
+import { heldSettledThreadShellsAtom } from "../../state/threads";
 import { useOlderSettledShelf, useOlderSettledShelfGrowth } from "../../state/olderSettledShelf";
 import type { PendingNewTask } from "../../state/use-pending-new-tasks";
 import { resolveThreadListSnoozePresetsByEnvironment } from "./threadList";
@@ -284,6 +286,8 @@ export function useThreadList(input: {
     visibleCount: input.searchQuery.trim().length === 0 ? input.settledLimit : 0,
   });
   const { isListed, unloadedCount } = olderSettledShelf;
+  // agentspace: the server also counts settled swarm workers, which `threads` leaves out.
+  const heldSettledThreads = useAtomValue(heldSettledThreadShellsAtom);
   const layout = useMemo(
     () =>
       buildThreadListItems({
@@ -312,17 +316,7 @@ export function useThreadList(input: {
         selectedThreadKey: input.selectedThreadKey,
         toggledGroupKeys: input.toggledGroupKeys,
         isListedSettled: isListed,
-        unloadedSettledCount: unloadedCount(
-          threads.filter(
-            (thread) =>
-              thread.archivedAt === null &&
-              scopes.some(
-                (scope) =>
-                  scope.environmentId === thread.environmentId &&
-                  (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
-              ),
-          ),
-        ),
+        unloadedSettledCount: unloadedCount(heldSettledThreads),
       }),
     [
       input.pendingOrder,
@@ -347,7 +341,7 @@ export function useThreadList(input: {
       input.toggledGroupKeys,
       isListed,
       unloadedCount,
-      scopes,
+      heldSettledThreads,
     ],
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(

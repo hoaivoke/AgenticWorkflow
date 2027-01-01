@@ -16,6 +16,7 @@ import {
   createSteadyShellAtoms,
 } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { settledThreadsAtom } from "@t3tools/pm/client";
 import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -150,6 +151,10 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
 });
 // agentspace: a coordinator's row shows its swarm workers, so lists leave them out.
 export const steadyNavigationThreadShellsAtom = pmClient.listedThreadsAtom(
+  steadyNavigationShells.navigationThreadShellsAtom,
+);
+/** Settled rows with the swarm workers lists leave out, for counting what is still to load. */
+export const heldSettledThreadShellsAtom = settledThreadsAtom(
   steadyNavigationShells.navigationThreadShellsAtom,
 );
 /** Search lists read the live rows, so a match that arrives while searching shows. */

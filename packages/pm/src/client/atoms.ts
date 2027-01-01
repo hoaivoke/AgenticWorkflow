@@ -64,6 +64,16 @@ const startFromSavedSummary = <E, R>(live: Stream.Stream<PmSubscribeEvent, E, R>
     }),
   );
 
+/**
+ * The settled rows of an unfiltered list: what the server's older-settled count is checked against,
+ * swarm workers included. Settled rows only, so a working thread's updates do not reach its readers.
+ */
+export const settledThreadsAtom = (threadsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>) =>
+  Atom.make((get) => get(threadsAtom).filter((thread) => thread.settledAt !== null)).pipe(
+    Atom.withEquality(arrayElementsEqual<EnvironmentThreadShell>),
+    Atom.withLabel("pm-settled-threads"),
+  );
+
 /** The Agent Space subscriptions, commands and cross-environment swarm index. */
 export function createPmClient<R, ER>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,

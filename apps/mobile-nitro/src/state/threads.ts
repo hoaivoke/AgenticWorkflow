@@ -41,6 +41,7 @@ import { restoreAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerCo
 import { draftModelPickMatchesThread, modelSelectionsEqual } from "@t3tools/shared/model";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { settledThreadsAtom } from "@t3tools/pm/client";
 import * as Atom from "effect/reactivity/Atom";
 
 import { createForegroundReturnTracker } from "../connection/appStateWakeups.ts";
@@ -272,6 +273,10 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
 });
 // agentspace: a coordinator's row shows its swarm workers, so lists leave them out.
 export const steadyNavigationThreadShellsAtom = pmClient.listedThreadsAtom(
+  steadyNavigationShells.navigationThreadShellsAtom,
+);
+/** Settled rows with the swarm workers lists leave out, for counting what is still to load. */
+export const heldSettledThreadShellsAtom = settledThreadsAtom(
   steadyNavigationShells.navigationThreadShellsAtom,
 );
 export const searchThreadShellsAtom = pmClient.listedThreadsAtom(

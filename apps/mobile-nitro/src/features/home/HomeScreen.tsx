@@ -150,6 +150,7 @@ import {
   environmentProjects,
   quietThreadSyncAtom,
   searchThreadShellsAtom,
+  heldSettledThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   staleThreadRowEnvironmentIdsAtom,
   syncingThreadsEnvironmentIdsAtom,
@@ -1009,20 +1010,11 @@ function ChatsContent() {
     visibleCount: searchQuery.length === 0 ? settledVisibleCount : 0,
   });
   const { isListed: isListedSettled, unloadedCount: countUnloadedSettled } = olderSettledShelf;
+  // agentspace: the server also counts settled swarm workers, which `threads` leaves out.
+  const heldSettledThreads = useAtomValueWhileVisible(heldSettledThreadShellsAtom, focused);
   const unloadedSettledCount = useMemo(
-    () =>
-      countUnloadedSettled(
-        threads.filter(
-          (thread) =>
-            thread.archivedAt === null &&
-            olderSettledScopes.some(
-              (scope) =>
-                scope.environmentId === thread.environmentId &&
-                (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
-            ),
-        ),
-      ),
-    [countUnloadedSettled, threads, olderSettledScopes],
+    () => countUnloadedSettled(heldSettledThreads),
+    [countUnloadedSettled, heldSettledThreads],
   );
   const layout = useMemo(
     () =>

@@ -50,6 +50,7 @@ import {
 } from "../../state/olderSettledShelf.ts";
 import { pendingThreadOrderAtom, threadDropBusyAtom } from "../../state/threadOrder.ts";
 import {
+  heldSettledThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   steadyShellsHoldingEnvironmentIdsAtom,
   useLiveThreadRows,
@@ -214,6 +215,7 @@ export function ThreadArrangementSheet() {
   const insets = useSafeArea("top", "left", "right");
   const bottomInset = useBottomInset();
   const threads = useAtomValue(steadyNavigationThreadShellsAtom);
+  const heldSettledThreads = useAtomValue(heldSettledThreadShellsAtom);
   // Moves plan from the server's rows, so the sheet lists them as they come.
   useLiveThreadRows();
   const holdingEnvironmentIds = useAtomValue(steadyShellsHoldingEnvironmentIdsAtom);
@@ -274,7 +276,7 @@ export function ThreadArrangementSheet() {
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(olderSettledShelf, listedSettled);
   const visibleSettled = listedSettled.slice(0, settledVisibleCount);
-  const settledCount = sections.settled.length + countUnloadedSettled(threads);
+  const settledCount = sections.settled.length + countUnloadedSettled(heldSettledThreads);
   const activeAutoSorted = workingShelfEnabled || boringSidebarEnabled;
 
   const planners = useMemo(() => {

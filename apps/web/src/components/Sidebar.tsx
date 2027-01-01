@@ -687,7 +687,10 @@ function useSidebarThreads(input: {
     parkedRouteThreadKey: shelfRouteThreadKey,
     settledLimit: settledVisibleCount,
     isListedSettled: olderSettledShelf.isListed,
-    unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    // agentspace: the server also counts settled swarm workers, which the partition leaves out.
+    unloadedSettledCount: olderSettledShelf.unloadedCount(
+      threads.filter((thread) => thread.archivedAt === null),
+    ),
   });
   const olderSettledFailed = useOlderSettledShelfGrowth(
     olderSettledShelf,

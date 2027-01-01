@@ -13,6 +13,9 @@ import {
 } from "@t3tools/client-runtime/environment";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { unloadedOlderSettledCount } from "@t3tools/client-runtime/state/threads";
+import * as entities from "../state/entities";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1117,6 +1120,48 @@ describe("sidebar settled pagination", () => {
     await userEvent.click(more);
 
     await expect.element(more).not.toBeInTheDocument();
+  });
+
+  it("stops offering older settled threads once only swarm workers are left to count", async () => {
+    const activeProject = project("active");
+    const { environmentId } = activeProject;
+    const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+    // The server counted both old threads, and the client holds both.
+    const older = {
+      before: "2026-02-01T00:00:00.000Z",
+      beforeMs: Date.parse("2026-02-01T00:00:00.000Z"),
+      counts: new Map([[activeProject.id, 2]]),
+    };
+    using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+      ...originalShelf(input),
+      unloadedCount: (threads) =>
+        unloadedOlderSettledCount({ olderSettled: () => older, scopes: input.scopes, threads }),
+    }));
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      ["plain", "worker"].map((id) =>
+        makeThreadFixture({
+          environmentId,
+          projectId: activeProject.id,
+          id: ThreadId.make(id),
+          title: id,
+          settledOverride: "settled",
+          settledAt: "2026-01-01T00:00:00.000Z",
+        }),
+      ),
+    );
+    using _workers = vi
+      .spyOn(entities, "useDelegatedUnderParent")
+      .mockReturnValue(new Set([threadKey({ environmentId, threadId: ThreadId.make("worker") })]));
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([environmentId]));
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    await expect.element(screen.getByText("plain", { exact: true })).toBeInTheDocument();
+
+    expect(screen.container.textContent).not.toContain("Show 1 more");
   });
 
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded

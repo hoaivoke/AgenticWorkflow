@@ -2,6 +2,7 @@ import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { OlderSettledShelfEnvironment } from "@t3tools/client-runtime/state/threads";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -21,10 +22,15 @@ import {
 import { isSimpleActiveInsertion } from "./thread-list-scroll-anchor";
 import { useThreadList, useThreadListSnoozePresets } from "./useThreadList";
 
-vi.mock("../../state/threads", () => ({
-  olderSettledThreads: { shelfAtom: vi.fn() },
-  threadFamilies: { mountRows: () => () => {} },
-}));
+const held = vi.hoisted(() => ({ threads: [] as ReadonlyArray<EnvironmentThreadShell> }));
+vi.mock("../../state/threads", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  return {
+    heldSettledThreadShellsAtom: Atom.make(() => held.threads),
+    olderSettledThreads: { shelfAtom: vi.fn() },
+    threadFamilies: { mountRows: () => () => {} },
+  };
+});
 vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: undefined }));
 
 it("reuses a large thread list across tab renders and updates when its inputs change", async () => {
@@ -47,6 +53,8 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
       }),
     ),
   );
+  held.threads = threads;
+  using _held = { [Symbol.dispose]: () => void (held.threads = []) };
   const environmentIds = new Set([environmentId, otherEnvironmentId]);
   const input: Parameters<typeof useThreadList>[0] = {
     threads,
@@ -254,6 +262,79 @@ it("reuses a large thread list across tab renders and updates when its inputs ch
   expect(loaded.layout.items).toHaveLength(160);
   expect(loaded.olderSettledShelf.isListed(threads[150]!)).toBe(true);
   expect(loaded.items).not.toBe(loading.items);
+});
+
+it("does not count a loaded swarm worker, which the list leaves out, as still to load", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  using _globals = { [Symbol.dispose]: () => vi.unstubAllGlobals() };
+  const environmentId = EnvironmentId.make("environment-1");
+  const [plain, worker] = ["plain", "worker"].map((id) =>
+    presentThreadShell(
+      environmentId,
+      makeRawThreadShell({
+        id: ThreadId.make(id),
+        settledOverride: "settled",
+        settledAt: DateTime.makeUnsafe("2026-01-01T00:00:00.000Z"),
+      }),
+    ),
+  );
+  held.threads = [plain!, worker!];
+  using _held = { [Symbol.dispose]: () => void (held.threads = []) };
+  const before = "2026-02-01T00:00:00.000Z";
+  const shelf: ReadonlyMap<EnvironmentId, OlderSettledShelfEnvironment> = new Map([
+    [
+      environmentId,
+      {
+        older: {
+          before,
+          beforeMs: Date.parse(before),
+          counts: new Map([[plain!.projectId, 2]]),
+        },
+        pages: { reads: [], frontier: null, status: "ready" },
+      },
+    ],
+  ]);
+  vi.mocked(olderSettledThreads.shelfAtom).mockReturnValue(Atom.make(shelf));
+  const registry = AtomRegistry.make();
+  using _registry = { [Symbol.dispose]: () => registry.dispose() };
+  const environmentIds = new Set([environmentId]);
+  const input: Parameters<typeof useThreadList>[0] = {
+    threads: [plain!],
+    pendingTasks: [],
+    environmentId: null,
+    projectRefs: null,
+    searchQuery: "",
+    searchMatches: new Map(),
+    settlementEnvironmentIds: environmentIds,
+    pinReorderEnvironmentIds: environmentIds,
+    activeReorderEnvironmentIds: environmentIds,
+    queuedThreadKeys: new Set(),
+    settledLimit: 10,
+    now: "2026-03-01T00:00:00.000Z",
+    pendingOrder: null,
+    shelfPreferencesLoaded: true,
+    workingShelfEnabled: false,
+    workingShelfExpanded: false,
+    snoozedShelfExpanded: false,
+    settledShelfExpanded: true,
+    selectedThreadKey: null,
+  };
+  const counts: Array<number> = [];
+  function ListProbe() {
+    const { layout } = useThreadList(input);
+    useLayoutEffect(() => void counts.push(layout.settledCount));
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  using _root = { [Symbol.dispose]: () => act(() => root.unmount()) };
+  await act(async () =>
+    root.render(
+      <RegistryContext value={registry}>
+        <ListProbe />
+      </RegistryContext>,
+    ),
+  );
+  expect(counts.at(-1)).toBe(1);
 });
 
 it("keeps list layout, resolvers, and unaffected rows stable across 12 hosts becoming ready while updating real changes", async () => {
