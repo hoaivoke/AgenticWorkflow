@@ -604,6 +604,12 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(told(coordId)).toHaveLength(2);
       yield* endTurn;
       expect(told(coordId)).toHaveLength(2);
+
+      // After a reset, a report from before it no longer answers for the worker.
+      yield* callAs(world, coordId, "swarm", { action: "recover", name: "w" });
+      yield* post("Starting again.");
+      yield* endTurn;
+      expect(told(coordId)).toHaveLength(3);
     }).pipe(Effect.provide(harness(world)));
   });
 

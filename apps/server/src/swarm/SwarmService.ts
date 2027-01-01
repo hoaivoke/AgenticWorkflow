@@ -2110,7 +2110,15 @@ const make = Effect.gen(function* () {
     const posts = yield* store
       .listPosts({ swarmId: member.swarmId, since: member.waitSinceSeq, limit: 500 })
       .pipe(Effect.orElseSucceed(() => []));
-    if (posts.some((post) => post.sender === member.name && reachesCoordinator(post))) return;
+    // A reset worker starts over, so what it reported before the reset does not count. The cursor
+    // stays put: it also marks the posts the worker has yet to see.
+    const reset = posts.findLastIndex(
+      (post) => post.sender === "monitor" && post.text.startsWith(`[recover] @${member.name} `),
+    );
+    const reported = posts
+      .slice(reset + 1)
+      .some((post) => post.sender === member.name && reachesCoordinator(post));
+    if (reported) return;
     yield* captureFallbackProgress(swarm, member).pipe(Effect.ignore({ log: true }));
     const records = yield* threads
       .getThreadRecords(ThreadId.make(member.threadId), ["messages"])
