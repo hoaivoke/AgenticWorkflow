@@ -1083,6 +1083,42 @@ describe("sidebar settled pagination", () => {
     expect(settledRows()).toBe(35);
   });
 
+  it("loads older settled threads from project folders", async () => {
+    // The server sends 25 settled threads and leaves the 26th for a page.
+    const originalShelf = vi.mocked(shelfHooks.useOlderSettledShelf).getMockImplementation()!;
+    using _shelf = vi.spyOn(shelfHooks, "useOlderSettledShelf").mockImplementation((input) => ({
+      ...originalShelf(input),
+      unloadedCount: () => (input.expanded && input.visibleCount > 25 ? 0 : 1),
+    }));
+    const activeProject = project("active");
+    vi.mocked(useProjects).mockReturnValue([activeProject]);
+    vi.mocked(useQuietThreadShells).mockReturnValue(
+      Array.from({ length: 25 }, (_, index) =>
+        makeThreadFixture({
+          environmentId: activeProject.environmentId,
+          projectId: activeProject.id,
+          id: ThreadId.make(`settled-${index}`),
+          title: `Settled thread ${index}`,
+          settledOverride: "settled",
+          settledAt: "2026-01-01T00:00:00.000Z",
+        }),
+      ),
+    );
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
+    );
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const more = screen.getByRole("button", { name: "Settled · Show 1 more", exact: true });
+
+    await userEvent.click(more);
+
+    await expect.element(more).not.toBeInTheDocument();
+  });
+
   // regression: #55393 one offline environment's failed page blocked revealing rows other environments already loaded
   it("reveals loaded rows while another environment's page has failed", async () => {
     using _groupMode = groupByProviderForTest();

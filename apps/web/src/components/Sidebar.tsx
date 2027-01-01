@@ -669,7 +669,11 @@ function useSidebarThreads(input: {
       environmentIds: [...serverConfigs.keys()],
       scopedProjectKeys,
     }),
-    expanded: settledShelfExpanded,
+    // agentspace: project folders list every loaded settled thread, so they read pages on request.
+    expanded:
+      folderGroups === null
+        ? settledShelfExpanded
+        : settledVisibleCount > THREAD_LIST_SETTLED_INITIAL_COUNT,
     visibleCount: settledVisibleCount,
   });
   const shelves = deriveThreadListShelves({
@@ -689,13 +693,13 @@ function useSidebarThreads(input: {
     olderSettledShelf,
     shelves.listedSettledThreads,
   );
-  const {
-    settledCount,
-    hiddenSettledCount,
-    renderedSettledThreads,
-    visibleSnoozedThreads,
-    visibleWorkingThreads,
-  } = shelves;
+  const { settledCount, renderedSettledThreads, visibleSnoozedThreads, visibleWorkingThreads } =
+    shelves;
+  // agentspace: folders hide only the settled threads that are not loaded.
+  const hiddenSettledCount =
+    folderGroups === null
+      ? shelves.hiddenSettledCount
+      : Math.max(0, settledCount - settledThreads.length);
   const projectFolders =
     folderGroups === null
       ? null
@@ -797,7 +801,10 @@ function useSidebarThreads(input: {
     showMoreSettled: () =>
       setSettledTail((current) => ({
         scopeKey: current.scopeKey,
-        count: current.count + THREAD_LIST_SETTLED_PAGE_COUNT,
+        // agentspace: folders already show every loaded thread, so the next page starts after them.
+        count:
+          (folderGroups === null ? current.count : Math.max(current.count, settledThreads.length)) +
+          THREAD_LIST_SETTLED_PAGE_COUNT,
       })),
     settledShelfExpanded,
     toggleSettledShelf: () => setSettledShelfExpanded((value) => !value),
@@ -4726,12 +4733,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     }
                     return items;
                   })()}
-                  {projectFolders === null && settledShelfExpanded && hiddenSettledCount > 0 ? (
+                  {(projectFolders !== null || settledShelfExpanded) && hiddenSettledCount > 0 ? (
                     <li className="list-none" onContextMenu={(event) => event.preventDefault()}>
                       <button
                         type="button"
                         data-sidebar-row="settled:more"
-                        data-sidebar-parent="shelf:settled"
+                        data-sidebar-parent={projectFolders === null ? "shelf:settled" : undefined}
                         aria-disabled={olderSettledShelf.loading}
                         onClick={() => {
                           if (olderSettledShelf.loading) return;
@@ -4743,6 +4750,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       >
                         {/* Plus means "add", so revealing more uses a chevron. */}
                         <ChevronDownIcon aria-hidden className="size-4 shrink-0" />
+                        {/* agentspace: no Settled header above it in folders, so the button says it. */}
+                        {projectFolders === null
+                          ? null
+                          : `${gt({ context: "sidebar section" })`Settled`} · `}
                         {olderSettledShelf.loading
                           ? gt`Loading`
                           : olderSettledFailed
