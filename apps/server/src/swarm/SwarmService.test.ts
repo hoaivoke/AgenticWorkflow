@@ -596,9 +596,11 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(told(coordId)).toHaveLength(1);
       expect(told(coordId)[0]).toContain("[idle] @w ended its turn without posting a report.");
 
-      // A report in bold reaches the coordinator, so the end of that turn adds no notice.
+      // A report in bold reaches the coordinator, so the end of that turn adds no notice, even
+      // when a note to another worker follows it.
       yield* callAs(world, coordId, "post_message", { text: "@w carry on" });
       yield* post("**@coordinator [done]** Shipped.");
+      yield* post("@peer the branch is free now.");
       expect(told(coordId)).toHaveLength(2);
       yield* endTurn;
       expect(told(coordId)).toHaveLength(2);
@@ -620,7 +622,6 @@ describe("Swarm mode MCP toolkit & service", () => {
       expect(launch.workspaceStrategy).toEqual({
         type: "existing_worktree",
         worktreePath: "/wt/feature",
-        branch: "feature",
       });
 
       world.shells.set(launch.threadId!, {

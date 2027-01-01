@@ -215,6 +215,7 @@ function receivesPost(member: SwarmMemberRow, post: SwarmPostRow) {
 const reachesCoordinator = (post: SwarmPostRow) =>
   post.mentions.includes("coordinator") ||
   post.mentions.includes("all") ||
+  post.mentions.includes(`#${post.channel.toLowerCase()}`) ||
   /^\[(?:done|blocked)\]/i.test(post.text);
 
 /** A worker's post that wakes other workers rather than reporting to the coordinator. */
@@ -443,7 +444,6 @@ const make = Effect.gen(function* () {
     readonly resumeContextByMember?: ReadonlyMap<string, string> | undefined;
   }) {
     const mentionSet = new Set(input.post.mentions);
-    const channelBroadcast = mentionSet.has(`#${input.post.channel.toLowerCase()}`);
 
     let peerChain = 0;
     let loopNoticeSent = false;
@@ -526,7 +526,6 @@ const make = Effect.gen(function* () {
     const wakeCoordinator =
       input.post.sender !== "coordinator" &&
       (reachesCoordinator(input.post) ||
-        channelBroadcast ||
         userPostForCoordinator ||
         /^\[stall\]/i.test(input.post.text));
     if (wakeCoordinator) {
@@ -1628,11 +1627,8 @@ const make = Effect.gen(function* () {
       workspaceMode === "worktree"
         ? { type: "worktree", baseRef: callerShell.branch ?? "main" }
         : callerShell.worktreePath !== null
-          ? {
-              type: "existing_worktree",
-              worktreePath: callerShell.worktreePath,
-              ...(callerShell.branch === null ? {} : { branch: callerShell.branch }),
-            }
+          ? // No branch: the launch would rename a temporary one to fit the worker's task.
+            { type: "existing_worktree", worktreePath: callerShell.worktreePath }
           : { type: "root" };
 
     let forkContextBlock = "";
@@ -2114,8 +2110,7 @@ const make = Effect.gen(function* () {
     const posts = yield* store
       .listPosts({ swarmId: member.swarmId, since: member.waitSinceSeq, limit: 500 })
       .pipe(Effect.orElseSucceed(() => []));
-    const lastPost = posts.findLast((post) => post.sender === member.name);
-    if (lastPost !== undefined && reachesCoordinator(lastPost)) return;
+    if (posts.some((post) => post.sender === member.name && reachesCoordinator(post))) return;
     yield* captureFallbackProgress(swarm, member).pipe(Effect.ignore({ log: true }));
     const records = yield* threads
       .getThreadRecords(ThreadId.make(member.threadId), ["messages"])
