@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import { expandAgentSpacePrompt } from "../agentspace/AgentSpacePrompt.ts";
 import {
   messagesToAppend,
   nextImportedMessageIndex,
@@ -60,6 +61,16 @@ describe("messagesToAppend", () => {
     ];
     expect(messagesToAppend(stored, transcript)).toEqual([user("from the terminal")]);
   });
+
+  it.each(["fix the login bug", "/swarm fix the login bug", "/boost fix the login bug"])(
+    "matches %s with the prompt the provider received for it",
+    (typed) => {
+      const prompt = expandAgentSpacePrompt({ text: typed, startsSwarm: true })!;
+      const stored = [...[user("a"), agent("b")].map(synced), inApp(user(typed))];
+      const transcript = [user("a"), agent("b"), user(prompt), agent("Fixed.")];
+      expect(messagesToAppend(stored, transcript)).toEqual([agent("Fixed.")]);
+    },
+  );
 
   it("keeps terminal text that repeats something said earlier in the app", () => {
     const app = [user("continue"), agent("Step 1 done.")];

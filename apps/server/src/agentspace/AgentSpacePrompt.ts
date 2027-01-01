@@ -122,10 +122,26 @@ export function expandAgentSpacePrompt(input: {
   return null;
 }
 
+const WRAPPED_PROMPT =
+  /^\[(?:Agent Space: [^\]\n]*|Boost|Grill me|Learn)\]\n[\s\S]*?\n(?:User request|Topic|What to keep):\n([\s\S]*)$/u;
+
+/**
+ * The user's own words, without a brief or template around them and without the command that asked
+ * for one. A provider's transcript holds the expanded prompt and the app holds what was typed, so
+ * this is what the two have in common.
+ */
+export function typedText(text: string): string {
+  const trimmed = text.trim();
+  const match =
+    WRAPPED_PROMPT.exec(trimmed) ??
+    AGENT_SPACE_COMMANDS.map((pattern) => pattern.exec(trimmed)).find((found) => found !== null);
+  return match ? (match[1] ?? "").trim() : trimmed;
+}
+
 /**
  * Whether a turn is a thread's first user message that should start as a Swarm coordinator:
  * Swarm is the default, a person typed it, and the thread is a top-level chat (not a worker,
- * subagent, side chat, fork, workflow step or delegated task).
+ * subagent, side chat, fork, workflow step, delegated task or a chat begun outside the app).
  */
 export function startsSwarmByDefault(input: {
   readonly defaultMode: AgentSpaceDefaultMode;
@@ -142,6 +158,7 @@ export function startsSwarmByDefault(input: {
     };
     readonly delegatedFrom?: unknown;
     readonly workflowRun?: unknown;
+    readonly historyOrigin?: string | undefined;
   };
 }): boolean {
   return (
@@ -153,6 +170,7 @@ export function startsSwarmByDefault(input: {
     input.thread.lineage.sideChat !== true &&
     input.thread.lineage.workflowStep !== true &&
     input.thread.delegatedFrom == null &&
-    input.thread.workflowRun === undefined
+    input.thread.workflowRun === undefined &&
+    input.thread.historyOrigin !== "v1_import"
   );
 }

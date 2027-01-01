@@ -85,13 +85,14 @@ describe("startsSwarmByDefault", () => {
     ).toBe(false);
   });
 
-  it("never turns side chats, forks, subagents or workflow steps into coordinators", () => {
+  it("never turns side chats, forks, subagents, workflow steps or imported chats into coordinators", () => {
     for (const thread of [
       { ...topLevel, lineage: { parentThreadId: "thread-1" } },
       { ...topLevel, lineage: { parentThreadId: null, sideChat: true } },
       { ...topLevel, lineage: { parentThreadId: null, workflowStep: true } },
       { ...topLevel, delegatedFrom: { environmentId: "env" } },
       { ...topLevel, workflowRun: { runId: "run-1" } },
+      { ...topLevel, historyOrigin: "v1_import" },
     ]) {
       expect(startsSwarmByDefault({ ...firstUserTurn, thread })).toBe(false);
     }

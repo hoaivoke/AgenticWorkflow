@@ -1,3 +1,5 @@
+import { typedText } from "../agentspace/AgentSpacePrompt.ts";
+
 /** A conversation message as both the thread and a parsed transcript carry it. */
 export interface SyncMessage {
   readonly role: "user" | "assistant";
@@ -13,7 +15,9 @@ export interface StoredMessage extends SyncMessage {
 const ANCHOR_LENGTH = 3;
 
 const same = (left: SyncMessage, right: SyncMessage) =>
-  left.role === right.role && left.text === right.text;
+  left.role === right.role &&
+  (left.text === right.text ||
+    (left.role === "user" && typedText(left.text) === typedText(right.text)));
 
 function afterAnchor<M extends SyncMessage>(
   anchor: ReadonlyArray<SyncMessage>,
