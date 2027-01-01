@@ -71,6 +71,7 @@ import {
   useThreadList,
   useThreadListSnoozePresets,
 } from "./useThreadList";
+import { SwarmWorkers } from "../../pm/SwarmWorkers";
 import { useSidebarRowThreadKey } from "./useSidebarRowThreadKey";
 import { ThreadJumpHintBadge } from "../keyboard/ThreadJumpHintBadge";
 import { useThreadJumpShortcuts } from "../keyboard/threadKeyboardShortcuts";
@@ -542,6 +543,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     activeNewTask,
     selectedThreadKey: selectedThreadKey ?? "",
     selectionMode,
+    searching,
     selectedThreadKeys,
     preferredFolderProjectKey,
     folderScopeByKey,
@@ -582,6 +584,16 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     return (
       <>
         {renderListRow(item)}
+        {/* agentspace: a coordinator's swarm workers share its row's cell. */}
+        {item.type === "list-thread" && !searching ? (
+          <SwarmWorkers
+            coordinator={item.item.thread}
+            pane="sidebar"
+            openThreadKey={props.selectedThreadKey}
+            disabled={selectionMode}
+            onSelectThread={handleSelectThread}
+          />
+        ) : null}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );

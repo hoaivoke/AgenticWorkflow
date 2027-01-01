@@ -138,6 +138,7 @@ import {
   useWorkspaceTabsSelector,
 } from "../layout/workspace/WorkspaceTabsContext";
 import { ThreadListFilters } from "./ThreadListFilters";
+import { SwarmWorkers } from "../../pm/SwarmWorkers";
 import { deriveHomeEmptyState } from "./home-empty-state";
 import type { OpenThread } from "./HostPressurePill";
 import { ThreadUndoNotice } from "./ThreadUndoNotice";
@@ -702,6 +703,16 @@ export function HomeScreen(props: HomeScreenProps) {
     return (
       <>
         {renderRow(item)}
+        {/* agentspace: a coordinator's swarm workers share its row's cell. */}
+        {item.type === "list-thread" && !hasSearchQuery ? (
+          <SwarmWorkers
+            coordinator={item.item.thread}
+            pane={sidebarSurface ? "sidebar" : "screen"}
+            openThreadKey={primaryColumn?.selectedThreadKey ?? null}
+            disabled={selectionMode}
+            onSelectThread={selectThread}
+          />
+        ) : null}
         {jumpHint ? <ThreadJumpHintBadge label={jumpHint} /> : null}
       </>
     );

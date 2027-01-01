@@ -21,6 +21,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { scopedThreadKey } from "../lib/scopedEntities";
+import { pmClient } from "../pm/state";
 import { appAtomRegistry } from "./atom-registry";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
@@ -147,9 +148,14 @@ const steadyNavigationShells = createEnvironmentThreadShellAtoms({
   hiddenThreadTagsAtom: serverEnvironment.hiddenThreadTagsAtom,
   threadGroupsEnabledAtom: serverEnvironment.threadGroupsEnabledAtom,
 });
-export const steadyNavigationThreadShellsAtom = steadyNavigationShells.navigationThreadShellsAtom;
+// agentspace: a coordinator's row shows its swarm workers, so lists leave them out.
+export const steadyNavigationThreadShellsAtom = pmClient.listedThreadsAtom(
+  steadyNavigationShells.navigationThreadShellsAtom,
+);
 /** Search lists read the live rows, so a match that arrives while searching shows. */
-export const searchThreadShellsAtom = environmentThreadShells.liveNavigationThreadShellsAtom;
+export const searchThreadShellsAtom = pmClient.listedThreadsAtom(
+  environmentThreadShells.liveNavigationThreadShellsAtom,
+);
 export const childThreadApprovalsAtom = createChildThreadApprovalsAtom({
   childThreadInputsAtom: environmentThreadShells.childThreadInputsAtom,
   pendingRequestsAtom: environmentThreadDetails.pendingRequestsAtom,

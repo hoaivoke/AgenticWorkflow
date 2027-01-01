@@ -116,6 +116,7 @@ import {
   markFirstThreadRowsSubmitted,
   markLiveThreadShellSubmitted,
 } from "../../platform/startupTrace.ts";
+import { onSwarmWorkersResize, SwarmWorkers } from "../../pm/SwarmWorkers.tsx";
 import type { DetailRoutes } from "../../routes.ts";
 import {
   beginNewChat,
@@ -147,8 +148,8 @@ import { launchingChatsAtom, withLaunchingThreads } from "../../state/threadOutb
 import { pendingThreadOrderAtom } from "../../state/threadOrder.ts";
 import {
   environmentProjects,
-  environmentThreadShells,
   quietThreadSyncAtom,
+  searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   staleThreadRowEnvironmentIdsAtom,
   syncingThreadsEnvironmentIdsAtom,
@@ -276,13 +277,21 @@ const SHELF_PREFERENCE = {
   settled: "threadListSettledShelfExpanded",
 } as const;
 
+// agentspace: a coordinator's swarm workers share its row's cell.
+const ChatRow = (props: ThreadRowData) => (
+  <View>
+    <ThreadListRow {...props} />
+    <SwarmWorkers {...props} />
+  </View>
+);
+
 const chatRenderers: ListRenderers<Rows> = {
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
-  thread: ({ item }) => <ThreadListRow {...item.data} />,
-  threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
-  threadSlim: ({ item }) => <ThreadListRow {...item.data} />,
+  thread: ({ item }) => <ChatRow {...item.data} />,
+  threadGroup: ({ item }) => <ChatRow {...item.data} />,
+  threadSlim: ({ item }) => <ChatRow {...item.data} />,
   pending: ({ item }) => (
     <PendingTaskRow
       task={item.data.task}
@@ -381,9 +390,11 @@ function measureChatRows(
   };
   function subscribe() {
     const unsubscribe = rows.subscribe(schedule);
+    const unsubscribeSwarms = onSwarmWorkersResize(schedule);
     schedule();
     return () => {
       unsubscribe();
+      unsubscribeSwarms();
       if (frame !== undefined) cancelAnimationFrame(frame);
       frame = undefined;
     };
@@ -575,9 +586,7 @@ function HiddenInboxObserver(props: { readonly searching: boolean }) {
 
 function HiddenInboxThreads(props: { readonly searching: boolean }) {
   const shells = useAtomValue(
-    props.searching
-      ? environmentThreadShells.liveNavigationThreadShellsAtom
-      : steadyNavigationThreadShellsAtom,
+    props.searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
   );
   const launching = useAtomValue(launchingChatsAtom);
   const inboxVersion = useSyncExternalStore(
@@ -671,9 +680,7 @@ function ChatsContent() {
   // Results read live rows, so the held list is off screen and catches up meanwhile.
   useThreadListOnScreen(focused && !searching);
   const shells = useAtomValueWhileVisible(
-    searching
-      ? environmentThreadShells.liveNavigationThreadShellsAtom
-      : steadyNavigationThreadShellsAtom,
+    searching ? searchThreadShellsAtom : steadyNavigationThreadShellsAtom,
     focused,
   );
   const launching = useAtomValueWhileVisible(launchingChatsAtom, focused);

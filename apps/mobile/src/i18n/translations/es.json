@@ -81,6 +81,7 @@
   "d203713c8ff65b1e": "PR",
   "307416b42698c471": "Issues",
   "9549028c19657d3b": "Flujo de trabajo",
+  "73408ae11cb46216": [["count", "plural", { "one": [["count"], " swarm worker"], "other": [["count"], " swarm workers"] }]],
   "875130258f1dc96e": ["No se pudo subir '", ["name"], "'. Comprueba la conexión y vuelve a intentarlo."],
   "f080d6e3b4b5fd44": ["Quita adjuntos hasta que haya como máximo ", ["max"], "."],
   "35325225704f953e": "Reintenta o quita el adjunto fallido",

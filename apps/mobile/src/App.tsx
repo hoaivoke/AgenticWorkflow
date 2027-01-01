@@ -69,6 +69,7 @@ import {
   installIdleThreadPages,
   threadEnvironment,
 } from "./state/threads";
+import { pmClient } from "./pm/state";
 import { environmentShell, shellCachesReadAtom } from "./state/shell";
 import { OverlayPortalHost } from "./components/ui/OverlayPortal";
 import { useControlTheme } from "./components/ui/useControlTheme";
@@ -357,7 +358,10 @@ function SplashScreenCoordinator({
   readonly welcomePending?: boolean;
 }) {
   const { isReady } = useAppearancePreferences();
-  const shellCachesRead = useAtomValue(shellCachesReadAtom);
+  const savedShellsRead = useAtomValue(shellCachesReadAtom);
+  // agentspace: lists hold their first rows until the saved swarms say which are workers.
+  const savedSwarmsRead = useAtomValue(pmClient.summariesReadAtom);
+  const shellCachesRead = savedShellsRead && savedSwarmsRead;
   const homeRowsPending = useLaunchSplashHomeRowsPending();
   const [waitEnded, setWaitEnded] = useState(false);
   const welcomeHeld = useLaunchSplashWelcomeHeld();
