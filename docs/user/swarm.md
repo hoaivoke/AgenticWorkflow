@@ -10,7 +10,8 @@ the server's state folder (`~/.t3-pm/userdata/pstack/<commit>/`) on start, so ev
 same files.
 
 A thread's first message starts a coordinator when Swarm is the default mode. Start a message with
-`/swarm` to start one in any thread, or `/solo` to keep one agent. The mode button next to the
+`/swarm` to start one in any thread, or `/solo` to keep one agent. A chat imported from a terminal
+carries on as it was. The mode button next to the
 paperclip writes either prefix for you.
 
 ## What the coordinator and workers read
