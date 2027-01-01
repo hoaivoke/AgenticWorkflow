@@ -199,27 +199,35 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
             sh(other, ["worktree", "list", "--porcelain"]),
             status(other),
           ]);
-          const before = yield* state;
-          // The second try starts with the foreign objects an earlier wrong move left behind.
-          for (const _ of ["first", "objects already here"]) {
-            const refused = yield* Effect.flip(
-              handoff.apply({
-                repoRoot: other,
-                worktreePath: path.join(root, "worktrees", "wrong-repo"),
-                handoffId: "wrong-repo",
-                bundlePath,
-                branch: "moved",
-                tip,
-                snapshot,
-              }),
-            );
+          const apply = handoff.apply({
+            repoRoot: other,
+            worktreePath: path.join(root, "worktrees", "wrong-repo"),
+            handoffId: "wrong-repo",
+            bundlePath,
+            branch: "moved",
+            tip,
+            snapshot,
+          });
+          // An earlier wrong move can leave foreign objects behind, and a branch on them.
+          for (const leftover of [
+            [],
+            ["fetch", "--quiet", source, branch ?? "main"],
+            ["branch", "earlier-move", tip],
+          ]) {
+            if (leftover.length > 0) yield* sh(other, leftover);
+            const before = yield* state;
+            const refused = yield* Effect.flip(apply);
             assert.equal(refused._tag, "HandoffDifferentRepositoryError");
             assert.match(refused.message, /belongs to a different repository/);
             assert.deepEqual(yield* state, before);
             assert.isFalse(yield* fileSystem.exists(path.join(root, "worktrees", "wrong-repo")));
-            yield* sh(other, ["fetch", "--quiet", source, branch ?? "main"]);
-            yield* sh(other, ["cat-file", "-e", tip]);
           }
+
+          // A checkout can sit on a starter branch while its remote holds the work's history.
+          yield* sh(other, ["remote", "add", "origin", source]);
+          yield* sh(other, ["fetch", "--quiet", "origin"]);
+          const applied = yield* apply;
+          assert.equal(yield* sh(applied.worktreePath, ["rev-parse", "HEAD"]), tip);
         }),
       ),
   );

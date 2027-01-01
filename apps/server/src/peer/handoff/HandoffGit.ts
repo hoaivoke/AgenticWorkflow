@@ -2258,9 +2258,9 @@ const make = Effect.gen(function* () {
         }
       }
 
-      // Only branches prove the match: an earlier wrong move can leave another repository's
-      // objects here. Commits this repository's own remote just served prove it too, and a clone
-      // made while that remote was empty has no branch yet.
+      // HEAD or a remote's branches prove the match, since HEAD can sit on a starter branch. Local
+      // branches and objects do not: an earlier wrong move can leave another repository's here.
+      // Commits this repository's own remote just served prove it too, even in an empty clone.
       if (!builtOnRemote && !input.inPlace) {
         const root = yield* out(repoRoot, [
           "rev-list",
@@ -2268,7 +2268,7 @@ const make = Effect.gen(function* () {
           "--max-parents=0",
           input.tip,
         ]);
-        const roots = ["rev-list", "--max-parents=0", "--branches", "--remotes"];
+        const roots = ["rev-list", "--max-parents=0", "--remotes"];
         if (
           !(yield* ok(repoRoot, ["merge-base", "--is-ancestor", root, "HEAD"])) &&
           !(yield* out(repoRoot, roots)).split(/\r?\n/).includes(root)
