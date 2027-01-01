@@ -61,6 +61,21 @@ describe("messagesToAppend", () => {
     expect(messagesToAppend(stored, transcript)).toEqual([user("from the terminal")]);
   });
 
+  it("keeps terminal text that repeats something said earlier in the app", () => {
+    const app = [user("continue"), agent("Step 1 done.")];
+    const later = [user("check it"), agent("Looks right.")];
+    const again = [user("continue"), agent("Step 2 done.")];
+    const start = [user("a"), agent("b")];
+    const stored = [...start.map(synced), ...app.map(inApp)];
+    const transcript = [...start, ...app, ...later, ...again];
+    expect(messagesToAppend([...stored, ...later.map(synced)], transcript)).toEqual(again);
+    // Another provider's turns are not in the transcript, and hide at most one copy each.
+    expect(messagesToAppend([...stored, inApp(user("other"))], transcript)).toEqual([
+      ...later,
+      ...again,
+    ]);
+  });
+
   it("adds nothing when the transcript no longer holds the thread's history", () => {
     expect(
       messagesToAppend([user("a"), agent("b")].map(synced), [user("x"), agent("y")]),

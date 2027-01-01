@@ -30,23 +30,28 @@ function afterAnchor<M extends SyncMessage>(
 }
 
 /**
- * Transcript messages after the thread's last few, falling back to its transcript-sourced ones
- * since app turns on other providers never reach the transcript. Skips what the app shows; null
- * when the history can't be placed (rewritten, cleared or compacted).
+ * Transcript messages after the thread's last few. App turns on other providers never reach the
+ * transcript, so after those it places the last transcript-sourced messages instead and skips each
+ * later app message once. Null when the history can't be placed (rewritten, cleared or compacted).
  */
 export function messagesToAppend<M extends SyncMessage>(
   stored: ReadonlyArray<StoredMessage>,
   transcript: ReadonlyArray<M>,
 ): ReadonlyArray<M> | null {
-  const fresh =
-    afterAnchor(stored.slice(-ANCHOR_LENGTH), transcript) ??
-    afterAnchor(
-      stored.filter((message) => message.fromTranscript).slice(-ANCHOR_LENGTH),
-      transcript,
-    );
+  const afterLatest = afterAnchor(stored.slice(-ANCHOR_LENGTH), transcript);
+  if (afterLatest !== null) return afterLatest;
+  const fresh = afterAnchor(
+    stored.filter((message) => message.fromTranscript).slice(-ANCHOR_LENGTH),
+    transcript,
+  );
   if (fresh === null) return null;
-  const fromApp = stored.filter((message) => !message.fromTranscript);
-  return fresh.filter((message) => !fromApp.some((shown) => same(shown, message)));
+  const shown = stored.slice(stored.findLastIndex((message) => message.fromTranscript) + 1);
+  return fresh.filter((message) => {
+    const index = shown.findIndex((candidate) => same(candidate, message));
+    if (index === -1) return true;
+    shown.splice(index, 1);
+    return false;
+  });
 }
 
 /** The next free index for imported message ids, which end in a six-digit index. */
