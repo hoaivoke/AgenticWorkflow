@@ -1244,6 +1244,8 @@ export const make = Effect.gen(function* () {
   const excludedProjectAncestors = [
     path.join(homeDir, "Downloads"),
     path.join(homeDir, "Documents", "Codex"),
+    // agentspace: the official app's chats without a project. Live sync would make each a project.
+    path.join(homeDir, ".t3", "scratch"),
   ];
 
   const isScratchPath = (candidatePath: string) =>
