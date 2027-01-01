@@ -1,14 +1,30 @@
 import { type PmSwarmBoard } from "@t3tools/contracts/pm";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 
 import { applySwarmBoardEvent, LIVE_SWARM_BOARD_POSTS, withPmWorkers } from "./logic.ts";
+import { pmKey } from "./pmIndex.ts";
 
 describe("withPmWorkers", () => {
-  it("adds worker keys and keeps the set's identity when nothing changes", () => {
+  const environmentId = EnvironmentId.make("env");
+  const thread = (id: string) => ({ environmentId, id: ThreadId.make(id) });
+  const workerKey = (id: string) => threadKey({ environmentId, threadId: ThreadId.make(id) });
+  const workers = new Map([
+    [pmKey(environmentId, "coordinator"), [ThreadId.make("w1"), ThreadId.make("w2")]],
+  ]);
+
+  it("hides workers under a listed coordinator and keeps the set's identity when nothing changes", () => {
     const shown = new Set(["delegated"]);
-    expect([...withPmWorkers(shown, ["w1", "w2"])].toSorted()).toEqual(["delegated", "w1", "w2"]);
-    expect(withPmWorkers(shown, ["delegated"])).toBe(shown);
-    expect(withPmWorkers(shown, [])).toBe(shown);
+    expect([...withPmWorkers(shown, workers, [thread("coordinator")])].toSorted()).toEqual(
+      ["delegated", workerKey("w1"), workerKey("w2")].toSorted(),
+    );
+    expect(withPmWorkers(shown, new Map(), [thread("coordinator")])).toBe(shown);
+  });
+
+  it("lists workers on their own once their coordinator has no row", () => {
+    const shown = new Set(["delegated"]);
+    expect(withPmWorkers(shown, workers, [thread("w1"), thread("w2")])).toBe(shown);
   });
 });
 

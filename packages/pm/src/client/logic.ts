@@ -1,15 +1,28 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { threadKey } from "@t3tools/client-runtime/state/entities";
 import type { PmSwarmBoard, PmSwarmBoardEvent } from "@t3tools/contracts/pm";
 
-/** Upstream's set of thread keys shown under a parent, plus every swarm worker. */
+import { type PmIndex, pmKey } from "./pmIndex.ts";
+
+/**
+ * Upstream's set of thread keys shown under a parent, plus the workers of every coordinator in
+ * `listedThreads`. A worker whose coordinator has no row keeps its own, so it stays reachable.
+ */
 export function withPmWorkers(
   shownUnderParent: ReadonlySet<string>,
-  workerKeys: Iterable<string>,
+  workersByCoordinator: PmIndex["swarmWorkersByCoordinator"],
+  listedThreads: Iterable<{ readonly environmentId: EnvironmentId; readonly id: ThreadId }>,
 ): ReadonlySet<string> {
+  if (workersByCoordinator.size === 0) return shownUnderParent;
   let merged: Set<string> | null = null;
-  for (const key of workerKeys) {
-    if (shownUnderParent.has(key)) continue;
-    merged ??= new Set(shownUnderParent);
-    merged.add(key);
+  for (const { environmentId, id } of listedThreads) {
+    for (const workerId of workersByCoordinator.get(pmKey(environmentId, id)) ?? []) {
+      // Thread lists look rows up by `threadKey`, which is not the format of `pmKey`.
+      const key = threadKey({ environmentId, threadId: workerId });
+      if (shownUnderParent.has(key)) continue;
+      merged ??= new Set(shownUnderParent);
+      merged.add(key);
+    }
   }
   return merged ?? shownUnderParent;
 }
